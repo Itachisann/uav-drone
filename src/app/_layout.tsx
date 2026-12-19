@@ -1,28 +1,43 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet } from 'react-native';
+import {
+  asyncStoragePersister,
+  bindOnlineManager,
+  queryClient,
+} from '@/lib/queryClient';
 
 export default function RootLayout() {
+  useEffect(() => {
+    bindOnlineManager();
+  }, []);
+
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <StatusBar style="auto" />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen
-            name="location-search"
-            options={{
-              presentation: 'formSheet',
-              sheetAllowedDetents: [0.65, 1.0],
-              sheetGrabberVisible: true,
-              headerShown: true,
-              title: 'Seleziona località',
-            }}
-          />
-        </Stack>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{ persister: asyncStoragePersister }}
+        >
+          <StatusBar style="auto" />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="location-search"
+              options={{
+                presentation: 'formSheet',
+                sheetAllowedDetents: [0.65, 1.0],
+                sheetGrabberVisible: true,
+                headerShown: true,
+                title: 'Seleziona località',
+              }}
+            />
+          </Stack>
+        </PersistQueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

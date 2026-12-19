@@ -1,0 +1,36 @@
+name: Sync DJI Drone Catalog
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Run catalog sync script
+        run: node scripts/sync-dji-catalog.mjs
+
+      - name: Mirror bundled fallback catalog
+        run: cp catalog/dji-drones.json src/data/dji-catalog.json
+
+      - name: Open Pull Request if updated
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/dji-catalog-sync
+          title: 'chore(catalog): aggiornamento specifiche DJI'
+          body-path: catalog/report.md
+          commit-message: 'chore(catalog): sync DJI official specs'
