@@ -1,0 +1,203 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { MODEL_SHORT_LABELS } from '@/api';
+import {
+  formatCoords,
+  type FlightStatus,
+  type FlightVerdict,
+  type GeoPoint,
+  type WeatherModelId,
+} from '@/domain';
+import { RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
+
+const STATUS_META: Record<
+  FlightStatus,
+  { title: string; subtitle: string; symbol: SFSymbol }
+> = {
+  GO: {
+    title: 'VOLO OK',
+    subtitle: 'Condizioni meteo entro le soglie del drone',
+    symbol: 'checkmark.seal.fill',
+  },
+  CAUTION: {
+    title: 'ATTENZIONE',
+    subtitle: 'Valuta i parametri segnalati prima del decollo',
+    symbol: 'exclamationmark.triangle.fill',
+  },
+  NO_GO: {
+    title: 'SCONSIGLIATO',
+    subtitle: 'Una o più soglie di sicurezza sono superate',
+    symbol: 'xmark.octagon.fill',
+  },
+};
+
+interface StatusHeroProps {
+  verdict: FlightVerdict;
+  location: GeoPoint;
+  droneName: string;
+  modelSource: WeatherModelId;
+  onPressLocation: () => void;
+}
+
+export function StatusHero({
+  verdict,
+  location,
+  droneName,
+  modelSource,
+  onPressLocation,
+}: StatusHeroProps) {
+  const palette = STATUS_COLORS[verdict.status];
+  const meta = STATUS_META[verdict.status];
+
+  return (
+    <LinearGradient
+      colors={palette.gradient}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.card}
+    >
+      <View style={styles.topRow}>
+        <Pressable onPress={onPressLocation} style={styles.locationPill}>
+          <SymbolView name="location.fill" size={13} tintColor="#FFFFFF" />
+          <Text style={styles.locationText} numberOfLines={1}>
+            {location.label || formatCoords(location, 3)}
+          </Text>
+          <SymbolView name="chevron.down" size={11} tintColor="rgba(255,255,255,0.8)" />
+        </Pressable>
+
+        <View style={styles.modelPill}>
+          <Text style={styles.modelText}>{MODEL_SHORT_LABELS[modelSource]}</Text>
+        </View>
+      </View>
+
+      <View style={styles.mainRow}>
+        <SymbolView name={meta.symbol} size={42} tintColor="#FFFFFF" />
+        <View style={styles.mainText}>
+          <Text style={styles.title}>{meta.title}</Text>
+          <Text style={styles.subtitle}>{meta.subtitle}</Text>
+        </View>
+      </View>
+
+      {verdict.blocking.length > 0 && (
+        <View style={styles.reasonsBox}>
+          {verdict.blocking.slice(0, 3).map((item) => (
+            <View key={item.key} style={styles.reasonRow}>
+              <View style={styles.reasonDot} />
+              <Text style={styles.reasonText}>{item.message}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.footerRow}>
+        <View style={styles.footerBadge}>
+          <SymbolView name="airplane" size={12} tintColor="rgba(255,255,255,0.85)" />
+          <Text style={styles.footerText}>{droneName}</Text>
+        </View>
+        <Text style={styles.footerText}>Quota {verdict.altitude} m AGL</Text>
+      </View>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: RADIUS.lg,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  locationPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    maxWidth: '62%',
+  },
+  locationText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  modelPill: {
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  modelText: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 11,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  mainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    marginVertical: SPACING.xs,
+  },
+  mainText: {
+    flex: 1,
+    gap: 2,
+  },
+  title: {
+    ...TYPOGRAPHY.heroTitle,
+    color: '#FFFFFF',
+  },
+  subtitle: {
+    ...TYPOGRAPHY.caption,
+    color: 'rgba(255,255,255,0.88)',
+  },
+  reasonsBox: {
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    borderRadius: RADIUS.md,
+    padding: SPACING.md,
+    gap: 6,
+  },
+  reasonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  reasonDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+  },
+  reasonText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: SPACING.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.22)',
+  },
+  footerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  footerText: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+});

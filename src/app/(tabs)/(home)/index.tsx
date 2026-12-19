@@ -1,62 +1,142 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { SymbolView } from 'expo-symbols';
+import { router } from 'expo-router';
+import { MetarCard } from '@/components/dashboard/MetarCard';
+import { MetricGrid } from '@/components/dashboard/MetricGrid';
+import { StatusHero } from '@/components/dashboard/StatusHero';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { COLORS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
+import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
+import { ALTITUDES, type AltitudeAGL, type FlightStatus } from '@/domain';
+import { useFlightDashboard } from '@/hooks';
+import { useSettingsStore } from '@/store/settings';
+import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
-const ALTITUDE_LABELS = ['10 m', '80 m', '120 m', '180 m'];
+const ALTITUDE_LABELS = ALTITUDES.map((a) => `${a} m`);
 
 export default function DashboardScreen() {
-  const [selectedIndex, setSelectedIndex] = useState(2);
+  const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
+  const windUnit = useSettingsStore((s) => s.windUnit);
+  const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
+
+  const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
+  const prevStatus = useRef<FlightStatus | null>(null);
+
+  const {
+    location,
+    droneName,
+    forecast,
+    currentKp,
+    metar,
+    gnss,
+    currentHour,
+    verdict,
+    isLoading,
+    isRefetching,
+    error,
+    refetchAll,
+  } = useFlightDashboard(altitude);
+
+  useEffect(() => {
+    if (!verdict || !hapticsEnabled) return;
+    if (prevStatus.current && prevStatus.current !== verdict.status) {
+      const feedback =
+        verdict.status === 'GO'
+          ? Haptics.NotificationFeedbackType.Success
+          : verdict.status === 'CAUTION'
+            ? Haptics.NotificationFeedbackType.Warning
+            : Haptics.NotificationFeedbackType.Error;
+      void Haptics.notificationAsync(feedback);
+    }
+    prevStatus.current = verdict.status;
+  }, [verdict, hapticsEnabled]);
+
+  const selectedIndex = ALTITUDES.indexOf(altitude);
+  const updatedTime = forecast
+    ? new Date(forecast.fetchedAt).toLocaleTimeString('it-IT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.container}
+      refreshControl={
+        <RefreshControl refreshing={isRefetching} onRefresh={() => void refetchAll()} />
+      }
     >
-      <GlassCard
-        interactive
-        tintColor={STATUS_COLORS.GO.soft}
-        style={styles.heroCard}
-      >
-        <View style={styles.heroRow}>
-          <SymbolView
-            name="checkmark.seal.fill"
-            tintColor={STATUS_COLORS.GO.solid}
-            size={34}
-          />
-          <View style={styles.heroText}>
-            <Text style={[styles.heroTitle, { color: STATUS_COLORS.GO.solid }]}>
-              VOLO OK
-            </Text>
-            <Text style={styles.caption}>
-              Shell nativo iOS pronto · ICON-2I + NOAA + METAR in arrivo nello Step 2–5
-            </Text>
-          </View>
-        </View>
-      </GlassCard>
+      {isLoading && !verdict ? (
+        <GlassCard style={styles.loadingCard}>
+          <ActivityIndicator size="large" />
+          <Text style={styles.loadingText}>
+            Scarico meteo ICON-2I, NOAA Kp e satelliti GNSS...
+          </Text>
+        </GlassCard>
+      ) : error && !verdict ? (
+        <GlassCard>
+          <Text style={styles.errorTitle}>Impossibile caricare le previsioni</Text>
+          <Text style={styles.errorBody}>
+            Controlla la connessione e trascina verso il basso per riprovare.
+          </Text>
+        </GlassCard>
+      ) : (
+        verdict &&
+        currentHour && (
+          <>
+            <StatusHero
+              verdict={verdict}
+              location={location}
+              droneName={droneName}
+              modelSource={currentHour.source}
+              onPressLocation={() => router.push('/location-search')}
+            />
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quota di volo AGL</Text>
-        <NativeSegmentedControl
-          values={ALTITUDE_LABELS}
-          selectedIndex={selectedIndex}
-          onChange={(event) => {
-            setSelectedIndex(event.nativeEvent.selectedSegmentIndex);
-            void Haptics.selectionAsync();
-          }}
-        />
-      </View>
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Quota di volo AGL</Text>
+              <NativeSegmentedControl
+                values={ALTITUDE_LABELS}
+                selectedIndex={selectedIndex >= 0 ? selectedIndex : 2}
+                onChange={(event) => {
+                  const next = ALTITUDES[event.nativeEvent.selectedSegmentIndex];
+                  if (next) {
+                    setAltitude(next);
+                    if (hapticsEnabled) {
+                      void Haptics.selectionAsync();
+                    }
+                  }
+                }}
+              />
+            </View>
 
-      <GlassCard>
-        <Text style={styles.cardTitle}>Stato configurazione</Text>
-        <Text style={styles.body}>
-          Quota selezionata: {ALTITUDE_LABELS[selectedIndex]} AGL.
-          Tab native Callstack, Liquid Glass (con fallback BlurView), Haptics e MapKit attivi senza certificati a pagamento.
-        </Text>
-      </GlassCard>
+            <MetricGrid
+              hour={currentHour}
+              altitude={altitude}
+              verdict={verdict}
+              windUnit={windUnit}
+              kp={currentKp}
+              gnss={gnss}
+            />
+
+            {metar && <MetarCard metar={metar} windUnit={windUnit} />}
+
+            {updatedTime && (
+              <Text style={styles.timestamp}>
+                Aggiornato alle {updatedTime} · Quota suolo{' '}
+                {Math.round(forecast?.elevationM ?? 0)} m MSL
+              </Text>
+            )}
+          </>
+        )
+      )}
     </ScrollView>
   );
 }
@@ -65,21 +145,26 @@ const styles = StyleSheet.create({
   container: {
     padding: SPACING.lg,
     gap: SPACING.lg,
+    paddingBottom: 40,
   },
-  heroCard: {
-    marginTop: SPACING.xs,
-  },
-  heroRow: {
-    flexDirection: 'row',
+  loadingCard: {
     alignItems: 'center',
-    gap: SPACING.md,
+    paddingVertical: SPACING.xxl,
   },
-  heroText: {
-    flex: 1,
-    gap: 2,
+  loadingText: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.secondaryLabel,
+    marginTop: SPACING.md,
+    textAlign: 'center',
   },
-  heroTitle: {
-    ...TYPOGRAPHY.heroTitle,
+  errorTitle: {
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.label,
+    marginBottom: SPACING.xs,
+  },
+  errorBody: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.secondaryLabel,
   },
   section: {
     gap: SPACING.sm,
@@ -89,17 +174,9 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
     marginLeft: SPACING.xs,
   },
-  cardTitle: {
-    ...TYPOGRAPHY.cardTitle,
-    color: COLORS.label,
-    marginBottom: SPACING.xs,
-  },
-  body: {
-    ...TYPOGRAPHY.body,
-    color: COLORS.secondaryLabel,
-  },
-  caption: {
+  timestamp: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.secondaryLabel,
+    color: COLORS.tertiaryLabel,
+    textAlign: 'center',
   },
 });
