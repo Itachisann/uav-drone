@@ -1,0 +1,27 @@
+{
+  "name": "UAV Drone Dev Source",
+  "identifier": "it.vitor.uavdrone.dev.source",
+  "subtitle": "Repository Dev Client per UAV Drone",
+  "description": "Sorgente dedicata per l'installazione e gli aggiornamenti automatici delle build Dev di UAV Drone tramite SideStore (non sovrascrive l'app principale).",
+  "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+  "website": "https://github.com/Itachisann/uav-drone",
+  "sourceURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/dev/apps-dev.json",
+  "apps": [
+    {
+      "name": "UAV Drone (Dev)",
+      "bundleIdentifier": "it.vitor.uavdrone.dev",
+      "developerName": "Vitor",
+      "version": "1.0.0-dev.0",
+      "versionDate": "2026-12-19",
+      "versionDescription": "Build Dev Client per testare nuove funzionalità e moduli nativi senza sovrascrivere UAV Drone.",
+      "downloadURL": "https://github.com/Itachisann/uav-drone/releases/download/dev-client-latest/UAV-Drone-DevClient.ipa",
+      "localizedDescription": "Versione Development Client di UAV Drone con bundle ID separato (it.vitor.uavdrone.dev) per test e live reload con Metro.",
+      "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+      "tintColor": "0A84FF",
+      "size": 35000000,
+      "screenshotURLs": []
+    }
+  ],
+  "news": []
+}

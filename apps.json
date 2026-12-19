@@ -1,0 +1,27 @@
+{
+  "name": "UAV Drone Source",
+  "identifier": "it.vitor.uavdrone.source",
+  "subtitle": "Repository ufficiale per UAV Drone (Meteo & Volo UAS Italia)",
+  "description": "Sorgente ufficiale per l'installazione e gli aggiornamenti automatici di UAV Drone tramite SideStore e AltStore.",
+  "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+  "website": "https://github.com/Itachisann/uav-drone",
+  "sourceURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/apps.json",
+  "apps": [
+    {
+      "name": "UAV Drone",
+      "bundleIdentifier": "it.vitor.uavdrone",
+      "developerName": "Vitor",
+      "version": "1.0.0",
+      "versionDate": "2026-12-19",
+      "versionDescription": "Prima build nativa iOS con tab Callstack, Liquid Glass, MapKit e workflow SideStore.",
+      "downloadURL": "https://github.com/Itachisann/uav-drone/releases/latest/download/UAV-Drone.ipa",
+      "localizedDescription": "Monitoraggio meteo ad alta risoluzione per l'Italia (ICON-2I, ICON-D2, ICON-EU, ECMWF), vento e raffiche in quota, indice Kp NOAA, METAR/TAF, satelliti GNSS e pianificazione volo UAS.",
+      "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
+      "tintColor": "0A84FF",
+      "size": 35000000,
+      "screenshotURLs": []
+    }
+  ],
+  "news": []
+}

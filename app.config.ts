@@ -1,15 +1,18 @@
 import type { ExpoConfig } from 'expo/config';
+import pkg from './package.json';
+
+const isDev = process.env.APP_VARIANT === 'dev';
 
 const config: ExpoConfig = {
-  name: 'UAV Drone',
+  name: isDev ? 'UAV Drone (Dev)' : 'UAV Drone',
   slug: 'uav-drone',
-  scheme: 'uavdrone',
-  version: '1.0.0',
+  scheme: isDev ? 'uavdrone-dev' : 'uavdrone',
+  version: pkg.version,
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   ios: {
-    bundleIdentifier: 'it.vitor.uavdrone',
+    bundleIdentifier: isDev ? 'it.vitor.uavdrone.dev' : 'it.vitor.uavdrone',
     supportsTablet: false,
     infoPlist: {
       NSLocationWhenInUseUsageDescription:
@@ -18,7 +21,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: 'it.vitor.uavdrone',
+    package: isDev ? 'it.vitor.uavdrone.dev' : 'it.vitor.uavdrone',
     adaptiveIcon: {
       backgroundColor: '#0A0F1A',
       foregroundImage: './assets/android-icon-foreground.png',

@@ -1,0 +1,140 @@
+name: Build iOS IPA for SideStore
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'catalog/**'
+      - 'scripts/**'
+      - '**/*.md'
+      - 'apps.json'
+      - 'apps-dev.json'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CI: 1
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Prebuild iOS project (CNG)
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-release-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install CocoaPods
+        working-directory: ios
+        run: pod install || pod install --repo-update
+
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          cd ios
+          PROJECT_NAME=$(basename -s .xcworkspace *.xcworkspace)
+          echo "PROJECT_NAME=${PROJECT_NAME}" >> "$GITHUB_ENV"
+
+          xcodebuild archive \
+            -workspace "${PROJECT_NAME}.xcworkspace" \
+            -scheme "${PROJECT_NAME}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "../build/${PROJECT_NAME}.xcarchive" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" | xcbeautify --renderer github-actions
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          APP_PATH=$(find "build/${PROJECT_NAME}.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+          test -d "$APP_PATH" || { echo "App bundle non trovato"; exit 1; }
+          cp -R "$APP_PATH" Payload/
+          zip -qry UAV-Drone.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UAV-Drone-Release-ipa
+          path: UAV-Drone.ipa
+          retention-days: 30
+
+      - name: Update SideStore source & Publish GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TODAY=$(date +%Y-%m-%d)
+          FILE_SIZE=$(wc -c < UAV-Drone.ipa | tr -d ' ')
+
+          # Estrae la sezione ## <VERSION> da CHANGELOG.md
+          awk -v v="## ${VERSION}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Build iOS (.ipa) v${VERSION} generata in automatico." > release_notes.md
+          fi
+
+          # Aggiorna apps.json (version, data, size e descrizione breve)
+          node -e "
+            const fs = require('fs');
+            if (fs.existsSync('apps.json')) {
+              const data = JSON.parse(fs.readFileSync('apps.json', 'utf8'));
+              const notes = fs.readFileSync('release_notes.md', 'utf8').trim();
+              if (data.apps && data.apps[0]) {
+                data.apps[0].version = '${VERSION}';
+                data.apps[0].versionDate = '${TODAY}';
+                data.apps[0].size = Number('${FILE_SIZE}') || 35000000;
+                data.apps[0].versionDescription = notes.slice(0, 800);
+              }
+              fs.writeFileSync('apps.json', JSON.stringify(data, null, 2) + '\n');
+            }
+          "
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain apps.json)" ]; then
+            git add apps.json
+            git commit -m "chore(release): update apps.json for v${VERSION} [skip ci]" || true
+            git push origin HEAD:main || true
+          fi
+
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest UAV-Drone.ipa \
+            --title "UAV Drone v${VERSION}" \
+            --notes-file release_notes.md \
+            --latest
