@@ -1,0 +1,95 @@
+import {
+  TERRAIN_Z0,
+  counihanAlpha,
+  effectiveAlpha,
+  estimateGustAtHeight,
+  extrapolateWind,
+  turbulenceAttenuation,
+} from '@/domain/gust';
+
+describe('gust & wind profile math', () => {
+  it('computes turbulence attenuation A(z) monotonically decreasing with height', () => {
+    const z0 = TERRAIN_Z0.open;
+    const a10 = turbulenceAttenuation(10, z0);
+    const a80 = turbulenceAttenuation(80, z0);
+    const a120 = turbulenceAttenuation(120, z0);
+    const a180 = turbulenceAttenuation(180, z0);
+
+    expect(a10).toBe(1);
+    expect(a80).toBeLessThan(a10);
+    expect(a120).toBeLessThan(a80);
+    expect(a180).toBeLessThan(a120);
+    expect(a120).toBeCloseTo(0.7, 2);
+  });
+
+  it('estimates realistic 120m gust without naive linear overestimation', () => {
+    const result = estimateGustAtHeight({
+      wind10: 15,
+      gust10: 25,
+      windZ: 24,
+      z: 120,
+      z0: TERRAIN_Z0.open,
+    });
+
+    expect(result.estimatedWind).toBe(false);
+    expect(result.windZ).toBe(24);
+    expect(result.gustZ).toBeGreaterThan(34);
+    expect(result.gustZ).toBeLessThan(36.5);
+  });
+
+  it('extrapolates missing windZ via Hellmann power law and marks estimatedWind=true', () => {
+    const alpha = counihanAlpha(TERRAIN_Z0.rural);
+    const expectedWind = extrapolateWind(12, 120, alpha);
+
+    const result = estimateGustAtHeight({
+      wind10: 12,
+      gust10: 20,
+      windZ: null,
+      z: 120,
+      z0: TERRAIN_Z0.rural,
+    });
+
+    expect(result.estimatedWind).toBe(true);
+    expect(result.windZ).toBeCloseTo(expectedWind, 3);
+    expect(result.gustZ).toBeGreaterThanOrEqual(result.windZ);
+  });
+
+  it('stabilizes gust factor in very light winds and never decays below gust10', () => {
+    const result = estimateGustAtHeight({
+      wind10: 1,
+      gust10: 12,
+      windZ: 6,
+      z: 80,
+      z0: TERRAIN_Z0.open,
+    });
+
+    expect(result.gustZ).toBeGreaterThanOrEqual(12);
+    expect(Number.isFinite(result.gustZ)).toBe(true);
+  });
+
+  it('applies +10% safety margin in conservative mode', () => {
+    const base = estimateGustAtHeight({
+      wind10: 15,
+      gust10: 25,
+      windZ: 24,
+      z: 120,
+      z0: TERRAIN_Z0.open,
+      conservative: false,
+    });
+    const cons = estimateGustAtHeight({
+      wind10: 15,
+      gust10: 25,
+      windZ: 24,
+      z: 120,
+      z0: TERRAIN_Z0.open,
+      conservative: true,
+    });
+
+    expect(cons.gustZ).toBeCloseTo(base.gustZ * 1.1, 4);
+  });
+
+  it('derives effective alpha from 10m and 80m winds', () => {
+    expect(effectiveAlpha(10, 20, 80)).toBeCloseTo(Math.log(2) / Math.log(8), 4);
+    expect(effectiveAlpha(1, 5, 80)).toBeNull();
+  });
+});

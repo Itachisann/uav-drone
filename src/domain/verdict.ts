@@ -1,0 +1,412 @@
+import { dewPointSpreadC, isSevereWeatherCode, wmoDescriptionIt } from './meteo';
+import type {
+  AltitudeAGL,
+  CheckResult,
+  DailySun,
+  FlightLimits,
+  FlightStatus,
+  FlightVerdict,
+  FlyableWindow,
+  GnssEstimate,
+  HourlyPoint,
+} from './types';
+
+const STATUS_RANK: Record<FlightStatus, number> = {
+  GO: 0,
+  CAUTION: 1,
+  NO_GO: 2,
+};
+
+function gradeMax(value: number, limit: number, ratio: number): FlightStatus {
+  if (value >= limit) return 'NO_GO';
+  if (value >= limit * ratio) return 'CAUTION';
+  return 'GO';
+}
+
+function gradeMin(value: number, limit: number, ratio: number): FlightStatus {
+  if (value <= limit) return 'NO_GO';
+  if (value <= limit / ratio) return 'CAUTION';
+  return 'GO';
+}
+
+function maxHeadroom(value: number, limit: number): number {
+  if (limit <= 0) return value <= 0 ? 1 : -1;
+  return (limit - value) / limit;
+}
+
+function minHeadroom(value: number, limit: number): number {
+  if (limit <= 0) return value >= 0 ? 1 : -1;
+  return (value - limit) / limit;
+}
+
+export interface VerdictContext {
+  hour: HourlyPoint;
+  altitude: AltitudeAGL;
+  limits: FlightLimits;
+  elevationM?: number;
+  kp?: number | null;
+  gnss?: GnssEstimate | null;
+  sun?: DailySun | null;
+}
+
+export function computeVerdict(ctx: VerdictContext): FlightVerdict {
+  const { hour, altitude, limits, elevationM = 0, kp = null, gnss = null, sun = null } = ctx;
+  const ratio = limits.cautionRatio;
+  const checks: CheckResult[] = [];
+  const windLevel = hour.wind[altitude];
+
+  // 1. Mean wind at selected altitude
+  if (windLevel?.speedKmh != null) {
+    const v = windLevel.speedKmh;
+    const status = gradeMax(v, limits.maxWindKmh, ratio);
+    checks.push({
+      key: 'wind',
+      status,
+      value: v,
+      limit: limits.maxWindKmh,
+      headroom: maxHeadroom(v, limits.maxWindKmh),
+      message: `Vento ${Math.round(v)} km/h a ${altitude} m (limite ${limits.maxWindKmh} km/h)`,
+    });
+  }
+
+  // 2. Gust at selected altitude
+  if (windLevel?.gustKmh != null) {
+    const v = windLevel.gustKmh;
+    const status = gradeMax(v, limits.maxGustKmh, ratio);
+    checks.push({
+      key: 'gust',
+      status,
+      value: v,
+      limit: limits.maxGustKmh,
+      headroom: maxHeadroom(v, limits.maxGustKmh),
+      message: `Raffiche ${Math.round(v)} km/h a ${altitude} m (limite ${limits.maxGustKmh} km/h)`,
+    });
+  }
+
+  // 3. Severe weather (storm, snow, freezing rain)
+  if (isSevereWeatherCode(hour.weatherCode)) {
+    checks.push({
+      key: 'storm',
+      status: 'NO_GO',
+      value: hour.weatherCode,
+      limit: null,
+      headroom: -1,
+      message: `Condizioni avverse: ${wmoDescriptionIt(hour.weatherCode)}`,
+    });
+  }
+
+  // 4. Precipitation probability
+  if (hour.precipitationProbabilityPct != null) {
+    const v = hour.precipitationProbabilityPct;
+    const status = gradeMax(v, limits.maxPrecipProbabilityPct, ratio);
+    checks.push({
+      key: 'precipProb',
+      status,
+      value: v,
+      limit: limits.maxPrecipProbabilityPct,
+      headroom: maxHeadroom(v, limits.maxPrecipProbabilityPct),
+      message: `Probabilità pioggia ${Math.round(v)}% (limite ${limits.maxPrecipProbabilityPct}%)`,
+    });
+  }
+
+  // 5. Precipitation volume (mm)
+  if (hour.precipitationMm != null) {
+    const v = hour.precipitationMm;
+    const status =
+      v >= limits.maxPrecipMm
+        ? 'NO_GO'
+        : v > 0
+          ? 'CAUTION'
+          : 'GO';
+    checks.push({
+      key: 'precipMm',
+      status,
+      value: v,
+      limit: limits.maxPrecipMm,
+      headroom: maxHeadroom(v, limits.maxPrecipMm),
+      message: `Precipitazioni ${v.toFixed(1)} mm/h (limite ${limits.maxPrecipMm} mm/h)`,
+    });
+  }
+
+  // 6. Geomagnetic Kp index
+  if (kp != null) {
+    const status: FlightStatus =
+      kp >= limits.maxKp
+        ? 'NO_GO'
+        : kp >= Math.max(0, limits.maxKp - 1)
+          ? 'CAUTION'
+          : 'GO';
+    checks.push({
+      key: 'kp',
+      status,
+      value: kp,
+      limit: limits.maxKp,
+      headroom: maxHeadroom(kp, limits.maxKp),
+      message: `Indice Kp ${kp.toFixed(1)} (limite ${limits.maxKp})`,
+    });
+  }
+
+  // 7. Visibility (VLOS)
+  if (hour.visibilityM != null) {
+    const v = hour.visibilityM;
+    const status = gradeMin(v, limits.minVisibilityM, ratio);
+    checks.push({
+      key: 'visibility',
+      status,
+      value: v,
+      limit: limits.minVisibilityM,
+      headroom: minHeadroom(v, limits.minVisibilityM),
+      message: `Visibilità ${(v / 1000).toFixed(1)} km (min ${(limits.minVisibilityM / 1000).toFixed(1)} km)`,
+    });
+  }
+
+  // 8. Cloud base vs flight altitude + safety margin
+  if (hour.cloudBaseM != null) {
+    const requiredBase = altitude + limits.minCloudBaseMarginM;
+    const v = hour.cloudBaseM;
+    const status = gradeMin(v, requiredBase, ratio);
+    checks.push({
+      key: 'cloudBase',
+      status,
+      value: v,
+      limit: requiredBase,
+      headroom: minHeadroom(v, requiredBase),
+      message: `Base nubi stimata ${v} m (min ${requiredBase} m per quota ${altitude} m)`,
+    });
+  }
+
+  // 9. Dew point spread (fog / lens condensation)
+  const spread = dewPointSpreadC(hour.temperatureC, hour.dewPointC);
+  if (spread != null) {
+    const status: FlightStatus =
+      spread < limits.minDewSpreadC ? 'CAUTION' : 'GO';
+    checks.push({
+      key: 'dewSpread',
+      status,
+      value: spread,
+      limit: limits.minDewSpreadC,
+      headroom: minHeadroom(spread, limits.minDewSpreadC),
+      message: `Spread T−Td ${spread.toFixed(1)}°C (rischio nebbia/condensa sotto ${limits.minDewSpreadC}°C)`,
+    });
+  }
+
+  // 10. Propeller icing risk
+  if (hour.temperatureC != null) {
+    const t = hour.temperatureC;
+    const rh = hour.relativeHumidityPct ?? 0;
+    const hasPrecip = (hour.precipitationMm ?? 0) > 0;
+    const lowSpread = spread != null && spread <= 1;
+
+    if (t <= 0 && hasPrecip) {
+      checks.push({
+        key: 'icing',
+        status: 'NO_GO',
+        value: t,
+        limit: 0,
+        headroom: -1,
+        message: `Rischio ghiaccio eliche elevato (${Math.round(t)}°C con precipitazioni)`,
+      });
+    } else if (t <= 2 && (rh >= 90 || lowSpread)) {
+      checks.push({
+        key: 'icing',
+        status: 'CAUTION',
+        value: t,
+        limit: 2,
+        headroom: 0.1,
+        message: `Possibile ghiaccio eliche (${Math.round(t)}°C, umidità ${Math.round(rh)}%)`,
+      });
+    }
+  }
+
+  // 11. Battery operating temperature range
+  if (hour.temperatureC != null) {
+    const t = hour.temperatureC;
+    if (t <= limits.minTempC) {
+      checks.push({
+        key: 'tempLow',
+        status: 'NO_GO',
+        value: t,
+        limit: limits.minTempC,
+        headroom: -1,
+        message: `Temperatura ${Math.round(t)}°C sotto il limite batteria (${limits.minTempC}°C)`,
+      });
+    } else if (t <= limits.minTempC + 3) {
+      checks.push({
+        key: 'tempLow',
+        status: 'CAUTION',
+        value: t,
+        limit: limits.minTempC,
+        headroom: 0.15,
+        message: `Temperatura fredda (${Math.round(t)}°C): preriscalda la batteria LiPo`,
+      });
+    }
+
+    if (t >= limits.maxTempC) {
+      checks.push({
+        key: 'tempHigh',
+        status: 'NO_GO',
+        value: t,
+        limit: limits.maxTempC,
+        headroom: -1,
+        message: `Temperatura ${Math.round(t)}°C oltre il limite operativo (${limits.maxTempC}°C)`,
+      });
+    } else if (t >= limits.maxTempC - 3) {
+      checks.push({
+        key: 'tempHigh',
+        status: 'CAUTION',
+        value: t,
+        limit: limits.maxTempC,
+        headroom: 0.15,
+        message: `Temperatura elevata (${Math.round(t)}°C): monitora surriscaldamento`,
+      });
+    }
+  }
+
+  // 12. GNSS satellites
+  if (gnss != null) {
+    const status = gradeMin(gnss.total, limits.minSatellites, ratio);
+    checks.push({
+      key: 'satellites',
+      status,
+      value: gnss.total,
+      limit: limits.minSatellites,
+      headroom: minHeadroom(gnss.total, limits.minSatellites),
+      message: `${gnss.total} satelliti GNSS visibili (min ${limits.minSatellites})`,
+    });
+  }
+
+  // 13. Daylight / civil twilight (EU Reg 2019/947 night flight rule)
+  const isNight =
+    sun != null
+      ? hour.epochMs < sun.civilDawn || hour.epochMs > sun.civilDusk
+      : !hour.isDay;
+  if (isNight) {
+    checks.push({
+      key: 'daylight',
+      status: 'CAUTION',
+      value: 0,
+      limit: 1,
+      headroom: 0.1,
+      message: 'Volo notturno: obbligatoria luce verde lampeggiante (Reg. UE 2019/947)',
+    });
+  }
+
+  // 14. Legal Open Category altitude limit (120 m AGL)
+  if (altitude > 120) {
+    checks.push({
+      key: 'altitudeLegal',
+      status: 'CAUTION',
+      value: altitude,
+      limit: 120,
+      headroom: 0,
+      message: 'Quota oltre 120 m AGL (limite categoria Open): valore solo informativo',
+    });
+  }
+
+  // 15. Service ceiling (terrain elevation + AGL vs drone max takeoff altitude)
+  if (limits.maxServiceCeilingM != null && limits.maxServiceCeilingM > 0) {
+    const totalMsl = elevationM + altitude;
+    const status =
+      totalMsl >= limits.maxServiceCeilingM
+        ? 'NO_GO'
+        : totalMsl >= limits.maxServiceCeilingM * 0.9
+          ? 'CAUTION'
+          : 'GO';
+    if (status !== 'GO') {
+      checks.push({
+        key: 'ceiling',
+        status,
+        value: totalMsl,
+        limit: limits.maxServiceCeilingM,
+        headroom: maxHeadroom(totalMsl, limits.maxServiceCeilingM),
+        message: `Quota MSL ${Math.round(totalMsl)} m vicina/oltre tangenza massima (${limits.maxServiceCeilingM} m)`,
+      });
+    }
+  }
+
+  // 16. RTH headwind margin (wind >= 50% of drone max horizontal speed)
+  if (
+    limits.maxHorizontalSpeedKmh != null &&
+    limits.maxHorizontalSpeedKmh > 0 &&
+    windLevel?.speedKmh != null
+  ) {
+    const windRatio = windLevel.speedKmh / limits.maxHorizontalSpeedKmh;
+    if (windRatio >= 0.5) {
+      checks.push({
+        key: 'rthMargin',
+        status: 'CAUTION',
+        value: windLevel.speedKmh,
+        limit: limits.maxHorizontalSpeedKmh * 0.5,
+        headroom: 1 - windRatio,
+        message: `Vento pari al ${Math.round(windRatio * 100)}% della velocità max: rientro controvento lento`,
+      });
+    }
+  }
+
+  // Worst status wins
+  let overall: FlightStatus = 'GO';
+  for (const c of checks) {
+    if (STATUS_RANK[c.status] > STATUS_RANK[overall]) {
+      overall = c.status;
+    }
+  }
+
+  const blocking = checks
+    .filter((c) => c.status === overall && overall !== 'GO')
+    .sort((a, b) => (a.headroom ?? 0) - (b.headroom ?? 0));
+
+  return {
+    status: overall,
+    altitude,
+    epochMs: hour.epochMs,
+    checks,
+    blocking,
+  };
+}
+
+/**
+ * Groups consecutive non-NO_GO hours into continuous flyable windows.
+ */
+export function findFlyableWindows(
+  verdicts: readonly FlightVerdict[],
+  hourStepMs = 3_600_000
+): FlyableWindow[] {
+  const windows: FlyableWindow[] = [];
+  let current: FlyableWindow | null = null;
+
+  for (const v of verdicts) {
+    if (v.status === 'NO_GO') {
+      if (current) {
+        windows.push(current);
+        current = null;
+      }
+      continue;
+    }
+
+    if (!current) {
+      current = {
+        startMs: v.epochMs,
+        endMs: v.epochMs + hourStepMs,
+        status: v.status,
+      };
+    } else if (v.epochMs <= current.endMs + 60_000) {
+      current.endMs = v.epochMs + hourStepMs;
+      if (v.status === 'CAUTION') {
+        current.status = 'CAUTION';
+      }
+    } else {
+      windows.push(current);
+      current = {
+        startMs: v.epochMs,
+        endMs: v.epochMs + hourStepMs,
+        status: v.status,
+      };
+    }
+  }
+
+  if (current) {
+    windows.push(current);
+  }
+
+  return windows;
+}

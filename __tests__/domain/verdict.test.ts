@@ -1,0 +1,136 @@
+import { DEFAULT_FLIGHT_LIMITS } from '@/domain/droneLimits';
+import { computeVerdict, findFlyableWindows } from '@/domain/verdict';
+import type { GnssEstimate, HourlyPoint } from '@/domain/types';
+
+function makeHour(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
+  return {
+    epochMs: Date.parse('2026-06-21T10:00:00Z'),
+    time: '2026-06-21T12:00',
+    isDay: true,
+    weatherCode: 0,
+    temperatureC: 22,
+    apparentTemperatureC: 22,
+    relativeHumidityPct: 50,
+    dewPointC: 11,
+    visibilityM: 15000,
+    cloud: { total: 10, low: 5, mid: 5, high: 0 },
+    cloudBaseM: 1375,
+    precipitationProbabilityPct: 0,
+    precipitationMm: 0,
+    pressureMslHpa: 1018,
+    surfacePressureHpa: 1015,
+    wind: {
+      10: { altitude: 10, speedKmh: 8, directionDeg: 180, gustKmh: 12, speedEstimated: false, gustEstimated: false },
+      80: { altitude: 80, speedKmh: 11, directionDeg: 185, gustKmh: 15, speedEstimated: false, gustEstimated: true },
+      120: { altitude: 120, speedKmh: 13, directionDeg: 190, gustKmh: 18, speedEstimated: false, gustEstimated: true },
+      180: { altitude: 180, speedKmh: 15, directionDeg: 195, gustKmh: 20, speedEstimated: false, gustEstimated: true },
+    },
+    source: 'italia_meteo_arpae_icon_2i',
+    ...overrides,
+  };
+}
+
+const GOOD_GNSS: GnssEstimate = {
+  epochMs: Date.parse('2026-06-21T10:00:00Z'),
+  maskDeg: 10,
+  visible: { GPS: 9, GALILEO: 8, GLONASS: 7, BEIDOU: 8 },
+  total: 32,
+  quality: 'EXCELLENT',
+  source: 'sgp4',
+};
+
+describe('verdict engine', () => {
+  it('returns GO in clean daytime flying conditions', () => {
+    const verdict = computeVerdict({
+      hour: makeHour(),
+      altitude: 120,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('GO');
+    expect(verdict.blocking).toHaveLength(0);
+  });
+
+  it('returns CAUTION when altitude exceeds 120m Open Category limit', () => {
+    const verdict = computeVerdict({
+      hour: makeHour(),
+      altitude: 180,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('CAUTION');
+    expect(verdict.blocking.some((c) => c.key === 'altitudeLegal')).toBe(true);
+  });
+
+  it('returns NO_GO when gusts at selected altitude exceed drone limit', () => {
+    const hour = makeHour();
+    hour.wind[120].gustKmh = 38;
+
+    const verdict = computeVerdict({
+      hour,
+      altitude: 120,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('NO_GO');
+    expect(verdict.blocking.some((c) => c.key === 'gust')).toBe(true);
+  });
+
+  it('returns NO_GO on thunderstorm WMO code regardless of wind', () => {
+    const verdict = computeVerdict({
+      hour: makeHour({ weatherCode: 95 }),
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 1,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('NO_GO');
+    expect(verdict.blocking.some((c) => c.key === 'storm')).toBe(true);
+  });
+
+  it('flags night flight as CAUTION', () => {
+    const verdict = computeVerdict({
+      hour: makeHour({ isDay: false }),
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 1,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('CAUTION');
+    expect(verdict.blocking.some((c) => c.key === 'daylight')).toBe(true);
+  });
+
+  it('groups consecutive flyable hours into continuous windows', () => {
+    const base = Date.parse('2026-06-21T08:00:00Z');
+    const statuses: ('GO' | 'CAUTION' | 'NO_GO')[] = [
+      'NO_GO',
+      'GO',
+      'GO',
+      'CAUTION',
+      'NO_GO',
+      'GO',
+    ];
+    const verdicts = statuses.map((status, idx) => ({
+      status,
+      altitude: 120 as const,
+      epochMs: base + idx * 3_600_000,
+      checks: [],
+      blocking: [],
+    }));
+
+    const windows = findFlyableWindows(verdicts);
+    expect(windows).toHaveLength(2);
+    expect(windows[0].status).toBe('CAUTION');
+    expect(windows[0].endMs - windows[0].startMs).toBe(3 * 3_600_000);
+    expect(windows[1].status).toBe('GO');
+    expect(windows[1].endMs - windows[1].startMs).toBe(3_600_000);
+  });
+});
