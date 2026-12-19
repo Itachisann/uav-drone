@@ -1,0 +1,113 @@
+name: iOS · Unsigned IPA (SideStore)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore:
+      - 'catalog/**'
+      - 'scripts/**'
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Configurazione Xcode'
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  IPA_BASENAME: UAV-Drone
+  CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Typecheck & unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Expo prebuild (CNG)
+        run: npx expo prebuild --platform ios --clean --no-install
+        env:
+          CI: 1
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install CocoaPods
+        working-directory: ios
+        run: pod install
+
+      - name: Detect workspace & scheme
+        run: |
+          WS=$(find ios -maxdepth 1 -name '*.xcworkspace' | head -n 1)
+          test -n "$WS" || { echo "xcworkspace non trovato"; exit 1; }
+          echo "WORKSPACE=$WS" >> "$GITHUB_ENV"
+          echo "SCHEME=$(basename "$WS" .xcworkspace)" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace "${WORKSPACE}" \
+            -scheme "${SCHEME}" \
+            -configuration "${CONFIGURATION}" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "${RUNNER_TEMP}/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive | xcbeautify --renderer github-actions
+
+      - name: Package .ipa
+        run: |
+          APP_PATH=$(find "${RUNNER_TEMP}/App.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+          test -d "$APP_PATH" || { echo "App bundle non trovato"; exit 1; }
+          mkdir -p "${RUNNER_TEMP}/ipa/Payload"
+          cp -R "$APP_PATH" "${RUNNER_TEMP}/ipa/Payload/"
+          cd "${RUNNER_TEMP}/ipa"
+          IPA="${GITHUB_WORKSPACE}/${IPA_BASENAME}-${APP_VERSION}-${CONFIGURATION}-${GITHUB_RUN_NUMBER}.ipa"
+          zip -qry "$IPA" Payload
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_BASENAME }}-${{ env.CONFIGURATION }}-ipa
+          path: ${{ env.IPA }}
+          retention-days: 30
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.IPA }}
