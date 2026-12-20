@@ -113,6 +113,17 @@ export default function ForecastScreen() {
           </GlassCard>
         ) : (
           <>
+            <DailyForecastCard
+              hourly={upcomingHourly}
+              altitude={altitude}
+              limits={limits}
+              windUnit={windUnit}
+              selectedDate={selectedDate}
+              onSelectDay={(dateIso, middayEpochMs) =>
+                setSelectedEpochMs(dateIso === todayDate ? nowMs : middayEpochMs)
+              }
+            />
+
             <DayTimelineScrubber
               hourly={forecast.hourly}
               minutely15={forecast.minutely15}
@@ -127,17 +138,6 @@ export default function ForecastScreen() {
               nowMs={nowMs}
               hapticsEnabled={hapticsEnabled}
               onChangeEpochMs={(ms) => setSelectedEpochMs(ms)}
-            />
-
-            <DailyForecastCard
-              hourly={upcomingHourly}
-              altitude={altitude}
-              limits={limits}
-              windUnit={windUnit}
-              selectedDate={selectedDate}
-              onSelectDay={(dateIso, middayEpochMs) =>
-                setSelectedEpochMs(dateIso === todayDate ? nowMs : middayEpochMs)
-              }
             />
 
             {activePoint && (
