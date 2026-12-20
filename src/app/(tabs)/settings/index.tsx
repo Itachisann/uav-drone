@@ -90,7 +90,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Drone attivo & Soglie</Text>
         <GlassCard contentStyle={styles.listContent}>
           <Pressable
-            onPress={() => router.push('/(tabs)/drones/index')}
+            onPress={() => router.push('/drones')}
             style={styles.navRow}
           >
             <SymbolView name="airplane.circle.fill" size={26} tintColor={COLORS.accent} />
