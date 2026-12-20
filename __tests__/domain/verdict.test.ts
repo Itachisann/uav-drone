@@ -136,9 +136,9 @@ describe('verdict engine', () => {
       kp: 2,
       gnss: GOOD_GNSS,
       liveObservation: {
-        id: 'mnw-amelia',
+        id: 'syn-amelia',
         name: 'Amelia (TR)',
-        network: 'METEONETWORK',
+        network: 'SYNOPTIC',
         distanceKm: 3.1,
         altitudeM: 406,
         observedAt: Date.parse('2026-06-21T10:00:00Z'),

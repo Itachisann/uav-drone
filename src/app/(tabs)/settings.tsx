@@ -23,13 +23,8 @@ import {
 } from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
 import {
-  getMeteoNetworkStationCode,
-  getMeteoNetworkToken,
   getSynopticToken,
-  setMeteoNetworkStationCode,
-  setMeteoNetworkToken,
   setSynopticToken,
-  testMeteoNetworkConnection,
   testSynopticConnection,
 } from '@/api';
 import { clearQueryCache, getQueryCacheSizeBytes, queryClient } from '@/lib/queryClient';
@@ -70,9 +65,6 @@ export default function SettingsScreen() {
   const [cacheKb, setCacheKb] = useState<number>(0);
   const [synopticToken, setSynopticTokenInput] = useState('');
   const [synopticSaved, setSynopticSaved] = useState(false);
-  const [mnwToken, setMnwTokenInput] = useState('');
-  const [mnwStation, setMnwStationInput] = useState('');
-  const [mnwSaved, setMnwSaved] = useState(false);
 
   useEffect(() => {
     void getQueryCacheSizeBytes().then((bytes) => setCacheKb(Math.round(bytes / 1024)));
@@ -82,38 +74,7 @@ export default function SettingsScreen() {
         setSynopticSaved(true);
       }
     });
-    void getMeteoNetworkToken().then((t) => {
-      if (t) {
-        setMnwTokenInput(t);
-        setMnwSaved(true);
-      }
-    });
-    void getMeteoNetworkStationCode().then((c) => {
-      if (c) setMnwStationInput(c);
-    });
   }, []);
-
-  const handleSaveMeteoNetwork = async () => {
-    const trimmed = mnwToken.trim();
-    const trimmedCode = mnwStation.trim().toLowerCase();
-    await setMeteoNetworkToken(trimmed);
-    await setMeteoNetworkStationCode(trimmedCode || null);
-    setMnwSaved(trimmed.length > 0);
-    await queryClient.invalidateQueries({ queryKey: ['local-station'] });
-    if (hapticsEnabled) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-    if (!trimmed) {
-      Alert.alert('MeteoNetwork v3', 'Token MeteoNetwork rimosso.');
-      return;
-    }
-    const res = await testMeteoNetworkConnection(
-      activeLocation,
-      trimmed,
-      trimmedCode || null
-    );
-    Alert.alert(res.ok ? 'MeteoNetwork · OK' : 'MeteoNetwork · Errore', res.message);
-  };
 
   const handleSaveSynoptic = async () => {
     const trimmed = synopticToken.trim();
@@ -295,40 +256,6 @@ export default function SettingsScreen() {
                 autoCorrect={false}
               />
               <Pressable onPress={() => void handleSaveSynoptic()} style={styles.saveBtn}>
-                <Text style={styles.saveBtnText}>Salva</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={[styles.tokenBlock, styles.divider]}>
-            <Text style={styles.rowTitle}>MeteoNetwork v3 (opzionale, gratuito)</Text>
-            <Text style={styles.rowSub}>
-              Piano STANDARD: inserisci token + codice stazione (da my.meteonetwork.it/station/...)
-              {mnwSaved ? ' · Attivo' : ''}
-            </Text>
-            <TextInput
-              style={styles.tokenInput}
-              value={mnwToken}
-              onChangeText={setMnwTokenInput}
-              placeholder="Incolla Bearer token MeteoNetwork..."
-              placeholderTextColor={COLORS.tertiaryLabel as string}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <View style={styles.tokenRow}>
-              <TextInput
-                style={styles.tokenInput}
-                value={mnwStation}
-                onChangeText={setMnwStationInput}
-                placeholder="Codice stazione (es. umb057)"
-                placeholderTextColor={COLORS.tertiaryLabel as string}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Pressable
-                onPress={() => void handleSaveMeteoNetwork()}
-                style={styles.saveBtn}
-              >
                 <Text style={styles.saveBtnText}>Salva</Text>
               </Pressable>
             </View>

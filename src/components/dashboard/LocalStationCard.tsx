@@ -21,12 +21,7 @@ export function LocalStationCard({ station, windUnit }: LocalStationCardProps) {
     hour: '2-digit',
     minute: '2-digit',
   });
-  const badgeLabel =
-    station.network === 'SYNOPTIC'
-      ? 'SYNOPTIC'
-      : station.network === 'METEONETWORK'
-        ? 'WMO LIVE'
-        : 'PWS LIVE';
+  const badgeLabel = station.network === 'SYNOPTIC' ? 'SYNOPTIC' : 'PWS LIVE';
 
   return (
     <GlassCard>

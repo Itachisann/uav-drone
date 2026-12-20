@@ -157,7 +157,7 @@ export interface Taf {
 export interface LocalStationObservation {
   id: string;
   name: string;
-  network: 'ITALIA_METEO_NETWORK' | 'METEONETWORK' | 'SYNOPTIC';
+  network: 'ITALIA_METEO_NETWORK' | 'SYNOPTIC';
   distanceKm: number;
   altitudeM: number | null;
   observedAt: number;
