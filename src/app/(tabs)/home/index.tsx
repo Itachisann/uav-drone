@@ -98,7 +98,7 @@ export default function DashboardScreen() {
               droneName={droneName}
               modelSource={currentHour.source}
               onPressLocation={() => router.push('/location-search')}
-              onPressDrone={() => router.push('/(tabs)/(drones)/index')}
+              onPressDrone={() => router.push('/(tabs)/drones/index')}
             />
 
             <View style={styles.section}>

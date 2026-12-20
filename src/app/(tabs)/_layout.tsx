@@ -3,37 +3,37 @@ import { NativeTabs } from '@/components/navigation/NativeTabs';
 
 export default function TabsLayout() {
   return (
-    <NativeTabs hapticFeedbackEnabled>
+    <NativeTabs initialRouteName="home" hapticFeedbackEnabled>
       <NativeTabs.Screen
-        name="(home)"
+        name="home"
         options={{
           title: 'Cruscotto',
           tabBarIcon: () => ({ sfSymbol: 'gauge.with.dots.needle.67percent' }),
         }}
       />
       <NativeTabs.Screen
-        name="(forecast)"
+        name="forecast"
         options={{
           title: 'Previsioni',
           tabBarIcon: () => ({ sfSymbol: 'wind' }),
         }}
       />
       <NativeTabs.Screen
-        name="(map)"
+        name="map"
         options={{
           title: 'Mappa',
           tabBarIcon: () => ({ sfSymbol: 'map' }),
         }}
       />
       <NativeTabs.Screen
-        name="(drones)"
+        name="drones"
         options={{
           title: 'Droni',
           tabBarIcon: () => ({ sfSymbol: 'airplane' }),
         }}
       />
       <NativeTabs.Screen
-        name="(settings)"
+        name="settings"
         options={{
           title: 'Impostazioni',
           tabBarIcon: () => ({ sfSymbol: 'gearshape' }),

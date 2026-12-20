@@ -86,7 +86,7 @@ export default function DronesTabScreen() {
         <Pressable
           onPress={() =>
             router.push({
-              pathname: '/(tabs)/(drones)/[specId]',
+              pathname: '/(tabs)/drones/[specId]',
               params: { specId: activeSpec.id },
             })
           }
@@ -139,7 +139,7 @@ export default function DronesTabScreen() {
                     selectDroneSpec(drone.id);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                     router.push({
-                      pathname: '/(tabs)/(drones)/[specId]',
+                      pathname: '/(tabs)/drones/[specId]',
                       params: { specId: drone.id },
                     });
                   }}
