@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
   },
   topControls: {
     position: 'absolute',
-    top: 110,
+    top: 64,
     right: SPACING.md,
     gap: SPACING.sm,
   },
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   },
   toast: {
     position: 'absolute',
-    top: 112,
+    top: 66,
     left: SPACING.lg,
     right: 72,
     backgroundColor: 'rgba(15, 22, 34, 0.92)',

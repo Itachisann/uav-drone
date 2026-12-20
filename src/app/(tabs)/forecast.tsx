@@ -16,6 +16,7 @@ import { HourlyStrip } from '@/components/forecast/HourlyStrip';
 import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
   ALTITUDES,
   formatTemp,
@@ -62,12 +63,13 @@ export default function ForecastScreen() {
 
   return (
     <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
+      style={styles.screen}
       contentContainerStyle={styles.container}
       refreshControl={
         <RefreshControl refreshing={isRefetching} onRefresh={() => void refetchAll()} />
       }
     >
+      <ScreenHeader title="Previsioni" />
       <NativeSegmentedControl
         values={VIEW_MODES}
         selectedIndex={viewMode}
@@ -180,10 +182,14 @@ export default function ForecastScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
   container: {
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
     gap: SPACING.lg,
-    paddingBottom: 40,
+    paddingBottom: 110,
   },
   loadingCard: {
     alignItems: 'center',

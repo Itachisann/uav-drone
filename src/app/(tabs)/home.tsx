@@ -14,6 +14,7 @@ import { MetricGrid } from '@/components/dashboard/MetricGrid';
 import { StatusHero } from '@/components/dashboard/StatusHero';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { ALTITUDES, type AltitudeAGL, type FlightStatus } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
@@ -68,12 +69,13 @@ export default function DashboardScreen() {
 
   return (
     <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
+      style={styles.screen}
       contentContainerStyle={styles.container}
       refreshControl={
         <RefreshControl refreshing={isRefetching} onRefresh={() => void refetchAll()} />
       }
     >
+      <ScreenHeader title="UAV Drone" />
       {isLoading && !verdict ? (
         <GlassCard style={styles.loadingCard}>
           <ActivityIndicator size="large" />
@@ -143,10 +145,14 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
   container: {
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
     gap: SPACING.lg,
-    paddingBottom: 40,
+    paddingBottom: 110,
   },
   loadingCard: {
     alignItems: 'center',

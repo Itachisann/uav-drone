@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
   deriveLimits,
   formatWind,
@@ -77,16 +78,14 @@ export default function DronesTabScreen() {
   }, [catalog?.drones, query]);
 
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.container}
-    >
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+      <ScreenHeader title="Droni" />
       {/* Active drone summary */}
       {activeSpec && (
         <Pressable
           onPress={() =>
             router.push({
-              pathname: '/(tabs)/drones/[specId]',
+              pathname: '/drone/[specId]',
               params: { specId: activeSpec.id },
             })
           }
@@ -139,7 +138,7 @@ export default function DronesTabScreen() {
                     selectDroneSpec(drone.id);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                     router.push({
-                      pathname: '/(tabs)/drones/[specId]',
+                      pathname: '/drone/[specId]',
                       params: { specId: drone.id },
                     });
                   }}
@@ -185,10 +184,14 @@ export default function DronesTabScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
   container: {
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
     gap: SPACING.lg,
-    paddingBottom: 48,
+    paddingBottom: 110,
   },
   activeRow: {
     flexDirection: 'row',

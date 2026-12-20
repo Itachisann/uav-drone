@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
   ALTITUDES,
   formatWind,
@@ -81,10 +82,8 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.container}
-    >
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+      <ScreenHeader title="Impostazioni" />
       {/* Active Drone */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Drone attivo & Soglie</Text>
@@ -108,7 +107,7 @@ export default function SettingsScreen() {
             <Pressable
               onPress={() =>
                 router.push({
-                  pathname: '/(tabs)/drones/[specId]',
+                  pathname: '/drone/[specId]',
                   params: { specId: spec.id },
                 })
               }
@@ -246,10 +245,14 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
   container: {
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
     gap: SPACING.xl,
-    paddingBottom: 48,
+    paddingBottom: 110,
   },
   section: {
     gap: SPACING.sm,

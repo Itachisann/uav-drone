@@ -10,6 +10,7 @@ import {
   bindOnlineManager,
   queryClient,
 } from '@/lib/queryClient';
+import { COLORS } from '@/theme';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -24,8 +25,21 @@ export default function RootLayout() {
           persistOptions={{ persister: asyncStoragePersister }}
         >
           <StatusBar style="auto" />
-          <Stack screenOptions={{ headerShown: false }}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: COLORS.background as string },
+            }}
+          >
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="drone/[specId]"
+              options={{
+                headerShown: true,
+                title: 'Specifiche & Soglie',
+                headerBackTitle: 'Droni',
+              }}
+            />
             <Stack.Screen
               name="location-search"
               options={{
