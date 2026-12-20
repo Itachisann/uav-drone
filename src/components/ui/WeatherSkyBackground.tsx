@@ -56,19 +56,19 @@ function getSkyGradient(kind: SkyKind, isDay: boolean): readonly [string, string
 
   switch (kind) {
     case 'clear':
-      return ['#1252A3', '#2B7CD1', '#60A9EC'];
+      return ['#0E4387', '#1E61B0', '#3C81C9'];
     case 'partlyCloudy':
-      return ['#1F5691', '#4277AC', '#6E9AC6'];
+      return ['#18467A', '#2E5E91', '#4D7AA8'];
     case 'cloudy':
-      return ['#2B3D52', '#455A70', '#60768C'];
+      return ['#243547', '#394D63', '#50667D'];
     case 'fog':
-      return ['#42505C', '#5C6B78', '#788794'];
+      return ['#35424D', '#4A5966', '#61717E'];
     case 'rain':
-      return ['#192738', '#2B3E54', '#3E536B'];
+      return ['#162333', '#25374C', '#344960'];
     case 'snow':
-      return ['#2F4358', '#4C637A', '#6D859C'];
+      return ['#26384B', '#3E546B', '#587087'];
     case 'storm':
-      return ['#101524', '#20273B', '#2E354D'];
+      return ['#0E1321', '#1B2236', '#282F47'];
   }
 }
 

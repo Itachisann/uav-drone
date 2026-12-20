@@ -24,13 +24,17 @@ interface GlassCardProps {
   tintColor?: string;
 }
 
+/**
+ * Apple Weather-style frosted glass card: opaque enough for effortless text legibility
+ * over bright skies or falling rain, while keeping soft iOS depth and hairline edges.
+ */
 export function GlassCard({
   children,
   style,
   contentStyle,
-  effect = 'clear',
+  effect = 'regular',
   interactive = false,
-  tintColor = 'rgba(12, 20, 34, 0.24)',
+  tintColor = 'rgba(15, 24, 39, 0.58)',
 }: GlassCardProps) {
   const scheme = useColorScheme();
 
@@ -50,8 +54,8 @@ export function GlassCard({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={26}
-        tint={scheme === 'dark' ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterialLight'}
+        intensity={58}
+        tint={scheme === 'dark' ? 'systemMaterialDark' : 'systemMaterialDark'}
         style={[styles.base, styles.blurFallback, style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
@@ -76,7 +80,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   blurFallback: {
-    backgroundColor: 'rgba(12, 20, 34, 0.22)',
+    backgroundColor: 'rgba(15, 24, 39, 0.56)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255, 255, 255, 0.16)',
   },

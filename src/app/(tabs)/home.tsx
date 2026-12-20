@@ -15,16 +15,14 @@ import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
 import { NowcastStrip } from '@/components/dashboard/NowcastStrip';
 import { StatusHero } from '@/components/dashboard/StatusHero';
+import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
-import { ALTITUDES, type AltitudeAGL, type FlightStatus } from '@/domain';
+import type { AltitudeAGL, FlightStatus } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
-
-const ALTITUDE_LABELS = ALTITUDES.map((a) => `${a} m`);
 
 export default function DashboardScreen() {
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
@@ -65,7 +63,6 @@ export default function DashboardScreen() {
     prevStatus.current = verdict.status;
   }, [verdict, hapticsEnabled]);
 
-  const selectedIndex = ALTITUDES.indexOf(altitude);
   const updatedTime = forecast
     ? new Date(forecast.fetchedAt).toLocaleTimeString('it-IT', {
         hour: '2-digit',
@@ -121,18 +118,10 @@ export default function DashboardScreen() {
 
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Quota di volo AGL</Text>
-              <NativeSegmentedControl
-                values={ALTITUDE_LABELS}
-                selectedIndex={selectedIndex >= 0 ? selectedIndex : 2}
-                onChange={(event) => {
-                  const next = ALTITUDES[event.nativeEvent.selectedSegmentIndex];
-                  if (next) {
-                    setAltitude(next);
-                    if (hapticsEnabled) {
-                      void Haptics.selectionAsync();
-                    }
-                  }
-                }}
+              <AnimatedAltitudeControl
+                value={altitude}
+                onChange={setAltitude}
+                hapticsEnabled={hapticsEnabled}
               />
             </View>
 

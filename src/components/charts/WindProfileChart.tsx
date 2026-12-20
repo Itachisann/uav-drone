@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeInDown,
+  FadeOutUp,
+  LinearTransition,
+} from 'react-native-reanimated';
 import Svg, { Polygon } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { SymbolView } from 'expo-symbols';
@@ -26,6 +31,8 @@ interface WindProfileChartProps {
   droneName: string;
   onSelectAltitude?: (alt: AltitudeAGL) => void;
 }
+
+const ACCORDION_LAYOUT = LinearTransition.springify().damping(18).stiffness(170);
 
 export function WindProfileChart({
   hour,
@@ -72,190 +79,222 @@ export function WindProfileChart({
     35
   );
 
-  const windLimitPct = Math.min(100, (limits.maxWindKmh / maxRef) * 100);
-  const gustLimitPct = Math.min(100, (limits.maxGustKmh / maxRef) * 100);
+  const windLimitPct = Math.min(98, (limits.maxWindKmh / maxRef) * 100);
+  const gustLimitPct = Math.min(98, (limits.maxGustKmh / maxRef) * 100);
 
   return (
-    <GlassCard contentStyle={styles.card}>
-      {/* Header */}
-      <View style={styles.sectionHeader}>
-        <View style={styles.sectionHeaderLeft}>
-          <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
-          <Text style={styles.sectionTitle}>
-            PROFILO VENTO · {hour.time.slice(11, 16)}
+    <Animated.View layout={ACCORDION_LAYOUT}>
+      <GlassCard contentStyle={styles.card}>
+        {/* Header */}
+        <View style={styles.sectionHeader}>
+          <View style={styles.sectionHeaderLeft}>
+            <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
+            <Text style={styles.sectionTitle}>
+              PROFILO VENTO · {hour.time.slice(11, 16)}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              setExpanded10m((v) => !v);
+              void Haptics.selectionAsync();
+            }}
+            style={styles.expandBtn}
+          >
+            <Text style={styles.expandBtnText}>
+              {expanded10m ? 'Vista 4 quote' : 'Ogni 10 m'}
+            </Text>
+            <SymbolView
+              name={expanded10m ? 'chevron.up' : 'chevron.down'}
+              size={11}
+              tintColor="#FFFFFF"
+            />
+          </Pressable>
+        </View>
+
+        {/* Column header */}
+        <View style={styles.colHeader}>
+          <Text style={[styles.colHeaderText, { width: 44 }]}>Quota</Text>
+          <Text style={[styles.colHeaderText, { flex: 1 }]}>
+            Vento · Raffica
+          </Text>
+          <Text style={[styles.colHeaderText, { width: 46, textAlign: 'center' }]}>
+            Dir
+          </Text>
+          <Text style={[styles.colHeaderText, { width: 58, textAlign: 'right' }]}>
+            V / R
           </Text>
         </View>
-        <Pressable
-          onPress={() => {
-            setExpanded10m((v) => !v);
-            void Haptics.selectionAsync();
-          }}
-          style={styles.expandBtn}
-        >
-          <Text style={styles.expandBtnText}>
-            {expanded10m ? 'Vista 4 quote' : 'Ogni 10 m'}
-          </Text>
-          <SymbolView
-            name={expanded10m ? 'chevron.up' : 'chevron.down'}
-            size={11}
-            tintColor={COLORS.accent}
-          />
-        </Pressable>
-      </View>
 
-      {/* Column header */}
-      <View style={styles.colHeader}>
-        <Text style={[styles.colHeaderText, { width: 44 }]}>Quota</Text>
-        <Text style={[styles.colHeaderText, { flex: 1 }]}>
-          Vento (pieno) · Raffica (chiaro)
-        </Text>
-        <Text style={[styles.colHeaderText, { width: 88, textAlign: 'right' }]}>
-          Vento / Raff.
-        </Text>
-      </View>
+        {/* Animated accordion rows */}
+        <Animated.View layout={ACCORDION_LAYOUT} style={styles.rows}>
+          {visibleBands.map((band) => {
+            const isSelected = band.altitudeM === selectedAltitude;
+            const speedDisplay = Math.round(convertWind(band.speedKmh, windUnit));
+            const gustDisplay = Math.round(convertWind(band.gustKmh, windUnit));
 
-      {/* Rows */}
-      <View style={styles.rows}>
-        {visibleBands.map((band) => {
-          const isSelected = band.altitudeM === selectedAltitude;
-          const speedDisplay = Math.round(convertWind(band.speedKmh, windUnit));
-          const gustDisplay = Math.round(convertWind(band.gustKmh, windUnit));
+            const speedPct = Math.min(100, Math.max(4, (band.speedKmh / maxRef) * 100));
+            const gustPct = Math.min(100, Math.max(speedPct, (band.gustKmh / maxRef) * 100));
 
-          const speedPct = Math.min(100, Math.max(4, (band.speedKmh / maxRef) * 100));
-          const gustPct = Math.min(100, Math.max(speedPct, (band.gustKmh / maxRef) * 100));
+            const barColor =
+              band.gustKmh >= limits.maxGustKmh || band.speedKmh >= limits.maxWindKmh
+                ? STATUS_COLORS.NO_GO.solid
+                : band.gustKmh >= limits.maxGustKmh * limits.cautionRatio ||
+                    band.speedKmh >= limits.maxWindKmh * limits.cautionRatio
+                  ? STATUS_COLORS.CAUTION.solid
+                  : STATUS_COLORS.GO.solid;
 
-          const barColor =
-            band.gustKmh >= limits.maxGustKmh || band.speedKmh >= limits.maxWindKmh
-              ? STATUS_COLORS.NO_GO.solid
-              : band.gustKmh >= limits.maxGustKmh * limits.cautionRatio ||
-                  band.speedKmh >= limits.maxWindKmh * limits.cautionRatio
-                ? STATUS_COLORS.CAUTION.solid
-                : STATUS_COLORS.GO.solid;
+            const dir = band.directionDeg ?? 0;
+            const isNative = band.isNativeLevel;
 
-          const dir = band.directionDeg ?? 0;
-          const isNative = band.isNativeLevel;
-
-          return (
-            <Pressable
-              key={band.altitudeM}
-              disabled={!isNative}
-              onPress={() => {
-                if (isNative) {
-                  onSelectAltitude?.(band.altitudeM as AltitudeAGL);
-                }
-              }}
-              style={[
-                styles.row,
-                expanded10m && styles.rowCompact,
-                isSelected && styles.rowSelected,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.altLabel,
-                  !isNative && styles.altLabelSub,
-                  isSelected && styles.altLabelSelected,
-                ]}
+            return (
+              <Animated.View
+                key={band.altitudeM}
+                layout={ACCORDION_LAYOUT}
+                entering={!isNative ? FadeInDown.duration(180) : undefined}
+                exiting={!isNative ? FadeOutUp.duration(120) : undefined}
               >
-                {band.altitudeM} m
-              </Text>
-
-              <View style={styles.trackWrap}>
-                <View style={[styles.track, expanded10m && styles.trackCompact]}>
-                  <View
+                <Pressable
+                  disabled={!isNative}
+                  onPress={() => {
+                    if (isNative) {
+                      onSelectAltitude?.(band.altitudeM as AltitudeAGL);
+                    }
+                  }}
+                  style={[
+                    styles.row,
+                    expanded10m && styles.rowCompact,
+                    isSelected && styles.rowSelected,
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.gustFill,
-                      { width: `${gustPct}%`, backgroundColor: barColor },
+                      styles.altLabel,
+                      !isNative && styles.altLabelSub,
+                      isSelected && styles.altLabelSelected,
                     ]}
-                  />
-                  <View
-                    style={[
-                      styles.meanFill,
-                      { width: `${speedPct}%`, backgroundColor: barColor },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.limitTick,
-                      {
-                        left: `${windLimitPct}%`,
-                        backgroundColor: STATUS_COLORS.CAUTION.solid,
-                      },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.limitTick,
-                      {
-                        left: `${gustLimitPct}%`,
-                        backgroundColor: STATUS_COLORS.NO_GO.solid,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.arrowWrap}>
-                <Svg width={14} height={14} viewBox="-8 -8 16 16">
-                  <Polygon
-                    points="0,-6 4.5,5 0,2.5 -4.5,5"
-                    fill="#64D2FF"
-                    rotation={(dir + 180) % 360}
-                  />
-                </Svg>
-              </View>
-
-              <View style={styles.readout}>
-                <Text style={styles.speedText} numberOfLines={1}>
-                  {speedDisplay}
-                  <Text style={styles.gustText}> / {gustDisplay}</Text>
-                  <Text style={styles.compassInline}>
-                    {' '}
-                    {degreesToCompass(band.directionDeg)}
+                  >
+                    {band.altitudeM} m
                   </Text>
-                </Text>
+
+                  {/* Track + high-contrast protruding threshold pins */}
+                  <View style={styles.trackWrap}>
+                    <View style={[styles.track, expanded10m && styles.trackCompact]}>
+                      <View
+                        style={[
+                          styles.gustFill,
+                          { width: `${gustPct}%`, backgroundColor: barColor },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.meanFill,
+                          { width: `${speedPct}%`, backgroundColor: barColor },
+                        ]}
+                      />
+                    </View>
+
+                    {/* Protruding white/dark high-contrast markers (always visible over any color!) */}
+                    <View
+                      style={[
+                        styles.markerPin,
+                        { left: `${windLimitPct}%` },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.markerCap,
+                          { backgroundColor: STATUS_COLORS.CAUTION.solid },
+                        ]}
+                      />
+                      <View style={styles.markerStem} />
+                    </View>
+
+                    <View
+                      style={[
+                        styles.markerPin,
+                        { left: `${gustLimitPct}%` },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.markerCap,
+                          { backgroundColor: STATUS_COLORS.NO_GO.solid },
+                        ]}
+                      />
+                      <View style={styles.markerStem} />
+                    </View>
+                  </View>
+
+                  {/* Direction arrow + compass label together */}
+                  <View style={styles.dirGroup}>
+                    <Svg width={13} height={13} viewBox="-8 -8 16 16">
+                      <Polygon
+                        points="0,-6 4.5,5 0,2.5 -4.5,5"
+                        fill="#64D2FF"
+                        rotation={(dir + 180) % 360}
+                      />
+                    </Svg>
+                    <Text style={styles.dirText} numberOfLines={1}>
+                      {degreesToCompass(band.directionDeg)}
+                    </Text>
+                  </View>
+
+                  {/* Clean numeric readout only */}
+                  <View style={styles.readout}>
+                    <Text style={styles.speedText} numberOfLines={1}>
+                      {speedDisplay}
+                      <Text style={styles.gustText}> / {gustDisplay}</Text>
+                    </Text>
+                  </View>
+                </Pressable>
+              </Animated.View>
+            );
+          })}
+        </Animated.View>
+
+        {/* Legend with matching pin icons + safe altitude advice */}
+        <View style={styles.footer}>
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={styles.legendPin}>
+                <View
+                  style={[
+                    styles.legendPinDot,
+                    { backgroundColor: STATUS_COLORS.CAUTION.solid },
+                  ]}
+                />
+                <View style={styles.legendPinStem} />
               </View>
-            </Pressable>
-          );
-        })}
-      </View>
+              <Text style={styles.legendText}>
+                Vento max {formatWind(limits.maxWindKmh, windUnit)}
+              </Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={styles.legendPin}>
+                <View
+                  style={[
+                    styles.legendPinDot,
+                    { backgroundColor: STATUS_COLORS.NO_GO.solid },
+                  ]}
+                />
+                <View style={styles.legendPinStem} />
+              </View>
+              <Text style={styles.legendText}>
+                Raffiche max {formatWind(limits.maxGustKmh, windUnit)}
+              </Text>
+            </View>
+          </View>
 
-      {/* Visual legend with real colored ticks + safe altitude advice below */}
-      <View style={styles.footer}>
-        <View style={styles.legendRow}>
-          <View style={styles.legendItem}>
-            <View
-              style={[
-                styles.legendTick,
-                { backgroundColor: STATUS_COLORS.CAUTION.solid },
-              ]}
-            />
-            <Text style={styles.legendText}>
-              Vento max {formatWind(limits.maxWindKmh, windUnit)}
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View
-              style={[
-                styles.legendTick,
-                { backgroundColor: STATUS_COLORS.NO_GO.solid },
-              ]}
-            />
-            <Text style={styles.legendText}>
-              Raffiche max {formatWind(limits.maxGustKmh, windUnit)}
-            </Text>
-          </View>
+          <Text style={styles.safeAdvice}>
+            {maxSafeAlt >= 120
+              ? `${droneName}: quota consigliata fino a 120 m`
+              : maxSafeAlt > 0
+                ? `${droneName}: quota consigliata fino a ${maxSafeAlt} m`
+                : `${droneName}: vento sopra soglia già a 10 m`}
+          </Text>
         </View>
-
-        <Text style={styles.safeAdvice}>
-          {maxSafeAlt >= 120
-            ? `${droneName}: quota consigliata fino a 120 m`
-            : maxSafeAlt > 0
-              ? `${droneName}: quota consigliata fino a ${maxSafeAlt} m`
-              : `${droneName}: vento sopra soglia già a 10 m`}
-        </Text>
-      </View>
-    </GlassCard>
+      </GlassCard>
+    </Animated.View>
   );
 }
 
@@ -287,7 +326,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(10, 132, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
@@ -295,11 +334,12 @@ const styles = StyleSheet.create({
   expandBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: COLORS.accent,
+    color: '#FFFFFF',
   },
   colHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: SPACING.sm,
     paddingHorizontal: 6,
   },
   colHeaderText: {
@@ -314,17 +354,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingVertical: 7,
+    paddingVertical: 8,
     paddingHorizontal: 6,
     borderRadius: RADIUS.sm,
   },
   rowCompact: {
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
   rowSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
   },
   altLabel: {
     width: 44,
@@ -343,12 +381,14 @@ const styles = StyleSheet.create({
   },
   trackWrap: {
     flex: 1,
+    height: 18,
     justifyContent: 'center',
+    position: 'relative',
   },
   track: {
-    height: 10,
+    height: 9,
     borderRadius: 5,
-    backgroundColor: 'rgba(155, 166, 184, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     overflow: 'hidden',
     position: 'relative',
   },
@@ -371,20 +411,47 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderRadius: 5,
   },
-  limitTick: {
+  markerPin: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    width: 2,
-    opacity: 0.9,
-  },
-  arrowWrap: {
-    width: 16,
+    width: 6,
+    marginLeft: -3,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  markerCap: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
+    marginBottom: 1,
+  },
+  markerStem: {
+    width: 2,
+    height: 11,
+    borderRadius: 1,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOpacity: 0.85,
+    shadowRadius: 1.5,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  dirGroup: {
+    width: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  dirText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.secondaryLabel,
+  },
   readout: {
-    width: 88,
+    width: 58,
     alignItems: 'flex-end',
   },
   speedText: {
@@ -397,11 +464,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: COLORS.secondaryLabel,
-  },
-  compassInline: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.tertiaryLabel,
   },
   footer: {
     paddingTop: SPACING.sm,
@@ -419,10 +481,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  legendTick: {
-    width: 3,
-    height: 12,
-    borderRadius: 2,
+  legendPin: {
+    alignItems: 'center',
+  },
+  legendPinDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    borderWidth: 0.8,
+    borderColor: '#FFFFFF',
+    marginBottom: 1,
+  },
+  legendPinStem: {
+    width: 2,
+    height: 8,
+    borderRadius: 1,
+    backgroundColor: '#FFFFFF',
   },
   legendText: {
     fontSize: 11,
