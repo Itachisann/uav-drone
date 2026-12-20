@@ -12,16 +12,14 @@ import { WindProfileChart } from '@/components/charts/WindProfileChart';
 import { FlyableWindowsBar } from '@/components/forecast/FlyableWindowsBar';
 import { ForecastOverviewCard } from '@/components/forecast/ForecastOverviewCard';
 import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
+import { AltitudePillBar } from '@/components/ui/AltitudePillBar';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
-import { ALTITUDES, formatCoords, type AltitudeAGL } from '@/domain';
+import { formatCoords, type AltitudeAGL } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
-
-const ALTITUDE_LABELS = ALTITUDES.map((a) => `${a} m`);
 
 export default function ForecastScreen() {
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
@@ -85,16 +83,10 @@ export default function ForecastScreen() {
           onSky
         />
 
-        <NativeSegmentedControl
-          values={ALTITUDE_LABELS}
-          selectedIndex={ALTITUDES.indexOf(altitude)}
-          onChange={(e) => {
-            const next = ALTITUDES[e.nativeEvent.selectedSegmentIndex];
-            if (next) {
-              setAltitude(next);
-              if (hapticsEnabled) void Haptics.selectionAsync();
-            }
-          }}
+        <AltitudePillBar
+          value={altitude}
+          onChange={setAltitude}
+          hapticsEnabled={hapticsEnabled}
         />
 
         {isLoading && !forecast ? (

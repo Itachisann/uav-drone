@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
@@ -221,9 +222,22 @@ export function ForecastOverviewCard({
             100,
             Math.max(leftPct + 8, (day.maxGustKmh / weekMax) * 100)
           );
-          const statusColor = STATUS_COLORS[day.bestStatus].solid;
           const minDisp = Math.round(convertWind(day.minWindKmh, windUnit));
           const maxDisp = Math.round(convertWind(day.maxGustKmh, windUnit));
+
+          const colorAt = (kmh: number): string => {
+            if (kmh >= limits.maxGustKmh) return STATUS_COLORS.NO_GO.solid;
+            if (kmh >= limits.maxGustKmh * limits.cautionRatio) {
+              return STATUS_COLORS.CAUTION.solid;
+            }
+            return STATUS_COLORS.GO.solid;
+          };
+          const midKmh = (day.minWindKmh + day.maxGustKmh) / 2;
+          const barGradient: readonly [string, string, string] = [
+            colorAt(day.minWindKmh),
+            colorAt(midKmh),
+            colorAt(day.maxGustKmh),
+          ];
 
           return (
             <Pressable
@@ -256,13 +270,15 @@ export function ForecastOverviewCard({
               <Text style={styles.minVal}>{minDisp}</Text>
 
               <View style={styles.barTrack}>
-                <View
+                <LinearGradient
+                  colors={barGradient}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
                   style={[
                     styles.barFill,
                     {
                       left: `${leftPct}%`,
                       width: `${rightPct - leftPct}%`,
-                      backgroundColor: statusColor,
                     },
                   ]}
                 />

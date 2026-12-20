@@ -9,6 +9,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
@@ -34,9 +35,9 @@ function getSkyGradient(kind: SkyKind, isDay: boolean): readonly [string, string
       case 'partlyCloudy':
         return ['#0A101E', '#17233B', '#24344F'];
       case 'storm':
-        return ['#090B14', '#161A2C', '#22263C'];
+        return ['#080B14', '#151A2E', '#212740'];
       case 'rain':
-        return ['#0B131E', '#182636', '#223347'];
+        return ['#0C1624', '#182A3F', '#243C54'];
       case 'snow':
         return ['#111B29', '#223145', '#31455C'];
       case 'fog':
@@ -56,7 +57,7 @@ function getSkyGradient(kind: SkyKind, isDay: boolean): readonly [string, string
     case 'fog':
       return ['#44525E', '#5E6D7A', '#798894'];
     case 'rain':
-      return ['#1E2E3F', '#324559', '#43586E'];
+      return ['#1D2E42', '#31465E', '#455D76'];
     case 'snow':
       return ['#354A61', '#536A82', '#738BA3'];
     case 'storm':
@@ -67,12 +68,15 @@ function getSkyGradient(kind: SkyKind, isDay: boolean): readonly [string, string
 interface DropSpec {
   id: number;
   x: number;
-  length: number;
+  width: number;
+  height: number;
   duration: number;
   delay: number;
   opacity: number;
+  driftX: number;
 }
 
+/** Realistic tapered teardrop raindrop with glossy head & transparent tail */
 function RainDrop({ spec }: { spec: DropSpec }) {
   const progress = useSharedValue(0);
 
@@ -89,20 +93,75 @@ function RainDrop({ spec }: { spec: DropSpec }) {
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -40 + progress.value * (SCREEN_H + 80) },
-      { translateX: progress.value * -28 },
-      { rotate: '8deg' },
+      { translateY: -50 + progress.value * (SCREEN_H + 100) },
+      { translateX: progress.value * spec.driftX },
+      { rotate: '7deg' },
     ],
+  }));
+
+  const gradId = `drop-${spec.id}`;
+
+  return (
+    <Animated.View
+      style={[
+        styles.particleWrap,
+        { left: spec.x, opacity: spec.opacity },
+        animStyle,
+      ]}
+    >
+      <Svg width={spec.width} height={spec.height} viewBox="0 0 10 36">
+        <Defs>
+          <SvgGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#D8ECFF" stopOpacity="0" />
+            <Stop offset="0.65" stopColor="#D8ECFF" stopOpacity="0.65" />
+            <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0.98" />
+          </SvgGradient>
+        </Defs>
+        {/* Teardrop silhouette: narrow tail at top, rounded droplet head at bottom */}
+        <Path
+          d="M5 0 C5.6 12, 8.8 26, 8.8 31 A3.8 3.8 0 0 1 1.2 31 C1.2 26, 4.4 12, 5 0 Z"
+          fill={`url(#${gradId})`}
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+function DriftingCloud({
+  top,
+  size,
+  duration,
+  opacity,
+}: {
+  top: number;
+  size: number;
+  duration: number;
+  opacity: number;
+}) {
+  const x = useSharedValue(-size);
+
+  useEffect(() => {
+    x.value = withRepeat(
+      withTiming(SCREEN_W + size * 0.4, { duration, easing: Easing.linear }),
+      -1,
+      false
+    );
+  }, [x, duration, size]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.value }],
   }));
 
   return (
     <Animated.View
       style={[
-        styles.rainDrop,
+        styles.cloudBlob,
         {
-          left: spec.x,
-          height: spec.length,
-          opacity: spec.opacity,
+          top,
+          width: size,
+          height: size * 0.48,
+          borderRadius: size * 0.24,
+          opacity,
         },
         animStyle,
       ]}
@@ -127,7 +186,7 @@ function SnowFlake({ spec }: { spec: DropSpec }) {
   const animStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: -20 + progress.value * (SCREEN_H + 40) },
-      { translateX: Math.sin(progress.value * Math.PI * 4) * 14 },
+      { translateX: Math.sin(progress.value * Math.PI * 4) * 16 },
     ],
   }));
 
@@ -137,9 +196,9 @@ function SnowFlake({ spec }: { spec: DropSpec }) {
         styles.snowFlake,
         {
           left: spec.x,
-          width: spec.length,
-          height: spec.length,
-          borderRadius: spec.length / 2,
+          width: spec.width,
+          height: spec.width,
+          borderRadius: spec.width / 2,
           opacity: spec.opacity,
         },
         animStyle,
@@ -166,7 +225,7 @@ function TwinklingStar({
       delay,
       withRepeat(
         withSequence(
-          withTiming(0.9, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.92, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
           withTiming(0.2, { duration: 1800, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
@@ -221,17 +280,23 @@ export function WeatherSkyBackground({
   const kind = classifyWmo(weatherCode);
   const colors = getSkyGradient(kind, isDay);
 
+  // Two parallax layers of realistic teardrop raindrops (foreground large + background fine)
   const rainDrops = useMemo<DropSpec[]>(() => {
     if (kind !== 'rain' && kind !== 'storm') return [];
-    const count = kind === 'storm' ? 34 : 24;
-    return Array.from({ length: count }, (_, i) => ({
-      id: i,
-      x: ((i * 47 + 19) % 100) * (SCREEN_W / 100),
-      length: 14 + (i % 4) * 5,
-      duration: 620 + (i % 5) * 110,
-      delay: (i * 95) % 900,
-      opacity: 0.22 + (i % 3) * 0.1,
-    }));
+    const count = kind === 'storm' ? 32 : 24;
+    return Array.from({ length: count }, (_, i) => {
+      const foreground = i % 3 === 0;
+      return {
+        id: i,
+        x: ((i * 43 + 17) % 100) * (SCREEN_W / 100),
+        width: foreground ? 6.5 : 3.5,
+        height: foreground ? 26 : 16,
+        duration: foreground ? 650 + (i % 4) * 90 : 980 + (i % 5) * 110,
+        delay: (i * 115) % 1100,
+        opacity: foreground ? 0.62 : 0.32,
+        driftX: foreground ? -34 : -18,
+      };
+    });
   }, [kind]);
 
   const snowFlakes = useMemo<DropSpec[]>(() => {
@@ -239,10 +304,12 @@ export function WeatherSkyBackground({
     return Array.from({ length: 24 }, (_, i) => ({
       id: i,
       x: ((i * 37 + 11) % 100) * (SCREEN_W / 100),
-      length: 3 + (i % 3) * 1.5,
+      width: 3.5 + (i % 3) * 1.6,
+      height: 3.5 + (i % 3) * 1.6,
       duration: 3800 + (i % 5) * 700,
       delay: (i * 210) % 2400,
-      opacity: 0.4 + (i % 3) * 0.15,
+      opacity: 0.45 + (i % 3) * 0.15,
+      driftX: 0,
     }));
   }, [kind]);
 
@@ -257,6 +324,13 @@ export function WeatherSkyBackground({
     }));
   }, [isDay, kind]);
 
+  const showClouds =
+    kind === 'partlyCloudy' ||
+    kind === 'cloudy' ||
+    kind === 'rain' ||
+    kind === 'storm' ||
+    kind === 'fog';
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <LinearGradient
@@ -266,9 +340,15 @@ export function WeatherSkyBackground({
         style={StyleSheet.absoluteFill}
       />
 
-      {/* Subtle sun glow in clear/partly cloudy daytime */}
       {isDay && (kind === 'clear' || kind === 'partlyCloudy') && (
         <View style={styles.sunGlow} />
+      )}
+
+      {showClouds && (
+        <>
+          <DriftingCloud top={36} size={260} duration={36000} opacity={0.14} />
+          <DriftingCloud top={120} size={320} duration={48000} opacity={0.1} />
+        </>
       )}
 
       {stars.map((s) => (
@@ -298,12 +378,13 @@ const styles = StyleSheet.create({
     borderRadius: 130,
     backgroundColor: 'rgba(255, 224, 130, 0.22)',
   },
-  rainDrop: {
+  cloudBlob: {
+    position: 'absolute',
+    backgroundColor: 'rgba(220, 235, 255, 0.5)',
+  },
+  particleWrap: {
     position: 'absolute',
     top: 0,
-    width: 1.5,
-    borderRadius: 1,
-    backgroundColor: 'rgba(210, 232, 255, 0.85)',
   },
   snowFlake: {
     position: 'absolute',

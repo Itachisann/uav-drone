@@ -28,9 +28,9 @@ export function GlassCard({
   children,
   style,
   contentStyle,
-  effect = 'regular',
+  effect = 'clear',
   interactive = false,
-  tintColor,
+  tintColor = 'rgba(12, 20, 34, 0.24)',
 }: GlassCardProps) {
   const scheme = useColorScheme();
 
@@ -40,7 +40,7 @@ export function GlassCard({
         effect={effect}
         interactive={interactive}
         tintColor={tintColor}
-        style={[styles.base, style]}
+        style={[styles.base, styles.glassBorder, style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
       </LiquidGlassView>
@@ -50,8 +50,8 @@ export function GlassCard({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={48}
-        tint={scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+        intensity={26}
+        tint={scheme === 'dark' ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterialLight'}
         style={[styles.base, styles.blurFallback, style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
@@ -71,9 +71,14 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
-  blurFallback: {
+  glassBorder: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: COLORS.separator,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  blurFallback: {
+    backgroundColor: 'rgba(12, 20, 34, 0.22)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   solidFallback: {
     backgroundColor: COLORS.secondaryBackground,
