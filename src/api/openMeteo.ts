@@ -266,6 +266,9 @@ export function mergeModels(
           z0,
           alpha,
           conservative: conservativeGusts,
+          isDay: isDayNum != null ? isDayNum === 1 : true,
+          capeJkg,
+          boundaryLayerHeightM,
         });
         wind[alt] = {
           altitude: alt,

@@ -1,5 +1,6 @@
 import {
   buildWindProfile10m,
+  calibrateWindWithLiveStation,
   TERRAIN_Z0,
   counihanAlpha,
   effectiveAlpha,
@@ -114,5 +115,46 @@ describe('gust & wind profile math', () => {
     expect(profile[4].speedKmh).toBeLessThan(18);
     expect(profile[17].altitudeM).toBe(180);
     expect(profile[17].isNativeLevel).toBe(true);
+  });
+
+  it('increases aloft gust transport under high daytime CAPE vs stable night BLH', () => {
+    const stableNight = estimateGustAtHeight({
+      wind10: 14,
+      gust10: 26,
+      windZ: 24,
+      z: 120,
+      z0: TERRAIN_Z0.open,
+      isDay: false,
+      capeJkg: 0,
+      boundaryLayerHeightM: 200,
+    });
+    const convectiveDay = estimateGustAtHeight({
+      wind10: 14,
+      gust10: 26,
+      windZ: 24,
+      z: 120,
+      z0: TERRAIN_Z0.open,
+      isDay: true,
+      capeJkg: 800,
+      boundaryLayerHeightM: 1400,
+    });
+
+    expect(convectiveDay.gustZ).toBeGreaterThan(stableNight.gustZ);
+  });
+
+  it('calibrates upper levels conservatively when a live ground station measures stronger gusts', () => {
+    const base = {
+      10: { speedKmh: 10, gustKmh: 16 },
+      80: { speedKmh: 16, gustKmh: 24 },
+      120: { speedKmh: 19, gustKmh: 27 },
+      180: { speedKmh: 22, gustKmh: 30 },
+    };
+    const calibrated = calibrateWindWithLiveStation(base, 14, 24);
+
+    expect(calibrated[10].gustKmh).toBe(24);
+    expect(calibrated[80].gustKmh!).toBeGreaterThan(24);
+    expect(calibrated[120].gustKmh!).toBeGreaterThan(27);
+    const calmer = calibrateWindWithLiveStation(base, 5, 8);
+    expect(calmer).toBe(base);
   });
 });

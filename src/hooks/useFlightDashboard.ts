@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  calibrateWindWithLiveStation,
   computeVerdict,
   findFlyableWindows,
   formatLocalIsoMinute,
@@ -127,10 +128,30 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   const isCurrentLiveHour =
     selectedEpochMs == null || Math.abs(selectedEpochMs - nowMs) <= 45 * 60 * 1000;
 
+  // Propagate stronger live ground station / nearby METAR winds upward to calibrate aloft gusts
+  const calibratedCurrentHour = useMemo(() => {
+    if (!currentHour || !isCurrentLiveHour) return currentHour;
+    const obsWind =
+      localStationQuery.data?.windKmh ??
+      (metarQuery.data && metarQuery.data.distanceKm <= 20 && metarQuery.data.windKt != null
+        ? metarQuery.data.windKt * 1.852
+        : null);
+    const obsGust =
+      localStationQuery.data?.gustKmh ??
+      (metarQuery.data && metarQuery.data.distanceKm <= 20 && metarQuery.data.gustKt != null
+        ? metarQuery.data.gustKt * 1.852
+        : null);
+
+    if (obsWind == null && obsGust == null) return currentHour;
+    const wind = calibrateWindWithLiveStation(currentHour.wind, obsWind, obsGust);
+    if (wind === currentHour.wind) return currentHour;
+    return { ...currentHour, wind };
+  }, [currentHour, isCurrentLiveHour, localStationQuery.data, metarQuery.data]);
+
   const verdict: FlightVerdict | null = useMemo(() => {
-    if (!currentHour) return null;
+    if (!calibratedCurrentHour) return null;
     return computeVerdict({
-      hour: currentHour,
+      hour: calibratedCurrentHour,
       altitude,
       limits,
       elevationM: forecastQuery.data?.elevationM ?? location.elevationM ?? 0,
@@ -140,7 +161,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
       liveObservation: isCurrentLiveHour ? localStationQuery.data ?? null : null,
     });
   }, [
-    currentHour,
+    calibratedCurrentHour,
     altitude,
     limits,
     forecastQuery.data?.elevationM,
@@ -223,7 +244,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     metar: metarQuery.data ?? null,
     localStation: localStationQuery.data ?? null,
     gnss,
-    currentHour,
+    currentHour: calibratedCurrentHour,
     currentSun,
     verdict,
     hourlyVerdicts,

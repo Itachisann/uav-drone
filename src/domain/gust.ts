@@ -64,6 +64,42 @@ export interface GustInput {
   z0: number;
   alpha?: number | null;
   conservative?: boolean;
+  /** Optional atmospheric stability inputs for higher-fidelity aloft gust transport */
+  isDay?: boolean;
+  capeJkg?: number | null;
+  boundaryLayerHeightM?: number | null;
+}
+
+/**
+ * Modulates vertical turbulence transport based on atmospheric stability:
+ * - Nocturnal stable boundary layer (night + shallow BLH) damps surface gusts aloft.
+ * - Daytime convective/thermal boundary layer (high CAPE / deep BLH) carries gusts higher.
+ */
+export function stabilityMultiplier(
+  isDay?: boolean,
+  capeJkg?: number | null,
+  boundaryLayerHeightM?: number | null
+): number {
+  let mult = 1.0;
+
+  if (isDay === false) {
+    // Stable nocturnal stratification decouples surface gusts from laminar flow aloft
+    if (boundaryLayerHeightM != null && boundaryLayerHeightM < 300) {
+      mult *= 0.78;
+    } else {
+      mult *= 0.88;
+    }
+  } else if (isDay === true) {
+    if (capeJkg != null && capeJkg >= 600) {
+      mult *= 1.22;
+    } else if (capeJkg != null && capeJkg >= 200) {
+      mult *= 1.12;
+    } else if (boundaryLayerHeightM != null && boundaryLayerHeightM >= 1100) {
+      mult *= 1.08;
+    }
+  }
+
+  return clamp(mult, 0.72, 1.28);
 }
 
 export interface GustOutput {
@@ -101,7 +137,13 @@ export function estimateGustAtHeight(input: GustInput): GustOutput {
 
   // Stabilize G10 in very light winds using a 5 km/h floor in the denominator.
   const g10 = clamp(safeGust10 / Math.max(safeWind10, 5), 1, 2.5);
-  const gz = 1 + (g10 - 1) * turbulenceAttenuation(input.z, input.z0);
+  const att = clamp(
+    turbulenceAttenuation(input.z, input.z0) *
+      stabilityMultiplier(input.isDay, input.capeJkg, input.boundaryLayerHeightM),
+    0.15,
+    1.15
+  );
+  const gz = 1 + (g10 - 1) * att;
 
   let gustZ = windZ * gz;
   // Peak gust does not decay below surface peak or local mean wind (cf. EN 1991-1-4).
@@ -200,4 +242,73 @@ export function buildWindProfile10m(
   }
 
   return result;
+}
+
+/**
+ * Safety-first vertical calibration: when a live nearby ground station or METAR
+ * observes stronger wind or gusts than the NWP model at 10 m, scales 10 m directly
+ * and propagates the excess upward with height-attenuated coupling.
+ * Never reduces a higher model forecast.
+ */
+export function calibrateWindWithLiveStation<
+  T extends { speedKmh: number | null; gustKmh: number | null },
+>(
+  levels: Record<AltitudeAGL, T>,
+  obsWindKmh: number | null,
+  obsGustKmh: number | null
+): Record<AltitudeAGL, T> {
+  const mWind10 = levels[10]?.speedKmh ?? 0;
+  const mGust10 = levels[10]?.gustKmh ?? mWind10;
+
+  const hasHigherWind = obsWindKmh != null && obsWindKmh > mWind10 + 0.5;
+  const hasHigherGust = obsGustKmh != null && obsGustKmh > mGust10 + 0.5;
+  if (!hasHigherWind && !hasHigherGust) return levels;
+
+  const windScale = hasHigherWind
+    ? clamp(obsWindKmh! / Math.max(mWind10, 4), 1, 1.6)
+    : 1;
+  const gustScale = hasHigherGust
+    ? clamp(obsGustKmh! / Math.max(mGust10, 5), 1, 1.6)
+    : windScale;
+
+  const out = { ...levels };
+  out[10] = {
+    ...levels[10],
+    speedKmh:
+      obsWindKmh != null
+        ? Math.round(Math.max(mWind10, obsWindKmh) * 10) / 10
+        : levels[10].speedKmh,
+    gustKmh:
+      obsGustKmh != null
+        ? Math.round(Math.max(mGust10, obsGustKmh, obsWindKmh ?? 0) * 10) / 10
+        : levels[10].gustKmh,
+  };
+
+  const weights: Record<Exclude<AltitudeAGL, 10>, number> = {
+    80: 0.75,
+    120: 0.6,
+    180: 0.45,
+  };
+
+  for (const alt of [80, 120, 180] as const) {
+    const lvl = levels[alt];
+    const w = weights[alt];
+    const sFactor = 1 + (windScale - 1) * w;
+    const gFactor = 1 + (gustScale - 1) * w;
+    const nextSpeed =
+      lvl.speedKmh != null ? Math.round(lvl.speedKmh * sFactor * 10) / 10 : null;
+    const nextGust =
+      lvl.gustKmh != null
+        ? Math.round(
+            Math.max(lvl.gustKmh * gFactor, nextSpeed ?? 0, out[10].gustKmh ?? 0) * 10
+          ) / 10
+        : null;
+    out[alt] = {
+      ...lvl,
+      speedKmh: nextSpeed,
+      gustKmh: nextGust,
+    };
+  }
+
+  return out;
 }

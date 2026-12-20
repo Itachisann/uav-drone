@@ -182,4 +182,20 @@ describe('verdict engine', () => {
     expect(windows[1].status).toBe('GO');
     expect(windows[1].endMs - windows[1].startMs).toBe(3_600_000);
   });
+
+  it('requires at least 250 m cloud base for 80 m flight and rounds decimal estimates', () => {
+    const verdict = computeVerdict({
+      hour: makeHour({ cloudBaseM: 184.7 }),
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+
+    const cloudCheck = verdict.checks.find((c) => c.key === 'cloudBase');
+    expect(cloudCheck?.limit).toBe(250);
+    expect(cloudCheck?.status).toBe('NO_GO');
+    expect(cloudCheck?.message).toContain('185 m');
+    expect(cloudCheck?.message).not.toContain('184.7');
+  });
 });

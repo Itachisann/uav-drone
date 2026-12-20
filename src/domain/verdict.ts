@@ -171,10 +171,10 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
     });
   }
 
-  // 8. Cloud base vs flight altitude + safety margin
+  // 8. Cloud base vs flight altitude + safety margin (e.g. 80m -> 250m min)
   if (hour.cloudBaseM != null) {
     const requiredBase = altitude + limits.minCloudBaseMarginM;
-    const v = hour.cloudBaseM;
+    const v = Math.round(hour.cloudBaseM);
     const status = gradeMin(v, requiredBase, ratio);
     checks.push({
       key: 'cloudBase',
