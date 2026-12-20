@@ -13,6 +13,7 @@ import { router, Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { searchLocationsItaly, type GeocodingResult } from '@/api';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { SwipeToDeleteCard } from '@/components/ui/SwipeToDeleteCard';
 import { formatCoords } from '@/domain';
 import { useSpotsStore } from '@/store/spots';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -277,63 +278,53 @@ export default function LocationSearchModal() {
           </Text>
         )}
 
-        {/* Saved locations (Apple Weather–style list) */}
+        {/* Saved locations (StudICI swipe-to-delete cards) */}
         {spots.length > 0 && results.length === 0 && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Località salvate</Text>
-            <GlassCard contentStyle={styles.listContent}>
-              {spots.map((spot, idx) => {
+            <View>
+              {spots.map((spot) => {
                 const isCurrent =
                   !useAutoGps &&
                   Math.abs(activeLocation.latitude - spot.point.latitude) < 0.0005 &&
                   Math.abs(activeLocation.longitude - spot.point.longitude) < 0.0005;
 
                 return (
-                  <View
+                  <SwipeToDeleteCard
                     key={spot.id}
-                    style={[styles.listRow, idx > 0 && styles.listDivider]}
+                    onPress={() => {
+                      setActiveLocation({ ...spot.point, label: spot.name });
+                      void Haptics.selectionAsync();
+                      router.back();
+                    }}
+                    onDelete={() => removeSpot(spot.id)}
                   >
-                    <Pressable
-                      onPress={() => {
-                        setActiveLocation({ ...spot.point, label: spot.name });
-                        void Haptics.selectionAsync();
-                        router.back();
-                      }}
-                      style={styles.resultMain}
-                    >
-                      <SymbolView
-                        name={
-                          isCurrent ? 'checkmark.circle.fill' : 'mappin.circle.fill'
-                        }
-                        size={20}
-                        tintColor={isCurrent ? '#30D158' : '#64D2FF'}
-                      />
-                      <View style={styles.rowText}>
-                        <Text style={styles.rowTitle}>{spot.name}</Text>
-                        <Text style={styles.rowSubtitle}>
-                          {formatCoords(spot.point, 4)}
-                        </Text>
+                    <GlassCard interactive>
+                      <View style={styles.row}>
+                        <SymbolView
+                          name={
+                            isCurrent ? 'checkmark.circle.fill' : 'mappin.circle.fill'
+                          }
+                          size={20}
+                          tintColor={isCurrent ? '#30D158' : '#64D2FF'}
+                        />
+                        <View style={styles.rowText}>
+                          <Text style={styles.rowTitle}>{spot.name}</Text>
+                          <Text style={styles.rowSubtitle}>
+                            {formatCoords(spot.point, 4)}
+                          </Text>
+                        </View>
+                        <SymbolView
+                          name="chevron.right"
+                          size={13}
+                          tintColor={COLORS.tertiaryLabel}
+                        />
                       </View>
-                    </Pressable>
-
-                    <Pressable
-                      hitSlop={10}
-                      onPress={() => {
-                        removeSpot(spot.id);
-                        void Haptics.selectionAsync();
-                      }}
-                      style={styles.saveBtn}
-                    >
-                      <SymbolView
-                        name="trash"
-                        size={16}
-                        tintColor={COLORS.tertiaryLabel}
-                      />
-                    </Pressable>
-                  </View>
+                    </GlassCard>
+                  </SwipeToDeleteCard>
                 );
               })}
-            </GlassCard>
+            </View>
           </View>
         )}
       </ScrollView>
