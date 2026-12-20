@@ -299,8 +299,22 @@ export function ForecastOverviewCard({
         })}
       </View>
 
-      {/* Compact graphical legend at bottom */}
-      <View style={styles.legendRow}>
+      {/* Clear visual legend explaining the range bar & red gust limit */}
+      <View style={styles.legendWrap}>
+        <View style={styles.legendBarRow}>
+          <Text style={styles.legendText}>Vento min</Text>
+          <LinearGradient
+            colors={[
+              STATUS_COLORS.GO.solid,
+              STATUS_COLORS.CAUTION.solid,
+              STATUS_COLORS.NO_GO.solid,
+            ]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.legendMiniBar}
+          />
+          <Text style={styles.legendText}>Raffica max</Text>
+        </View>
         <View style={styles.legendItem}>
           <View
             style={[
@@ -309,7 +323,7 @@ export function ForecastOverviewCard({
             ]}
           />
           <Text style={styles.legendText}>
-            Raffiche max {formatWind(limits.maxGustKmh, windUnit)}
+            Limite raffiche {formatWind(limits.maxGustKmh, windUnit)}
           </Text>
         </View>
       </View>
@@ -357,7 +371,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   hourColSelected: {
-    backgroundColor: 'rgba(10, 132, 255, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   hourText: {
     fontSize: 13,
@@ -366,7 +382,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   hourTextSelected: {
-    color: COLORS.accent,
+    color: '#FFFFFF',
     fontWeight: '700',
   },
   iconWrap: {
@@ -421,7 +437,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
   },
   dayRowSelected: {
-    backgroundColor: 'rgba(10, 132, 255, 0.16)',
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
   },
   dayDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -435,7 +451,7 @@ const styles = StyleSheet.create({
     textTransform: 'capitalize',
   },
   dayLabelSelected: {
-    color: COLORS.accent,
+    color: '#FFFFFF',
     fontWeight: '700',
   },
   dayIconCol: {
@@ -480,12 +496,25 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
-  legendRow: {
+  legendWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    paddingTop: SPACING.xs,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingTop: SPACING.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.separator,
+  },
+  legendBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendMiniBar: {
+    width: 34,
+    height: 5,
+    borderRadius: 3,
   },
   legendItem: {
     flexDirection: 'row',

@@ -322,7 +322,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   rowSelected: {
-    backgroundColor: 'rgba(10, 132, 255, 0.15)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
   },
   altLabel: {
     width: 44,
@@ -337,7 +339,7 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
   },
   altLabelSelected: {
-    color: COLORS.accent,
+    color: '#FFFFFF',
   },
   trackWrap: {
     flex: 1,
