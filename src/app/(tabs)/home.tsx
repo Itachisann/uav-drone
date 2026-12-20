@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
+import { MAX_METAR_DISTANCE_KM } from '@/api';
 import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
@@ -135,7 +136,9 @@ export default function DashboardScreen() {
               <LocalStationCard station={localStation} windUnit={windUnit} />
             )}
 
-            {metar && <MetarCard metar={metar} windUnit={windUnit} />}
+            {metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM && (
+              <MetarCard metar={metar} windUnit={windUnit} />
+            )}
 
             {updatedTime && (
               <Text style={styles.timestamp}>

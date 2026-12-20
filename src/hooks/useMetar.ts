@@ -11,7 +11,7 @@ export function useMetar(point: GeoPoint) {
   const lonKey = point.longitude.toFixed(2);
 
   return useQuery({
-    queryKey: ['metar', latKey, lonKey],
+    queryKey: ['metar', 'v2-20km', latKey, lonKey],
     queryFn: ({ signal }) => fetchMetar(point, signal),
     staleTime: TEN_MIN_MS,
     enabled,
