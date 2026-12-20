@@ -12,7 +12,7 @@
       "name": "UAV Drone (Dev)",
       "bundleIdentifier": "it.vitor.uavdrone.dev",
       "developerName": "Vitor",
-      "version": "1.0.0-dev.50636034273",
+      "version": "1.0.0-dev.50647051343",
       "versionDate": "2026-12-20",
       "versionDescription": "Build Dev Client per testare nuove funzionalità e moduli nativi senza sovrascrivere UAV Drone.",
       "downloadURL": "https://github.com/Itachisann/uav-drone/releases/download/dev-client-latest/UAV-Drone-DevClient.ipa",
