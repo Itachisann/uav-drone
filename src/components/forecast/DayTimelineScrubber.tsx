@@ -528,7 +528,7 @@ export function DayTimelineScrubber({
             tintColor={COLORS.secondaryLabel}
           />
           <Text style={styles.sectionTitle}>
-            {formatDayTitle(selectedDate, nowMs)} · {altitude} m
+            {formatDayTitle(selectedDate, nowMs)} · {altitude} m · {windUnitLabel(windUnit)}
           </Text>
           {moment.resolution === '15min' && (
             <View style={styles.nowcastPill}>
@@ -537,7 +537,7 @@ export function DayTimelineScrubber({
           )}
         </View>
 
-        {showNowButton ? (
+        {showNowButton && (
           <Pressable
             onPress={() => {
               const nowMin = Math.round(
@@ -553,8 +553,6 @@ export function DayTimelineScrubber({
           >
             <Text style={styles.nowBtnText}>Adesso</Text>
           </Pressable>
-        ) : (
-          <Text style={styles.unitHint}>{windUnitLabel(windUnit)}</Text>
         )}
       </View>
 
@@ -591,62 +589,45 @@ export function DayTimelineScrubber({
         </View>
 
         <View style={styles.metricsRow}>
-          <View style={styles.metricCell}>
-            <View style={styles.metricLabelRow}>
-              <Text style={styles.metricLabel}>VENTO</Text>
-              <Svg width={9} height={9} viewBox="-8 -8 16 16">
-                <Polygon
-                  points="0,-6 4.5,5 0,2.5 -4.5,5"
-                  fill="#64D2FF"
-                  rotation={(dir + 180) % 360}
-                />
-              </Svg>
-              <Text style={styles.metricDir}>
-                {degreesToCompass(wind?.directionDeg ?? null)}
-              </Text>
-            </View>
-            <View style={styles.metricValueRow}>
-              <SymbolView name="wind" size={12} tintColor="#64D2FF" />
-              <Text style={styles.metricValue}>{speedDisp}</Text>
-              <Text style={styles.metricUnit}>{windUnitLabel(windUnit)}</Text>
-            </View>
-          </View>
-
-          <View style={styles.metricDivider} />
-
-          <View style={styles.metricCell}>
-            <Text style={styles.metricLabel}>RAFFICHE</Text>
-            <View style={styles.metricValueRow}>
-              <SymbolView name="tornado" size={12} tintColor="#FF9F0A" />
-              <Text style={styles.metricValue}>{gustDisp}</Text>
-              <Text style={styles.metricUnit}>{windUnitLabel(windUnit)}</Text>
-            </View>
-          </View>
-
-          <View style={styles.metricDivider} />
-
-          <View style={styles.metricCellSmall}>
-            <Text style={styles.metricLabel}>PIOGGIA</Text>
-            <View style={styles.metricValueRow}>
-              <SymbolView
-                name={rainMm > 0 || rainPct >= 20 ? 'drop.fill' : 'drop'}
-                size={11}
-                tintColor="#64D2FF"
+          <View style={styles.metricItem}>
+            <SymbolView name="wind" size={12} tintColor="#64D2FF" />
+            <Text style={styles.metricValue}>{speedDisp}</Text>
+            <Svg width={11} height={11} viewBox="-8 -8 16 16">
+              <Polygon
+                points="0,-6 4.5,5 0,2.5 -4.5,5"
+                fill="#64D2FF"
+                rotation={(dir + 180) % 360}
               />
-              <Text style={styles.metricValue}>
-                {rainMm > 0.05 ? `${rainMm.toFixed(1)}` : `${rainPct}%`}
-              </Text>
-              {rainMm > 0.05 && <Text style={styles.metricUnit}>mm</Text>}
-            </View>
+            </Svg>
+            <Text style={styles.metricSub}>
+              {degreesToCompass(wind?.directionDeg ?? null)}
+            </Text>
           </View>
 
-          <View style={styles.metricDivider} />
+          <View style={styles.metricItem}>
+            <SymbolView name="tornado" size={12} tintColor="#FF9F0A" />
+            <Text style={styles.metricValue}>{gustDisp}</Text>
+          </View>
 
-          <View style={styles.metricCellTiny}>
-            <Text style={styles.metricLabel}>TEMP</Text>
-            <View style={styles.metricValueRow}>
-              <Text style={styles.metricValue}>{tempDisp}</Text>
-            </View>
+          <View style={styles.metricItem}>
+            <SymbolView
+              name={rainMm > 0 || rainPct >= 20 ? 'drop.fill' : 'drop'}
+              size={12}
+              tintColor="#64D2FF"
+            />
+            <Text style={styles.metricValue}>{rainPct}%</Text>
+            {rainMm > 0.05 && (
+              <Text style={styles.metricSub}>{rainMm.toFixed(1)}mm</Text>
+            )}
+          </View>
+
+          <View style={styles.metricItem}>
+            <SymbolView
+              name="thermometer.medium"
+              size={12}
+              tintColor={COLORS.secondaryLabel}
+            />
+            <Text style={styles.metricValue}>{tempDisp}</Text>
           </View>
         </View>
       </Animated.View>
@@ -803,61 +784,26 @@ const styles = StyleSheet.create({
   metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: RADIUS.md,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  metricCell: {
-    flex: 1.2,
-    alignItems: 'center',
-    gap: 3,
-  },
-  metricCellSmall: {
-    flex: 0.95,
-    alignItems: 'center',
-    gap: 3,
-  },
-  metricCellTiny: {
-    flex: 0.65,
-    alignItems: 'center',
-    gap: 3,
-  },
-  metricDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  metricLabelRow: {
+  metricItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-  },
-  metricLabel: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    color: COLORS.tertiaryLabel,
-  },
-  metricDir: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#64D2FF',
-  },
-  metricValueRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 3,
+    gap: 4,
   },
   metricValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
-  metricUnit: {
-    fontSize: 10,
-    fontWeight: '600',
+  metricSub: {
+    fontSize: 11,
+    fontWeight: '500',
     color: COLORS.secondaryLabel,
   },
   interactiveArea: {
