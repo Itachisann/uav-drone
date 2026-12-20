@@ -13,7 +13,7 @@ function fmtTime(ms: number): string {
 }
 
 function fmtRange(range: [number, number]): string {
-  return `${fmtTime(range[0])} – ${fmtTime(range[1])}`;
+  return `${fmtTime(range[0])}–${fmtTime(range[1])}`;
 }
 
 interface LightRowProps {
@@ -26,7 +26,7 @@ interface LightRowProps {
 function LightRow({ icon, color, label, value }: LightRowProps) {
   return (
     <View style={styles.row}>
-      <SymbolView name={icon} size={18} tintColor={color} />
+      <SymbolView name={icon} size={16} tintColor={color} />
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={styles.rowValue}>{value}</Text>
     </View>
@@ -40,150 +40,123 @@ interface PhotoLightCardProps {
 
 export function PhotoLightCard({ sun, hour }: PhotoLightCardProps) {
   return (
-    <View style={styles.wrapper}>
-      <GlassCard>
-        <Text style={styles.title}>Luce fotografica & Effemeridi</Text>
-        <Text style={styles.subtitle}>
-          Giorno {sun.date} · Crepuscolo civile = riferimento volo notturno ENAC
-        </Text>
+    <GlassCard contentStyle={styles.card}>
+      <View style={styles.sectionHeader}>
+        <SymbolView name="sun.horizon.fill" size={13} tintColor={COLORS.secondaryLabel} />
+        <Text style={styles.sectionTitle}>LUCE FOTOGRAFICA & NUVOLE</Text>
+      </View>
 
-        <View style={styles.list}>
-          <LightRow
-            icon="moon.stars.fill"
-            color="#5E5CE6"
-            label="Crepuscolo civile (alba)"
-            value={fmtTime(sun.civilDawn)}
-          />
-          <LightRow
-            icon="sparkles"
-            color="#64D2FF"
-            label="Blue Hour mattino"
-            value={fmtRange(sun.blueMorning)}
-          />
-          <LightRow
-            icon="sunrise.fill"
-            color="#FF9F0A"
-            label="Alba"
-            value={fmtTime(sun.sunrise)}
-          />
-          <LightRow
-            icon="sun.horizon.fill"
-            color="#FFD60A"
-            label="Golden Hour mattino"
-            value={fmtRange(sun.goldenMorning)}
-          />
-          <LightRow
-            icon="sun.max.fill"
-            color="#FFD60A"
-            label="Mezzogiorno solare"
-            value={fmtTime(sun.solarNoon)}
-          />
-          <LightRow
-            icon="sun.horizon.fill"
-            color="#FF9F0A"
-            label="Golden Hour sera"
-            value={fmtRange(sun.goldenEvening)}
-          />
-          <LightRow
-            icon="sunset.fill"
-            color="#FF6961"
-            label="Tramonto"
-            value={fmtTime(sun.sunset)}
-          />
-          <LightRow
-            icon="sparkles"
-            color="#64D2FF"
-            label="Blue Hour sera"
-            value={fmtRange(sun.blueEvening)}
-          />
-          <LightRow
-            icon="moon.stars.fill"
-            color="#5E5CE6"
-            label="Crepuscolo civile (sera)"
-            value={fmtTime(sun.civilDusk)}
-          />
-        </View>
-      </GlassCard>
+      <View style={styles.list}>
+        <LightRow
+          icon="sunrise.fill"
+          color="#FF9F0A"
+          label="Alba / Tramonto"
+          value={`${fmtTime(sun.sunrise)} · ${fmtTime(sun.sunset)}`}
+        />
+        <LightRow
+          icon="sun.horizon.fill"
+          color="#FFD60A"
+          label="Golden Hour"
+          value={`${fmtRange(sun.goldenMorning)} · ${fmtRange(sun.goldenEvening)}`}
+        />
+        <LightRow
+          icon="sparkles"
+          color="#64D2FF"
+          label="Blue Hour"
+          value={`${fmtRange(sun.blueMorning)} · ${fmtRange(sun.blueEvening)}`}
+        />
+        <LightRow
+          icon="moon.stars.fill"
+          color="#5E5CE6"
+          label="Crepuscolo civile (ENAC)"
+          value={`${fmtTime(sun.civilDawn)} · ${fmtTime(sun.civilDusk)}`}
+        />
+      </View>
 
       {hour && (
-        <GlassCard>
-          <Text style={styles.title}>Copertura nuvolosa per strati</Text>
-          <View style={styles.cloudRow}>
-            <View style={styles.cloudItem}>
-              <Text style={styles.cloudVal}>
-                {hour.cloud.low != null ? `${Math.round(hour.cloud.low)}%` : '—'}
-              </Text>
-              <Text style={styles.cloudLbl}>Basse (&lt;2 km)</Text>
-            </View>
-            <View style={styles.cloudItem}>
-              <Text style={styles.cloudVal}>
-                {hour.cloud.mid != null ? `${Math.round(hour.cloud.mid)}%` : '—'}
-              </Text>
-              <Text style={styles.cloudLbl}>Medie (2–6 km)</Text>
-            </View>
-            <View style={styles.cloudItem}>
-              <Text style={styles.cloudVal}>
-                {hour.cloud.high != null ? `${Math.round(hour.cloud.high)}%` : '—'}
-              </Text>
-              <Text style={styles.cloudLbl}>Alte (&gt;6 km)</Text>
-            </View>
+        <View style={styles.cloudBox}>
+          <View style={styles.cloudItem}>
+            <Text style={styles.cloudVal}>
+              {hour.cloud.low != null ? `${Math.round(hour.cloud.low)}%` : '—'}
+            </Text>
+            <Text style={styles.cloudLbl}>Nubi basse</Text>
           </View>
-        </GlassCard>
+          <View style={styles.cloudItem}>
+            <Text style={styles.cloudVal}>
+              {hour.cloud.mid != null ? `${Math.round(hour.cloud.mid)}%` : '—'}
+            </Text>
+            <Text style={styles.cloudLbl}>Nubi medie</Text>
+          </View>
+          <View style={styles.cloudItem}>
+            <Text style={styles.cloudVal}>
+              {hour.cloud.high != null ? `${Math.round(hour.cloud.high)}%` : '—'}
+            </Text>
+            <Text style={styles.cloudLbl}>Nubi alte</Text>
+          </View>
+        </View>
       )}
-    </View>
+    </GlassCard>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    gap: SPACING.md,
+  card: {
+    padding: SPACING.md,
+    gap: SPACING.sm,
   },
-  title: {
-    ...TYPOGRAPHY.cardTitle,
-    color: COLORS.label,
-    marginBottom: 2,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingBottom: SPACING.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.separator,
   },
-  subtitle: {
-    ...TYPOGRAPHY.caption,
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
     color: COLORS.secondaryLabel,
-    marginBottom: SPACING.md,
   },
   list: {
-    gap: SPACING.sm,
+    gap: 6,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   rowLabel: {
     flex: 1,
-    ...TYPOGRAPHY.body,
+    fontSize: 13,
     color: COLORS.label,
   },
   rowValue: {
-    ...TYPOGRAPHY.body,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },
-  cloudRow: {
+  cloudBox: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginTop: SPACING.md,
+    paddingTop: SPACING.sm,
+    marginTop: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.separator,
   },
   cloudItem: {
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   cloudVal: {
     ...TYPOGRAPHY.metricValue,
-    fontSize: 22,
+    fontSize: 18,
     color: COLORS.label,
   },
   cloudLbl: {
-    ...TYPOGRAPHY.caption,
+    fontSize: 11,
     color: COLORS.secondaryLabel,
   },
 });

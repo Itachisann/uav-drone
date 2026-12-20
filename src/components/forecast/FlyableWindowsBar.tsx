@@ -1,10 +1,14 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
+import { GlassCard } from '@/components/ui/GlassCard';
 import type { FlyableWindow } from '@/domain';
-import { COLORS, RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
+import { COLORS, RADIUS, SPACING, STATUS_COLORS } from '@/theme';
 
 interface FlyableWindowsBarProps {
   windows: readonly FlyableWindow[];
+  onSelectWindow?: (startMs: number) => void;
 }
 
 function formatWindowLabel(w: FlyableWindow): string {
@@ -26,52 +30,69 @@ function formatWindowLabel(w: FlyableWindow): string {
   return `${day} ${hStart}–${hEnd}`;
 }
 
-export function FlyableWindowsBar({ windows }: FlyableWindowsBarProps) {
-  if (windows.length === 0) {
-    return (
-      <View style={styles.emptyBox}>
-        <Text style={styles.emptyText}>
-          Nessuna finestra volabile trovata nei prossimi 7 giorni con le soglie attuali.
-        </Text>
-      </View>
-    );
-  }
-
+export function FlyableWindowsBar({
+  windows,
+  onSelectWindow,
+}: FlyableWindowsBarProps) {
   return (
-    <View style={styles.wrapper}>
-      <Text style={styles.label}>Migliori finestre di volo</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
-      >
-        {windows.slice(0, 10).map((w) => {
-          const palette = STATUS_COLORS[w.status];
-          return (
-            <View
-              key={`${w.startMs}-${w.endMs}`}
-              style={[styles.chip, { backgroundColor: palette.soft }]}
-            >
-              <View style={[styles.dot, { backgroundColor: palette.solid }]} />
-              <Text style={[styles.chipText, { color: palette.solid }]}>
-                {formatWindowLabel(w)}
-              </Text>
-            </View>
-          );
-        })}
-      </ScrollView>
-    </View>
+    <GlassCard contentStyle={styles.card}>
+      <View style={styles.sectionHeader}>
+        <SymbolView name="sparkles" size={13} tintColor={COLORS.secondaryLabel} />
+        <Text style={styles.sectionTitle}>MIGLIORI FINESTRE DI VOLO</Text>
+      </View>
+
+      {windows.length === 0 ? (
+        <Text style={styles.emptyText}>
+          Nessuna finestra volabile nei prossimi 7 giorni con le soglie attuali.
+        </Text>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.scroll}
+        >
+          {windows.slice(0, 10).map((w) => {
+            const palette = STATUS_COLORS[w.status];
+            return (
+              <Pressable
+                key={`${w.startMs}-${w.endMs}`}
+                onPress={() => {
+                  onSelectWindow?.(w.startMs);
+                  void Haptics.selectionAsync();
+                }}
+                style={[styles.chip, { backgroundColor: palette.soft }]}
+              >
+                <View style={[styles.dot, { backgroundColor: palette.solid }]} />
+                <Text style={[styles.chipText, { color: palette.solid }]}>
+                  {formatWindowLabel(w)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+    </GlassCard>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    gap: SPACING.xs,
+  card: {
+    padding: SPACING.md,
+    gap: SPACING.sm,
   },
-  label: {
-    ...TYPOGRAPHY.sectionTitle,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingBottom: SPACING.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.separator,
+  },
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
     color: COLORS.secondaryLabel,
-    marginLeft: SPACING.xs,
   },
   scroll: {
     gap: SPACING.sm,
@@ -95,13 +116,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  emptyBox: {
-    padding: SPACING.md,
-    borderRadius: RADIUS.md,
-    backgroundColor: STATUS_COLORS.NO_GO.soft,
-  },
   emptyText: {
-    ...TYPOGRAPHY.caption,
+    fontSize: 13,
     color: STATUS_COLORS.NO_GO.solid,
   },
 });

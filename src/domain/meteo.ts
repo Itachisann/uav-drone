@@ -77,3 +77,31 @@ export function kpToGScale(kp: number): 0 | 1 | 2 | 3 | 4 | 5 {
   if (kp >= 5) return 1;
   return 0;
 }
+
+export function wmoToSymbolAndColor(
+  code: number | null,
+  isDay = true
+): { name: string; color: string } {
+  if (code == null) return { name: isDay ? 'sun.max.fill' : 'moon.stars.fill', color: '#FFD60A' };
+  if (code === 0) {
+    return isDay
+      ? { name: 'sun.max.fill', color: '#FFD60A' }
+      : { name: 'moon.stars.fill', color: '#A5B4FC' };
+  }
+  if (code === 1 || code === 2) {
+    return isDay
+      ? { name: 'cloud.sun.fill', color: '#FFD60A' }
+      : { name: 'cloud.moon.fill', color: '#A5B4FC' };
+  }
+  if (code === 3) return { name: 'cloud.fill', color: '#9BA6B8' };
+  if (code === 45 || code === 48) return { name: 'cloud.fog.fill', color: '#9BA6B8' };
+  if (code >= 51 && code <= 57) return { name: 'cloud.drizzle.fill', color: '#64D2FF' };
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) {
+    return { name: 'cloud.rain.fill', color: '#0A84FF' };
+  }
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return { name: 'cloud.snow.fill', color: '#E2E8F0' };
+  }
+  if (code >= 95) return { name: 'cloud.bolt.rain.fill', color: '#FF9F0A' };
+  return { name: 'cloud.fill', color: '#9BA6B8' };
+}
