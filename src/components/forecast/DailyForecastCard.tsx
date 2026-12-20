@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   barTrackWrap: {
     flex: 1,
     justifyContent: 'center',
-    paddingTop: 7,
+    paddingTop: 8,
     position: 'relative',
   },
   barTrack: {
@@ -305,16 +305,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    width: 8,
-    marginLeft: -4,
+    width: 6,
+    marginLeft: -3,
     alignItems: 'center',
+    gap: 2.5,
   },
   pinDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    borderWidth: 1,
-    borderColor: 'rgba(10, 16, 28, 0.9)',
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.5,
   },
   pinDotYellow: {
     backgroundColor: '#FFD60A',
@@ -325,9 +324,7 @@ const styles = StyleSheet.create({
   pinStem: {
     width: 2,
     flex: 1,
-    marginTop: -1,
-    borderBottomLeftRadius: 1,
-    borderBottomRightRadius: 1,
+    borderRadius: 1,
   },
   pinStemYellow: {
     backgroundColor: '#FFD60A',
@@ -382,14 +379,15 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   legendPin: {
-    width: 8,
-    height: 13,
+    width: 6,
+    height: 14,
     alignItems: 'center',
+    gap: 2,
   },
   legendPinDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.5,
   },
   legendPinStem: {
     width: 2,

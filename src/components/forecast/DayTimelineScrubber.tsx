@@ -1,7 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
@@ -12,6 +16,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -58,6 +63,7 @@ const CHART_HEIGHT = 112;
 const CHART_PAD_TOP = 12;
 const CHART_PAD_BOTTOM = 8;
 const MINUTES_IN_DAY = 1439; // 00:00 .. 23:59
+const CURVE_STEPS = 96; // every 15 minutes
 
 function localMidnightMs(dateIso: string): number {
   const parts = dateIso.split('-').map(Number);
@@ -79,6 +85,125 @@ function formatDayTitle(dateIso: string, nowMs: number): string {
     .toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })
     .toUpperCase();
 }
+
+interface DayCurveSvgProps {
+  width: number;
+  windLine: string;
+  windArea: string;
+  gustLine: string;
+  gustArea: string;
+  windLimitY: number;
+  gustLimitY: number;
+  baseY: number;
+  usableH: number;
+  nowX: number | null;
+  rainBars: readonly { x: number; h: number }[];
+}
+
+/**
+ * Memoized static 24h SVG chart — NEVER re-renders while scrubbing!
+ */
+const DayCurveSvg = React.memo(function DayCurveSvg({
+  width,
+  windLine,
+  windArea,
+  gustLine,
+  gustArea,
+  windLimitY,
+  gustLimitY,
+  baseY,
+  nowX,
+  rainBars,
+}: DayCurveSvgProps) {
+  const barW = Math.max(2, width / CURVE_STEPS);
+  return (
+    <Svg width={width} height={CHART_HEIGHT}>
+      <Defs>
+        <SvgLinearGradient id="windGrad" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#64D2FF" stopOpacity="0.32" />
+          <Stop offset="1" stopColor="#64D2FF" stopOpacity="0.02" />
+        </SvgLinearGradient>
+        <SvgLinearGradient id="gustGrad" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#FF9F0A" stopOpacity="0.18" />
+          <Stop offset="1" stopColor="#FF9F0A" stopOpacity="0.0" />
+        </SvgLinearGradient>
+      </Defs>
+
+      {[0.25, 0.5, 0.75].map((f) => (
+        <Line
+          key={f}
+          x1={f * width}
+          y1={CHART_PAD_TOP}
+          x2={f * width}
+          y2={baseY}
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth={1}
+        />
+      ))}
+
+      {rainBars.map((b, idx) => (
+        <Rect
+          key={idx}
+          x={b.x - barW / 2}
+          y={baseY - b.h}
+          width={barW}
+          height={b.h}
+          rx={1}
+          fill="rgba(100, 210, 255, 0.42)"
+        />
+      ))}
+
+      <Path d={gustArea} fill="url(#gustGrad)" />
+      <Path d={windArea} fill="url(#windGrad)" />
+      <Path
+        d={gustLine}
+        fill="none"
+        stroke="rgba(255, 159, 10, 0.78)"
+        strokeWidth={1.5}
+        strokeDasharray="4,3"
+      />
+      <Path d={windLine} fill="none" stroke="#64D2FF" strokeWidth={2} />
+
+      {/* Yellow wind-limit line + detached dot */}
+      <Line
+        x1={0}
+        y1={windLimitY}
+        x2={width - 9}
+        y2={windLimitY}
+        stroke="#FFD60A"
+        strokeOpacity={0.65}
+        strokeWidth={1}
+        strokeDasharray="3,3"
+      />
+      <Circle cx={width - 3} cy={windLimitY} r={2.2} fill="#FFD60A" />
+
+      {/* Red gust-limit line + detached dot */}
+      <Line
+        x1={0}
+        y1={gustLimitY}
+        x2={width - 9}
+        y2={gustLimitY}
+        stroke="#FF453A"
+        strokeOpacity={0.75}
+        strokeWidth={1}
+        strokeDasharray="3,3"
+      />
+      <Circle cx={width - 3} cy={gustLimitY} r={2.2} fill="#FF453A" />
+
+      {nowX != null && (
+        <Line
+          x1={nowX}
+          y1={CHART_PAD_TOP}
+          x2={nowX}
+          y2={baseY}
+          stroke="rgba(255,255,255,0.35)"
+          strokeWidth={1}
+          strokeDasharray="2,2"
+        />
+      )}
+    </Svg>
+  );
+});
 
 export function DayTimelineScrubber({
   hourly,
@@ -107,16 +232,254 @@ export function DayTimelineScrubber({
     return selectedDate === todayIso;
   }, [selectedDate, nowMs]);
 
-  const clampedEpochMs = Math.max(dayStartMs, Math.min(dayEndMs, selectedEpochMs));
-  const minuteOfDay = Math.round((clampedEpochMs - dayStartMs) / 60_000);
-  const progress = minuteOfDay / MINUTES_IN_DAY;
+  const externalMinute = Math.round(
+    (Math.max(dayStartMs, Math.min(dayEndMs, selectedEpochMs)) - dayStartMs) / 60_000
+  );
 
-  const showNowButton = isToday && Math.abs(clampedEpochMs - nowMs) > 2 * 60_000;
+  // Local minute updates ONLY this card's lightweight readout while dragging
+  const [localMinute, setLocalMinute] = useState(externalMinute);
+  const [prevExternal, setPrevExternal] = useState({
+    date: selectedDate,
+    min: externalMinute,
+  });
+  if (
+    prevExternal.date !== selectedDate ||
+    prevExternal.min !== externalMinute
+  ) {
+    setPrevExternal({ date: selectedDate, min: externalMinute });
+    setLocalMinute(externalMinute);
+  }
 
-  // Interpolated live moment at exact scrubbed minute
+  // UI-thread shared values for 120fps zero-lag thumb + playhead tracking
+  const widthSV = useSharedValue(chartWidth);
+  const progressSV = useSharedValue(externalMinute / MINUTES_IN_DAY);
+  const lastMinuteSV = useSharedValue(externalMinute);
+  const isScrubbingSV = useSharedValue(false);
+
+  useEffect(() => {
+    widthSV.set(chartWidth);
+  }, [chartWidth, widthSV]);
+
+  useEffect(() => {
+    if (!isScrubbingSV.get()) {
+      progressSV.set(externalMinute / MINUTES_IN_DAY);
+      lastMinuteSV.set(externalMinute);
+    }
+  }, [externalMinute, progressSV, lastMinuteSV, isScrubbingSV]);
+
+  // Sample 24h curve once per day/altitude
+  const curve = useMemo(() => {
+    const samples: {
+      frac: number;
+      windKmh: number;
+      gustKmh: number;
+      rainMm: number;
+    }[] = [];
+
+    let peak = Math.max(limits.maxGustKmh * 1.25, 35);
+
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+      const frac = i / CURVE_STEPS;
+      const ms = dayStartMs + Math.round(frac * MINUTES_IN_DAY) * 60_000;
+      const m = interpolateAtEpoch(ms, hourly, minutely15, sun);
+      const w = m?.point.wind[altitude];
+      const windKmh = w?.speedKmh ?? 0;
+      const gustKmh = w?.gustKmh ?? windKmh;
+      const rainMm = m?.point.precipitationMm ?? 0;
+      if (gustKmh > peak) peak = gustKmh;
+      samples.push({ frac, windKmh, gustKmh, rainMm });
+    }
+
+    return { samples, maxKmh: peak * 1.08 };
+  }, [dayStartMs, hourly, minutely15, sun, altitude, limits.maxGustKmh]);
+
+  // Precompute SVG strings + UI-thread Y lookup arrays
+  const svgData = useMemo(() => {
+    const w = Math.max(120, chartWidth);
+    const usableH = CHART_HEIGHT - CHART_PAD_TOP - CHART_PAD_BOTTOM;
+    const baseY = CHART_PAD_TOP + usableH;
+    const toX = (frac: number) => frac * w;
+    const toY = (kmh: number) =>
+      CHART_PAD_TOP + usableH * (1 - Math.min(1, Math.max(0, kmh / curve.maxKmh)));
+
+    let windLine = '';
+    let gustLine = '';
+    const windYs: number[] = [];
+    const gustYs: number[] = [];
+    const rainBars: { x: number; h: number }[] = [];
+
+    for (let i = 0; i < curve.samples.length; i++) {
+      const s = curve.samples[i];
+      const x = toX(s.frac);
+      const wy = toY(s.windKmh);
+      const gy = toY(s.gustKmh);
+      windYs.push(wy);
+      gustYs.push(gy);
+
+      if (s.rainMm > 0.05) {
+        rainBars.push({
+          x,
+          h: Math.min(usableH * 0.45, Math.max(4, s.rainMm * 8)),
+        });
+      }
+
+      if (i === 0) {
+        windLine = `M ${x.toFixed(1)} ${wy.toFixed(1)}`;
+        gustLine = `M ${x.toFixed(1)} ${gy.toFixed(1)}`;
+      } else {
+        windLine += ` L ${x.toFixed(1)} ${wy.toFixed(1)}`;
+        gustLine += ` L ${x.toFixed(1)} ${gy.toFixed(1)}`;
+      }
+    }
+
+    return {
+      windLine,
+      windArea: `${windLine} L ${w.toFixed(1)} ${baseY.toFixed(1)} L 0 ${baseY.toFixed(1)} Z`,
+      gustLine,
+      gustArea: `${gustLine} L ${w.toFixed(1)} ${baseY.toFixed(1)} L 0 ${baseY.toFixed(1)} Z`,
+      windLimitY: toY(limits.maxWindKmh),
+      gustLimitY: toY(limits.maxGustKmh),
+      baseY,
+      usableH,
+      windYs,
+      gustYs,
+      rainBars,
+    };
+  }, [chartWidth, curve, limits.maxWindKmh, limits.maxGustKmh]);
+
+  const windYsSV = useSharedValue<number[]>(svgData.windYs);
+  const gustYsSV = useSharedValue<number[]>(svgData.gustYs);
+  useEffect(() => {
+    windYsSV.set(svgData.windYs);
+    gustYsSV.set(svgData.gustYs);
+  }, [svgData.windYs, svgData.gustYs, windYsSV, gustYsSV]);
+
+  const handleMinuteTick = useCallback(
+    (min: number, fireHaptic: boolean) => {
+      setLocalMinute(min);
+      if (hapticsEnabled && fireHaptic) {
+        void Haptics.selectionAsync();
+      }
+    },
+    [hapticsEnabled]
+  );
+
+  const handleCommitMinute = useCallback(
+    (min: number) => {
+      setLocalMinute(min);
+      onChangeEpochMs(dayStartMs + min * 60_000);
+    },
+    [dayStartMs, onChangeEpochMs]
+  );
+
+  // Pure UI-thread gestures: thumb & playhead move at 120fps with zero bridge lag!
+  const scrubGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .activeOffsetX([-4, 4])
+      .failOffsetY([-20, 20])
+      .onBegin((e) => {
+        'worklet';
+        isScrubbingSV.set(true);
+        const w = Math.max(1, widthSV.get());
+        const frac = Math.max(0, Math.min(1, e.x / w));
+        progressSV.set(frac);
+        const min = Math.round(frac * MINUTES_IN_DAY);
+        lastMinuteSV.set(min);
+        scheduleOnRN(handleMinuteTick, min, true);
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const w = Math.max(1, widthSV.get());
+        const frac = Math.max(0, Math.min(1, e.x / w));
+        progressSV.set(frac);
+        const min = Math.round(frac * MINUTES_IN_DAY);
+        const prev = lastMinuteSV.get();
+        if (min !== prev) {
+          const prevQ = Math.floor(prev / 15);
+          const nextQ = Math.floor(min / 15);
+          lastMinuteSV.set(min);
+          scheduleOnRN(handleMinuteTick, min, prevQ !== nextQ);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        isScrubbingSV.set(false);
+        scheduleOnRN(handleCommitMinute, lastMinuteSV.get());
+      });
+
+    const tap = Gesture.Tap().onEnd((e) => {
+      'worklet';
+      const w = Math.max(1, widthSV.get());
+      const frac = Math.max(0, Math.min(1, e.x / w));
+      progressSV.set(frac);
+      const min = Math.round(frac * MINUTES_IN_DAY);
+      lastMinuteSV.set(min);
+      scheduleOnRN(handleMinuteTick, min, true);
+      scheduleOnRN(handleCommitMinute, min);
+    });
+
+    return Gesture.Race(pan, tap);
+  }, [
+    isScrubbingSV,
+    widthSV,
+    progressSV,
+    lastMinuteSV,
+    handleMinuteTick,
+    handleCommitMinute,
+  ]);
+
+  // 120fps UI-thread animated styles
+  const playheadStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: progressSV.value * widthSV.value }],
+  }));
+
+  const windDotStyle = useAnimatedStyle(() => {
+    const ys = windYsSV.value;
+    const len = ys.length;
+    if (len < 2) return { opacity: 0 };
+    const idxF = progressSV.value * (len - 1);
+    const i0 = Math.min(len - 2, Math.max(0, Math.floor(idxF)));
+    const t = idxF - i0;
+    const y = ys[i0] + (ys[i0 + 1] - ys[i0]) * t;
+    return {
+      opacity: 1,
+      transform: [
+        { translateX: progressSV.value * widthSV.value - 4.5 },
+        { translateY: y - 4.5 },
+      ],
+    };
+  });
+
+  const gustDotStyle = useAnimatedStyle(() => {
+    const ys = gustYsSV.value;
+    const len = ys.length;
+    if (len < 2) return { opacity: 0 };
+    const idxF = progressSV.value * (len - 1);
+    const i0 = Math.min(len - 2, Math.max(0, Math.floor(idxF)));
+    const t = idxF - i0;
+    const y = ys[i0] + (ys[i0 + 1] - ys[i0]) * t;
+    return {
+      opacity: 1,
+      transform: [
+        { translateX: progressSV.value * widthSV.value - 4 },
+        { translateY: y - 4 },
+      ],
+    };
+  });
+
+  const sliderFillStyle = useAnimatedStyle(() => ({
+    width: progressSV.value * widthSV.value,
+  }));
+
+  const sliderThumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: progressSV.value * widthSV.value - 10 }],
+  }));
+
+  // Live readout computed for localMinute
+  const displayEpochMs = dayStartMs + localMinute * 60_000;
   const moment = useMemo(
-    () => interpolateAtEpoch(clampedEpochMs, hourly, minutely15, sun),
-    [clampedEpochMs, hourly, minutely15, sun]
+    () => interpolateAtEpoch(displayEpochMs, hourly, minutely15, sun),
+    [displayEpochMs, hourly, minutely15, sun]
   );
 
   const verdict = useMemo(() => {
@@ -131,106 +494,6 @@ export function DayTimelineScrubber({
       sun,
     });
   }, [moment, altitude, limits, elevationM, kp, sun]);
-
-  // Sample 24h curve every 15 minutes (97 points: 00:00 .. 24:00)
-  const curve = useMemo(() => {
-    const samples: {
-      frac: number;
-      windKmh: number;
-      gustKmh: number;
-      rainMm: number;
-    }[] = [];
-
-    const steps = 96;
-    let peak = Math.max(limits.maxGustKmh * 1.25, 35);
-
-    for (let i = 0; i <= steps; i++) {
-      const frac = i / steps;
-      const ms = dayStartMs + Math.round(frac * MINUTES_IN_DAY) * 60_000;
-      const m = interpolateAtEpoch(ms, hourly, minutely15, sun);
-      const w = m?.point.wind[altitude];
-      const windKmh = w?.speedKmh ?? 0;
-      const gustKmh = w?.gustKmh ?? windKmh;
-      const rainMm = m?.point.precipitationMm ?? 0;
-      if (gustKmh > peak) peak = gustKmh;
-      samples.push({ frac, windKmh, gustKmh, rainMm });
-    }
-
-    return { samples, maxKmh: peak * 1.08 };
-  }, [dayStartMs, hourly, minutely15, sun, altitude, limits.maxGustKmh]);
-
-  // Build SVG paths for wind & gust curves
-  const svgPaths = useMemo(() => {
-    const w = Math.max(120, chartWidth);
-    const usableH = CHART_HEIGHT - CHART_PAD_TOP - CHART_PAD_BOTTOM;
-    const toX = (frac: number) => frac * w;
-    const toY = (kmh: number) =>
-      CHART_PAD_TOP + usableH * (1 - Math.min(1, Math.max(0, kmh / curve.maxKmh)));
-
-    let windLine = '';
-    let gustLine = '';
-    const baseY = CHART_PAD_TOP + usableH;
-
-    for (let i = 0; i < curve.samples.length; i++) {
-      const s = curve.samples[i];
-      const x = toX(s.frac).toFixed(1);
-      const wy = toY(s.windKmh).toFixed(1);
-      const gy = toY(s.gustKmh).toFixed(1);
-      if (i === 0) {
-        windLine = `M ${x} ${wy}`;
-        gustLine = `M ${x} ${gy}`;
-      } else {
-        windLine += ` L ${x} ${wy}`;
-        gustLine += ` L ${x} ${gy}`;
-      }
-    }
-
-    const windArea = `${windLine} L ${w.toFixed(1)} ${baseY.toFixed(1)} L 0 ${baseY.toFixed(1)} Z`;
-    const gustArea = `${gustLine} L ${w.toFixed(1)} ${baseY.toFixed(1)} L 0 ${baseY.toFixed(1)} Z`;
-
-    return {
-      windLine,
-      windArea,
-      gustLine,
-      gustArea,
-      windLimitY: toY(limits.maxWindKmh),
-      gustLimitY: toY(limits.maxGustKmh),
-      toX,
-      toY,
-      baseY,
-      usableH,
-    };
-  }, [chartWidth, curve, limits.maxWindKmh, limits.maxGustKmh]);
-
-  const updateFromX = useCallback(
-    (x: number, fireHaptic = false) => {
-      const w = Math.max(1, chartWidth);
-      const clampedFrac = Math.max(0, Math.min(1, x / w));
-      const min = Math.round(clampedFrac * MINUTES_IN_DAY);
-      const nextMs = dayStartMs + min * 60_000;
-      onChangeEpochMs(nextMs);
-
-      if (hapticsEnabled && (fireHaptic || min % 15 === 0)) {
-        void Haptics.selectionAsync();
-      }
-    },
-    [chartWidth, dayStartMs, hapticsEnabled, onChangeEpochMs]
-  );
-
-  const scrubGesture = useMemo(() => {
-    const panGesture = Gesture.Pan()
-      .runOnJS(true)
-      .activeOffsetX([-5, 5])
-      .failOffsetY([-18, 18])
-      .onBegin((e) => updateFromX(e.x, true))
-      .onUpdate((e) => updateFromX(e.x, false));
-
-    const tapGesture = Gesture.Tap()
-      .runOnJS(true)
-      .onEnd((e) => updateFromX(e.x, true));
-
-    return Gesture.Race(panGesture, tapGesture);
-  }, [updateFromX]);
 
   if (!moment) return null;
 
@@ -248,11 +511,10 @@ export function DayTimelineScrubber({
   const status = verdict?.status ?? 'GO';
   const statusColors = STATUS_COLORS[status];
 
-  const playheadX = svgPaths.toX(progress);
-  const playheadWindY = svgPaths.toY(speedKmh);
-  const playheadGustY = svgPaths.toY(gustKmh);
-  const nowFrac = isToday
-    ? Math.max(0, Math.min(1, (nowMs - dayStartMs) / (MINUTES_IN_DAY * 60_000)))
+  const showNowButton = isToday && Math.abs(displayEpochMs - nowMs) > 2 * 60_000;
+  const nowX = isToday
+    ? Math.max(0, Math.min(1, (nowMs - dayStartMs) / (MINUTES_IN_DAY * 60_000))) *
+      chartWidth
     : null;
 
   return (
@@ -260,7 +522,11 @@ export function DayTimelineScrubber({
       {/* Top header */}
       <View style={styles.sectionHeader}>
         <View style={styles.sectionHeaderLeft}>
-          <SymbolView name="clock.arrow.circlepath" size={13} tintColor={COLORS.secondaryLabel} />
+          <SymbolView
+            name="clock.arrow.circlepath"
+            size={13}
+            tintColor={COLORS.secondaryLabel}
+          />
           <Text style={styles.sectionTitle}>
             {formatDayTitle(selectedDate, nowMs)} · {altitude} m
           </Text>
@@ -274,6 +540,12 @@ export function DayTimelineScrubber({
         {showNowButton ? (
           <Pressable
             onPress={() => {
+              const nowMin = Math.round(
+                (Math.max(dayStartMs, Math.min(dayEndMs, nowMs)) - dayStartMs) / 60_000
+              );
+              progressSV.set(nowMin / MINUTES_IN_DAY);
+              lastMinuteSV.set(nowMin);
+              setLocalMinute(nowMin);
               onChangeEpochMs(nowMs);
               if (hapticsEnabled) void Haptics.selectionAsync();
             }}
@@ -287,10 +559,14 @@ export function DayTimelineScrubber({
       </View>
 
       {/* Live scrubbed readout */}
-      <Animated.View key={selectedDate} entering={FadeIn.duration(180)} style={styles.readoutBlock}>
+      <Animated.View
+        key={selectedDate}
+        entering={FadeIn.duration(180)}
+        style={styles.readoutBlock}
+      >
         <View style={styles.heroRow}>
           <View style={styles.clockGroup}>
-            <Text style={styles.clockText}>{formatHHMM(clampedEpochMs)}</Text>
+            <Text style={styles.clockText}>{formatHHMM(displayEpochMs)}</Text>
             <SymbolView
               name={icon.name as SFSymbol}
               size={22}
@@ -314,7 +590,6 @@ export function DayTimelineScrubber({
           </View>
         </View>
 
-        {/* Compact live metrics row */}
         <View style={styles.metricsRow}>
           <View style={styles.metricItem}>
             <SymbolView name="wind" size={12} tintColor="#64D2FF" />
@@ -326,7 +601,9 @@ export function DayTimelineScrubber({
                 rotation={(dir + 180) % 360}
               />
             </Svg>
-            <Text style={styles.metricSub}>{degreesToCompass(wind?.directionDeg ?? null)}</Text>
+            <Text style={styles.metricSub}>
+              {degreesToCompass(wind?.directionDeg ?? null)}
+            </Text>
           </View>
 
           <View style={styles.metricItem}>
@@ -348,13 +625,17 @@ export function DayTimelineScrubber({
           </View>
 
           <View style={styles.metricItem}>
-            <SymbolView name="thermometer.medium" size={12} tintColor={COLORS.secondaryLabel} />
+            <SymbolView
+              name="thermometer.medium"
+              size={12}
+              tintColor={COLORS.secondaryLabel}
+            />
             <Text style={styles.metricValue}>{tempDisp}</Text>
           </View>
         </View>
       </Animated.View>
 
-      {/* Interactive 24h Curve + Tactile Slider */}
+      {/* Interactive 24h Curve + 120fps UI-Thread Slider */}
       <GestureDetector gesture={scrubGesture}>
         <View
           style={styles.interactiveArea}
@@ -363,161 +644,44 @@ export function DayTimelineScrubber({
             if (w > 40 && Math.abs(w - chartWidth) > 1) setChartWidth(w);
           }}
         >
-          <Svg width={chartWidth} height={CHART_HEIGHT}>
-            <Defs>
-              <SvgLinearGradient id="windGrad" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#64D2FF" stopOpacity="0.32" />
-                <Stop offset="1" stopColor="#64D2FF" stopOpacity="0.02" />
-              </SvgLinearGradient>
-              <SvgLinearGradient id="gustGrad" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#FF9F0A" stopOpacity="0.18" />
-                <Stop offset="1" stopColor="#FF9F0A" stopOpacity="0.0" />
-              </SvgLinearGradient>
-            </Defs>
-
-            {/* Vertical 6h grid guides */}
-            {[0.25, 0.5, 0.75].map((f) => (
-              <Line
-                key={f}
-                x1={svgPaths.toX(f)}
-                y1={CHART_PAD_TOP}
-                x2={svgPaths.toX(f)}
-                y2={svgPaths.baseY}
-                stroke="rgba(255,255,255,0.08)"
-                strokeWidth={1}
-              />
-            ))}
-
-            {/* Rain bars along bottom */}
-            {curve.samples.map((s, idx) => {
-              if (s.rainMm <= 0.05) return null;
-              const h = Math.min(svgPaths.usableH * 0.45, Math.max(4, s.rainMm * 8));
-              const barW = Math.max(2, chartWidth / 96);
-              return (
-                <Rect
-                  key={idx}
-                  x={svgPaths.toX(s.frac) - barW / 2}
-                  y={svgPaths.baseY - h}
-                  width={barW}
-                  height={h}
-                  rx={1}
-                  fill="rgba(100, 210, 255, 0.42)"
-                />
-              );
-            })}
-
-            {/* Gust & Wind areas + curves */}
-            <Path d={svgPaths.gustArea} fill="url(#gustGrad)" />
-            <Path d={svgPaths.windArea} fill="url(#windGrad)" />
-            <Path
-              d={svgPaths.gustLine}
-              fill="none"
-              stroke="rgba(255, 159, 10, 0.78)"
-              strokeWidth={1.5}
-              strokeDasharray="4,3"
-            />
-            <Path
-              d={svgPaths.windLine}
-              fill="none"
-              stroke="#64D2FF"
-              strokeWidth={2}
+          <View style={styles.chartBox}>
+            <DayCurveSvg
+              width={chartWidth}
+              windLine={svgData.windLine}
+              windArea={svgData.windArea}
+              gustLine={svgData.gustLine}
+              gustArea={svgData.gustArea}
+              windLimitY={svgData.windLimitY}
+              gustLimitY={svgData.gustLimitY}
+              baseY={svgData.baseY}
+              usableH={svgData.usableH}
+              nowX={nowX}
+              rainBars={svgData.rainBars}
             />
 
-            {/* Yellow wind-limit line + dot */}
-            <Line
-              x1={0}
-              y1={svgPaths.windLimitY}
-              x2={chartWidth - 6}
-              y2={svgPaths.windLimitY}
-              stroke="#FFD60A"
-              strokeOpacity={0.65}
-              strokeWidth={1}
-              strokeDasharray="3,3"
+            {/* 120fps UI-thread playhead + dots */}
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.playheadLine, playheadStyle]}
             />
-            <Circle
-              cx={chartWidth - 4}
-              cy={svgPaths.windLimitY}
-              r={3}
-              fill="#FFD60A"
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.gustDot, gustDotStyle]}
             />
-
-            {/* Red gust-limit line + dot */}
-            <Line
-              x1={0}
-              y1={svgPaths.gustLimitY}
-              x2={chartWidth - 6}
-              y2={svgPaths.gustLimitY}
-              stroke="#FF453A"
-              strokeOpacity={0.75}
-              strokeWidth={1}
-              strokeDasharray="3,3"
-            />
-            <Circle
-              cx={chartWidth - 4}
-              cy={svgPaths.gustLimitY}
-              r={3}
-              fill="#FF453A"
-            />
-
-            {/* Subtle live "Now" indicator on Today */}
-            {nowFrac != null && (
-              <Line
-                x1={svgPaths.toX(nowFrac)}
-                y1={CHART_PAD_TOP}
-                x2={svgPaths.toX(nowFrac)}
-                y2={svgPaths.baseY}
-                stroke="rgba(255,255,255,0.35)"
-                strokeWidth={1}
-                strokeDasharray="2,2"
-              />
-            )}
-
-            {/* Active scrubbed playhead */}
-            <Line
-              x1={playheadX}
-              y1={4}
-              x2={playheadX}
-              y2={svgPaths.baseY}
-              stroke="#FFFFFF"
-              strokeWidth={1.75}
-            />
-            <Circle
-              cx={playheadX}
-              cy={playheadGustY}
-              r={4}
-              fill="#FF9F0A"
-              stroke="#FFFFFF"
-              strokeWidth={1.5}
-            />
-            <Circle
-              cx={playheadX}
-              cy={playheadWindY}
-              r={4.5}
-              fill="#64D2FF"
-              stroke="#FFFFFF"
-              strokeWidth={1.5}
-            />
-          </Svg>
-
-          {/* Tactile iOS slider rail */}
-          <View style={styles.sliderWrap}>
-            <View style={styles.sliderRail}>
-              <View
-                style={[
-                  styles.sliderFill,
-                  { width: `${progress * 100}%` },
-                ]}
-              />
-            </View>
-            <View
-              style={[
-                styles.sliderThumb,
-                { left: `${progress * 100}%` },
-              ]}
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.windDot, windDotStyle]}
             />
           </View>
 
-          {/* Time axis ticks */}
+          {/* 120fps UI-thread slider rail + thumb */}
+          <View style={styles.sliderWrap}>
+            <View style={styles.sliderRail}>
+              <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
+            </View>
+            <Animated.View style={[styles.sliderThumb, sliderThumbStyle]} />
+          </View>
+
           <View style={styles.ticksRow}>
             <Text style={styles.tickText}>00</Text>
             <Text style={styles.tickText}>06</Text>
@@ -648,6 +812,41 @@ const styles = StyleSheet.create({
   interactiveArea: {
     gap: 4,
   },
+  chartBox: {
+    height: CHART_HEIGHT,
+    position: 'relative',
+  },
+  playheadLine: {
+    position: 'absolute',
+    left: -0.85,
+    top: 4,
+    bottom: CHART_PAD_BOTTOM,
+    width: 1.7,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 1,
+  },
+  windDot: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#64D2FF',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  gustDot: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FF9F0A',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
   sliderWrap: {
     height: 24,
     justifyContent: 'center',
@@ -662,14 +861,14 @@ const styles = StyleSheet.create({
   sliderFill: {
     height: '100%',
     borderRadius: 3,
-    backgroundColor: 'rgba(100, 210, 255, 0.7)',
+    backgroundColor: 'rgba(100, 210, 255, 0.72)',
   },
   sliderThumb: {
     position: 'absolute',
+    left: 0,
     width: 20,
     height: 20,
     borderRadius: 10,
-    marginLeft: -10,
     backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOpacity: 0.35,
