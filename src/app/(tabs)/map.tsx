@@ -10,22 +10,24 @@ import {
   View,
 } from 'react-native';
 import MapView, {
+  Circle,
   Marker,
   Polygon,
-  Polyline,
   UrlTile,
 } from 'react-native-maps';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { WindMapOverlay } from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
+import IT_AIRPORTS from '@/data/it-metar-stations.json';
 import {
-  buildWindStreamlines,
   degreesToCompass,
   formatCoords,
   formatWind,
+  haversineKm,
   type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
@@ -58,6 +60,7 @@ export default function MapScreen() {
 
   const [rfEnabled, setRfEnabled] = useState(true);
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
+  const [airportsEnabled, setAirportsEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
 
@@ -176,15 +179,16 @@ export default function MapScreen() {
     return '#64D2FF';
   }, [wind, limits]);
 
-  const windStreamlines = useMemo(() => {
-    if (!windVectorsEnabled || wind?.directionDeg == null) return [];
-    return buildWindStreamlines(
-      activeLocation,
-      wind.directionDeg,
-      wind.speedKmh ?? 10,
-      360
+  const nearbyAirports = useMemo(() => {
+    if (!airportsEnabled) return [];
+    return IT_AIRPORTS.filter(
+      (a) =>
+        haversineKm(activeLocation, {
+          latitude: a.latitude,
+          longitude: a.longitude,
+        }) <= 45
     );
-  }, [windVectorsEnabled, wind, activeLocation]);
+  }, [airportsEnabled, activeLocation]);
 
   return (
     <View style={styles.container}>
@@ -227,23 +231,28 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Compact directional Wind Streamlines + Arrowheads */}
-        {windStreamlines.map((line) => (
-          <React.Fragment key={line.id}>
-            <Polyline
-              coordinates={line.shaft}
-              strokeColor={windColor}
-              strokeWidth={1.8}
+        {/* Nearby Italian airport 5 km ATZ awareness rings (reference only, check D-Flight) */}
+        {nearbyAirports.map((airport) => (
+          <React.Fragment key={airport.icao}>
+            <Circle
+              center={{
+                latitude: airport.latitude,
+                longitude: airport.longitude,
+              }}
+              radius={5000}
+              strokeColor="rgba(255, 69, 58, 0.72)"
+              fillColor="rgba(255, 69, 58, 0.12)"
+              strokeWidth={1.5}
+              lineDashPattern={[6, 4]}
             />
-            <Polyline
-              coordinates={line.headLeft}
-              strokeColor={windColor}
-              strokeWidth={1.8}
-            />
-            <Polyline
-              coordinates={line.headRight}
-              strokeColor={windColor}
-              strokeWidth={1.8}
+            <Marker
+              coordinate={{
+                latitude: airport.latitude,
+                longitude: airport.longitude,
+              }}
+              title={`${airport.icao} · ${airport.name}`}
+              description="Zona aeroportuale (ATZ 5 km) — verifica su D-Flight"
+              pinColor="#FF453A"
             />
           </React.Fragment>
         ))}
@@ -276,6 +285,15 @@ export default function MapScreen() {
           />
         ))}
       </MapView>
+
+      {/* Apple Weather–style animated flowing wind streamlines over the map */}
+      {windVectorsEnabled && wind?.directionDeg != null && (
+        <WindMapOverlay
+          windFromDeg={wind.directionDeg}
+          windSpeedKmh={wind.speedKmh ?? 8}
+          color={windColor}
+        />
+      )}
 
       {/* Top right interactive layer controls */}
       <View style={styles.topControls}>
@@ -318,6 +336,15 @@ export default function MapScreen() {
           style={[styles.iconBtn, radarEnabled && styles.iconBtnActive]}
         >
           <SymbolView name="cloud.rain.fill" size={17} tintColor="#FFFFFF" />
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setAirportsEnabled((v) => !v);
+            if (hapticsEnabled) void Haptics.selectionAsync();
+          }}
+          style={[styles.iconBtn, airportsEnabled && styles.iconBtnAirport]}
+        >
+          <SymbolView name="airplane" size={16} tintColor="#FFFFFF" />
         </Pressable>
         <Pressable
           onPress={() => {
@@ -528,6 +555,10 @@ const styles = StyleSheet.create({
   },
   iconBtnRf: {
     backgroundColor: '#248A3D',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  iconBtnAirport: {
+    backgroundColor: '#C9342B',
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   toast: {
