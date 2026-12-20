@@ -79,9 +79,17 @@ export function MetricGrid({
   const cloudHigh = hour.cloud.high != null ? Math.round(hour.cloud.high) : null;
 
   const cloudSubtitle =
-    cloudLow != null || cloudMid != null || cloudHigh != null
-      ? `B ${cloudLow ?? 0}% · M ${cloudMid ?? 0}% · A ${cloudHigh ?? 0}%`
-      : 'Copertura totale';
+    cloudTotal == null
+      ? 'Copertura totale'
+      : cloudTotal <= 10
+        ? 'Cielo sereno'
+        : cloudLow != null && cloudLow >= 40
+          ? `Nubi basse ${cloudLow}%`
+          : cloudMid != null && cloudMid >= 35
+            ? `Nubi medie ${cloudMid}%`
+            : cloudHigh != null && cloudHigh >= 25
+              ? `Nubi alte ${cloudHigh}%`
+              : `Basse ${cloudLow ?? 0}% · Medie ${cloudMid ?? 0}%`;
 
   const cloudStatus: FlightStatus =
     cloudLow != null && cloudLow >= 80
@@ -97,12 +105,7 @@ export function MetricGrid({
           ? `Umidità alta (Δ ${spread.toFixed(1)}°C)`
           : `Aria asciutta (Δ ${spread.toFixed(1)}°C)`;
 
-  const sunValue = sun
-    ? `${formatHHMM(sun.sunrise)} · ${formatHHMM(sun.sunset)}`
-    : '—';
-  const sunSubtitle = sun
-    ? `Crepuscolo ${formatHHMM(sun.civilDawn)} – ${formatHHMM(sun.civilDusk)}`
-    : 'Effemeridi solari';
+  const daylightStatus = statusOf('daylight');
 
   return (
     <View style={styles.grid}>
@@ -148,8 +151,8 @@ export function MetricGrid({
         value={formatVisibility(hour.visibilityM)}
         subtitle={
           hour.cloudBaseM != null
-            ? `Base nubi ~${hour.cloudBaseM} m`
-            : `Nubi ${hour.cloud.total ?? '—'}%`
+            ? `Base nubi ~${Math.round(hour.cloudBaseM)} m AGL`
+            : `Nubi ${hour.cloud.total != null ? Math.round(hour.cloud.total) : '—'}%`
         }
         symbol="eye"
         status={statusOf('visibility', 'cloudBase')}
@@ -161,13 +164,40 @@ export function MetricGrid({
         symbol="cloud.fill"
         status={cloudStatus}
       />
-      <MetricTile
-        title="Alba e Tramonto"
-        value={sunValue}
-        subtitle={sunSubtitle}
-        symbol={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
-        status={statusOf('daylight')}
-      />
+      <GlassCard style={styles.tile} contentStyle={styles.tileContent}>
+        <View style={styles.tileHeader}>
+          <SymbolView
+            name={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
+            size={15}
+            tintColor={COLORS.secondaryLabel}
+          />
+          <Text style={styles.tileTitle} numberOfLines={1}>
+            Sole
+          </Text>
+          <View
+            style={[
+              styles.statusDot,
+              { backgroundColor: STATUS_COLORS[daylightStatus].solid },
+            ]}
+          />
+        </View>
+        {sun ? (
+          <View style={styles.sunLines}>
+            <View style={styles.sunRow}>
+              <SymbolView name="sunrise.fill" size={12} tintColor="#FFD60A" />
+              <Text style={styles.sunLabel}>Alba</Text>
+              <Text style={styles.sunTime}>{formatHHMM(sun.sunrise)}</Text>
+            </View>
+            <View style={styles.sunRow}>
+              <SymbolView name="sunset.fill" size={12} tintColor="#FF9F0A" />
+              <Text style={styles.sunLabel}>Tramonto</Text>
+              <Text style={styles.sunTime}>{formatHHMM(sun.sunset)}</Text>
+            </View>
+          </View>
+        ) : (
+          <Text style={styles.tileValue}>—</Text>
+        )}
+      </GlassCard>
       <MetricTile
         title="Temperatura"
         value={formatTemp(hour.temperatureC)}
@@ -228,5 +258,26 @@ const styles = StyleSheet.create({
   tileSub: {
     ...TYPOGRAPHY.caption,
     color: COLORS.secondaryLabel,
+  },
+  sunLines: {
+    gap: 4,
+    marginTop: 4,
+  },
+  sunRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  sunLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.secondaryLabel,
+  },
+  sunTime: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.label,
+    fontVariant: ['tabular-nums'],
   },
 });
