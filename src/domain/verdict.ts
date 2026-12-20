@@ -9,6 +9,7 @@ import type {
   FlyableWindow,
   GnssEstimate,
   HourlyPoint,
+  LocalStationObservation,
 } from './types';
 
 const STATUS_RANK: Record<FlightStatus, number> = {
@@ -47,10 +48,20 @@ export interface VerdictContext {
   kp?: number | null;
   gnss?: GnssEstimate | null;
   sun?: DailySun | null;
+  liveObservation?: LocalStationObservation | null;
 }
 
 export function computeVerdict(ctx: VerdictContext): FlightVerdict {
-  const { hour, altitude, limits, elevationM = 0, kp = null, gnss = null, sun = null } = ctx;
+  const {
+    hour,
+    altitude,
+    limits,
+    elevationM = 0,
+    kp = null,
+    gnss = null,
+    sun = null,
+    liveObservation = null,
+  } = ctx;
   const ratio = limits.cautionRatio;
   const checks: CheckResult[] = [];
   const windLevel = hour.wind[altitude];
@@ -368,6 +379,33 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
       headroom: 0.1,
       message: `Divergenza elevata tra modelli (±${Math.round(hour.modelConfidence.spreadKmh)} km/h su ${hour.modelConfidence.modelsCompared} modelli)`,
     });
+  }
+
+  // 19. Safety-first live station override: if a nearby reliable anemometer (<= 15 km)
+  // measures wind or gusts exceeding drone limits right now, never show green GO.
+  if (liveObservation && liveObservation.distanceKm <= 15) {
+    const liveWind = liveObservation.windKmh;
+    const liveGust = liveObservation.gustKmh;
+    const windStatus =
+      liveWind != null ? gradeMax(liveWind, limits.maxWindKmh, ratio) : 'GO';
+    const gustStatus =
+      liveGust != null ? gradeMax(liveGust, limits.maxGustKmh, ratio) : 'GO';
+    const worstLive: FlightStatus =
+      STATUS_RANK[gustStatus] > STATUS_RANK[windStatus] ? gustStatus : windStatus;
+
+    if (worstLive !== 'GO') {
+      const peakVal = Math.max(liveWind ?? 0, liveGust ?? 0);
+      checks.push({
+        key: 'liveWindOverride',
+        status: worstLive,
+        value: peakVal,
+        limit: liveGust != null && gustStatus === worstLive ? limits.maxGustKmh : limits.maxWindKmh,
+        headroom: worstLive === 'NO_GO' ? -0.5 : 0.1,
+        message: `Stazione live (${liveObservation.name}, ${liveObservation.distanceKm} km): vento ${
+          liveWind != null ? Math.round(liveWind) : '—'
+        }${liveGust != null ? `/R${Math.round(liveGust)}` : ''} km/h`,
+      });
+    }
   }
 
   // Worst status wins

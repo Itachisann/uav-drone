@@ -10,9 +10,11 @@ import {
 import { fetchJson } from './http';
 
 export const SYNOPTIC_TOKEN_KEY = 'uav-drone:synoptic-token';
+export const METEONETWORK_TOKEN_KEY = 'uav-drone:meteonetwork-token';
 export const MAX_LOCAL_STATION_KM = 25;
 
 const ITALIA_METEO_NETWORK_URL = 'https://italiameteonetwork.it/api/v1/stazioni';
+const METEONETWORK_V3_URL = 'https://api.meteonetwork.it/v3/data-realtime';
 
 const ImnStationSchema = z.object({
   id: z.union([z.number(), z.string()]),
@@ -35,23 +37,31 @@ const ImnResponseSchema = z.object({
   stazioni: z.array(ImnStationSchema).default([]),
 });
 
-export async function getSynopticToken(): Promise<string | null> {
+async function getStoredToken(key: string): Promise<string | null> {
   try {
-    const val = await SecureStore.getItemAsync(SYNOPTIC_TOKEN_KEY);
+    const val = await SecureStore.getItemAsync(key);
     return val?.trim() || null;
   } catch {
     return null;
   }
 }
 
-export async function setSynopticToken(token: string | null): Promise<void> {
+async function setStoredToken(key: string, token: string | null): Promise<void> {
   const cleaned = token?.trim() ?? '';
   if (!cleaned) {
-    await SecureStore.deleteItemAsync(SYNOPTIC_TOKEN_KEY);
+    await SecureStore.deleteItemAsync(key);
   } else {
-    await SecureStore.setItemAsync(SYNOPTIC_TOKEN_KEY, cleaned);
+    await SecureStore.setItemAsync(key, cleaned);
   }
 }
+
+export const getSynopticToken = () => getStoredToken(SYNOPTIC_TOKEN_KEY);
+export const setSynopticToken = (token: string | null) =>
+  setStoredToken(SYNOPTIC_TOKEN_KEY, token);
+
+export const getMeteoNetworkToken = () => getStoredToken(METEONETWORK_TOKEN_KEY);
+export const setMeteoNetworkToken = (token: string | null) =>
+  setStoredToken(METEONETWORK_TOKEN_KEY, token);
 
 async function fetchItaliaMeteoNetwork(
   point: GeoPoint,
@@ -91,12 +101,65 @@ async function fetchItaliaMeteoNetwork(
   return out;
 }
 
+async function fetchMeteoNetworkV3(
+  point: GeoPoint,
+  token: string,
+  signal?: AbortSignal
+): Promise<LocalStationObservation[]> {
+  const raw = await fetchJson<any>(METEONETWORK_V3_URL, {
+    signal,
+    retries: 1,
+    timeoutMs: 12000,
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const list: any[] = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+
+  const out: LocalStationObservation[] = [];
+  for (const s of list) {
+    const lat = Number(s.latitude ?? s.lat);
+    const lon = Number(s.longitude ?? s.lon);
+    if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+    const dist = haversineKm(point, { latitude: lat, longitude: lon });
+    if (dist > MAX_LOCAL_STATION_KM) continue;
+
+    const wind = s.wind_strength != null ? Number(s.wind_strength) : null;
+    const gust = s.wind_gust != null ? Number(s.wind_gust) : null;
+    const wdir = s.wind_direction_degree != null ? Number(s.wind_direction_degree) : null;
+    const temp = s.temperature != null ? Number(s.temperature) : null;
+    const hum = s.rh != null ? Number(s.rh) : null;
+    const press = s.smlp != null ? Number(s.smlp) : null;
+    const rainRate = s.rain_rate != null ? Number(s.rain_rate) : null;
+    const obsDate = s.observation_time_utc ?? s.observation_time_local;
+    const observedAt = obsDate ? Date.parse(String(obsDate)) : Date.now();
+
+    out.push({
+      id: `mnw-${s.station_code ?? s.name}`,
+      name: s.name || s.place || s.station_code || 'Stazione MeteoNetwork',
+      network: 'METEONETWORK',
+      distanceKm: Math.round(dist * 10) / 10,
+      altitudeM: s.altitude != null ? Number(s.altitude) : null,
+      observedAt: Number.isNaN(observedAt) ? Date.now() : observedAt,
+      windKmh: wind != null && !Number.isNaN(wind) ? wind : null,
+      gustKmh: gust != null && !Number.isNaN(gust) ? gust : null,
+      windDirDeg: wdir != null && !Number.isNaN(wdir) ? wdir : null,
+      temperatureC: temp != null && !Number.isNaN(temp) ? temp : null,
+      humidityPct: hum != null && !Number.isNaN(hum) ? hum : null,
+      pressureHpa: press != null && !Number.isNaN(press) ? Math.round(press) : null,
+      rainRateMmH: rainRate != null && !Number.isNaN(rainRate) ? rainRate : null,
+      attribution: 'MeteoNetwork (rete WMO)',
+    });
+  }
+
+  return out;
+}
+
 async function fetchSynoptic(
   point: GeoPoint,
   token: string,
   signal?: AbortSignal
 ): Promise<LocalStationObservation[]> {
-  // Radius in miles (~16 miles = 25.7 km)
   const params = new URLSearchParams({
     token,
     radius: `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)},16`,
@@ -150,8 +213,22 @@ async function fetchSynoptic(
 }
 
 /**
+ * Scores station quality (lower is better): prioritizes official/WMO networks
+ * (Synoptic/DPC & MeteoNetwork) while respecting geographic distance.
+ */
+export function stationPreferenceScore(obs: LocalStationObservation): number {
+  const networkPenaltyKm =
+    obs.network === 'SYNOPTIC'
+      ? 0
+      : obs.network === 'METEONETWORK'
+        ? 1.5
+        : 4;
+  return obs.distanceKm + networkPenaltyKm;
+}
+
+/**
  * Fetches nearest reliable real-time local station within 25 km by combining
- * Synoptic Data (if user token is stored) and Italia Meteo Network (free, no key),
+ * Synoptic Data, MeteoNetwork v3 (if free tokens are stored), and Italia Meteo Network (zero key),
  * then filtering out stale or anomalous PWS sensors.
  */
 export async function fetchNearestLocalStation(
@@ -159,13 +236,19 @@ export async function fetchNearestLocalStation(
   modelWind10Kmh: number | null,
   signal?: AbortSignal
 ): Promise<LocalStationObservation | null> {
-  const token = await getSynopticToken();
+  const [synToken, mnwToken] = await Promise.all([
+    getSynopticToken(),
+    getMeteoNetworkToken(),
+  ]);
 
   const tasks: Promise<LocalStationObservation[]>[] = [
     fetchItaliaMeteoNetwork(point, signal),
   ];
-  if (token) {
-    tasks.push(fetchSynoptic(point, token, signal));
+  if (synToken) {
+    tasks.push(fetchSynoptic(point, synToken, signal));
+  }
+  if (mnwToken) {
+    tasks.push(fetchMeteoNetworkV3(point, mnwToken, signal));
   }
 
   const settled = await Promise.allSettled(tasks);
@@ -184,6 +267,6 @@ export async function fetchNearestLocalStation(
   );
 
   if (reliable.length === 0) return null;
-  reliable.sort((a, b) => a.distanceKm - b.distanceKm);
+  reliable.sort((a, b) => stationPreferenceScore(a) - stationPreferenceScore(b));
   return reliable[0];
 }

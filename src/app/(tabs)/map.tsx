@@ -9,14 +9,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import MapView, { Circle, Marker } from 'react-native-maps';
+import MapView, { Circle, Marker, UrlTile } from 'react-native-maps';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { formatCoords, formatWind } from '@/domain';
-import { useFlightDashboard } from '@/hooks';
+import { useFlightDashboard, useLiveRadar } from '@/hooks';
 import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
@@ -36,6 +36,8 @@ export default function MapScreen() {
 
   const { verdict, currentHour } = useFlightDashboard(defaultAltitude);
 
+  const [radarEnabled, setRadarEnabled] = useState(true);
+  const { data: radar } = useLiveRadar(radarEnabled);
   const [saveModalVisible, setSaveModalVisible] = useState(false);
   const [spotName, setSpotName] = useState('');
   const [spotNotes, setSpotNotes] = useState('');
@@ -130,6 +132,16 @@ export default function MapScreen() {
           void handleSelectCoord(latitude, longitude);
         }}
       >
+        {radarEnabled && radar && (
+          <UrlTile
+            urlTemplate={radar.tileUrlTemplate}
+            maximumZ={7}
+            flipY={false}
+            opacity={0.62}
+            zIndex={1}
+          />
+        )}
+
         <Circle
           center={{
             latitude: activeLocation.latitude,
@@ -187,6 +199,15 @@ export default function MapScreen() {
         </Pressable>
         <Pressable
           onPress={() => {
+            setRadarEnabled((v) => !v);
+            if (hapticsEnabled) void Haptics.selectionAsync();
+          }}
+          style={[styles.iconBtn, radarEnabled && styles.iconBtnActive]}
+        >
+          <SymbolView name="cloud.rain.fill" size={18} tintColor="#FFFFFF" />
+        </Pressable>
+        <Pressable
+          onPress={() => {
             setSpotName(activeLocation.label || '');
             setSaveModalVisible(true);
           }}
@@ -215,6 +236,12 @@ export default function MapScreen() {
               </View>
               <Text style={styles.coords}>
                 {formatCoords(activeLocation, 5)} · Raggio 500 m VLOS
+                {radarEnabled && radar
+                  ? ` · Radar ${new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : ''}
               </Text>
               {wind && (
                 <Text style={styles.quickMeteo}>
@@ -342,6 +369,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 22, 34, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconBtnActive: {
+    backgroundColor: '#0A84FF',
   },
   toast: {
     position: 'absolute',

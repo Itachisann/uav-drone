@@ -128,6 +128,35 @@ describe('verdict engine', () => {
     expect(verdict.blocking.some((c) => c.key === 'modelDivergence')).toBe(true);
   });
 
+  it('overrides green forecast to NO_GO when a nearby live station measures dangerous gusts', () => {
+    const verdict = computeVerdict({
+      hour: makeHour(),
+      altitude: 120,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+      liveObservation: {
+        id: 'mnw-amelia',
+        name: 'Amelia (TR)',
+        network: 'METEONETWORK',
+        distanceKm: 3.1,
+        altitudeM: 406,
+        observedAt: Date.parse('2026-06-21T10:00:00Z'),
+        windKmh: 22,
+        gustKmh: 38,
+        windDirDeg: 210,
+        temperatureC: 21,
+        humidityPct: 50,
+        pressureHpa: 1015,
+        rainRateMmH: 0,
+        attribution: 'MeteoNetwork (rete WMO)',
+      },
+    });
+
+    expect(verdict.status).toBe('NO_GO');
+    expect(verdict.blocking.some((c) => c.key === 'liveWindOverride')).toBe(true);
+  });
+
   it('groups consecutive flyable hours into continuous windows', () => {
     const base = Date.parse('2026-06-21T08:00:00Z');
     const statuses: ('GO' | 'CAUTION' | 'NO_GO')[] = [

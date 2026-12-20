@@ -22,7 +22,12 @@ import {
   type WindUnit,
 } from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
-import { getSynopticToken, setSynopticToken } from '@/api';
+import {
+  getMeteoNetworkToken,
+  getSynopticToken,
+  setMeteoNetworkToken,
+  setSynopticToken,
+} from '@/api';
 import { clearQueryCache, getQueryCacheSizeBytes, queryClient } from '@/lib/queryClient';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -59,6 +64,8 @@ export default function SettingsScreen() {
   const [cacheKb, setCacheKb] = useState<number>(0);
   const [synopticToken, setSynopticTokenInput] = useState('');
   const [synopticSaved, setSynopticSaved] = useState(false);
+  const [mnwToken, setMnwTokenInput] = useState('');
+  const [mnwSaved, setMnwSaved] = useState(false);
 
   useEffect(() => {
     void getQueryCacheSizeBytes().then((bytes) => setCacheKb(Math.round(bytes / 1024)));
@@ -68,7 +75,28 @@ export default function SettingsScreen() {
         setSynopticSaved(true);
       }
     });
+    void getMeteoNetworkToken().then((t) => {
+      if (t) {
+        setMnwTokenInput(t);
+        setMnwSaved(true);
+      }
+    });
   }, []);
+
+  const handleSaveMeteoNetwork = async () => {
+    await setMeteoNetworkToken(mnwToken);
+    setMnwSaved(mnwToken.trim().length > 0);
+    await queryClient.invalidateQueries({ queryKey: ['local-station'] });
+    if (hapticsEnabled) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    Alert.alert(
+      'MeteoNetwork v3',
+      mnwToken.trim()
+        ? 'Token salvato nel Keychain iOS. Le >1.500 stazioni WMO MeteoNetwork sono ora attive.'
+        : 'Token MeteoNetwork rimosso.'
+    );
+  };
 
   const handleSaveSynoptic = async () => {
     await setSynopticToken(synopticToken);
@@ -246,6 +274,31 @@ export default function SettingsScreen() {
                 autoCorrect={false}
               />
               <Pressable onPress={() => void handleSaveSynoptic()} style={styles.saveBtn}>
+                <Text style={styles.saveBtnText}>Salva</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={[styles.tokenBlock, styles.divider]}>
+            <Text style={styles.rowTitle}>Token MeteoNetwork v3 (opzionale, gratuito)</Text>
+            <Text style={styles.rowSub}>
+              Oltre 1.500 stazioni validate WMO in tutta Italia (incl. piccoli comuni)
+              {mnwSaved ? ' · Attivo' : ''}
+            </Text>
+            <View style={styles.tokenRow}>
+              <TextInput
+                style={styles.tokenInput}
+                value={mnwToken}
+                onChangeText={setMnwTokenInput}
+                placeholder="Incolla Bearer token MeteoNetwork..."
+                placeholderTextColor={COLORS.tertiaryLabel as string}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable
+                onPress={() => void handleSaveMeteoNetwork()}
+                style={styles.saveBtn}
+              >
                 <Text style={styles.saveBtnText}>Salva</Text>
               </Pressable>
             </View>

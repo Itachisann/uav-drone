@@ -92,6 +92,9 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     [forecastQuery.data?.daily, currentHour]
   );
 
+  const isCurrentLiveHour =
+    selectedEpochMs == null || Math.abs(selectedEpochMs - nowMs) <= 45 * 60 * 1000;
+
   const verdict: FlightVerdict | null = useMemo(() => {
     if (!currentHour) return null;
     return computeVerdict({
@@ -102,6 +105,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
       kp: currentKp,
       gnss,
       sun: currentSun,
+      liveObservation: isCurrentLiveHour ? localStationQuery.data ?? null : null,
     });
   }, [
     currentHour,
@@ -112,6 +116,8 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     currentKp,
     gnss,
     currentSun,
+    isCurrentLiveHour,
+    localStationQuery.data,
   ]);
 
   const hourlyVerdicts: FlightVerdict[] = useMemo(() => {

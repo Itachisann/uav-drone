@@ -157,7 +157,7 @@ export interface Taf {
 export interface LocalStationObservation {
   id: string;
   name: string;
-  network: 'ITALIA_METEO_NETWORK' | 'SYNOPTIC';
+  network: 'ITALIA_METEO_NETWORK' | 'METEONETWORK' | 'SYNOPTIC';
   distanceKm: number;
   altitudeM: number | null;
   observedAt: number;
@@ -262,7 +262,8 @@ export type CheckKey =
   | 'ceiling'
   | 'rthMargin'
   | 'convection'
-  | 'modelDivergence';
+  | 'modelDivergence'
+  | 'liveWindOverride';
 
 export interface CheckResult {
   key: CheckKey;
