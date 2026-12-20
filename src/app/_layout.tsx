@@ -60,7 +60,8 @@ export default function RootLayout() {
                 name="location-search"
                 options={{
                   presentation: 'formSheet',
-                  sheetAllowedDetents: [0.8, 1.0],
+                  sheetAllowedDetents: [1.0],
+                  sheetInitialDetentIndex: 0,
                   sheetGrabberVisible: true,
                   headerShown: true,
                   headerShadowVisible: false,
@@ -75,7 +76,8 @@ export default function RootLayout() {
                 name="drone-picker"
                 options={{
                   presentation: 'formSheet',
-                  sheetAllowedDetents: [0.8, 1.0],
+                  sheetAllowedDetents: [1.0],
+                  sheetInitialDetentIndex: 0,
                   sheetGrabberVisible: true,
                   headerShown: true,
                   headerShadowVisible: false,
