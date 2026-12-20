@@ -16,10 +16,13 @@ import { COLORS } from '@/theme';
 
 const MODAL_BG = '#121826';
 
-export default function RootLayout() {
+function AppBootstrap() {
   useAutoGpsLocation();
   useAutoTerrain();
+  return null;
+}
 
+export default function RootLayout() {
   useEffect(() => {
     Appearance.setColorScheme('dark');
     bindOnlineManager();
@@ -32,7 +35,8 @@ export default function RootLayout() {
           client={queryClient}
           persistOptions={{ persister: asyncStoragePersister }}
         >
-          <StatusBar style="auto" />
+          <AppBootstrap />
+          <StatusBar style="light" />
           <Stack
             screenOptions={{
               headerShown: false,
