@@ -5,18 +5,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { searchLocationsItaly, type GeocodingResult } from '@/api';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { formatCoords } from '@/domain';
 import { useSpotsStore } from '@/store/spots';
-import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
+import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 export default function LocationSearchModal() {
   const [query, setQuery] = useState('');
@@ -45,7 +44,7 @@ export default function LocationSearchModal() {
       } finally {
         setSearching(false);
       }
-    }, 300);
+    }, 350);
 
     return () => {
       clearTimeout(timer);
@@ -83,10 +82,19 @@ export default function LocationSearchModal() {
         });
         const place = rev[0];
         if (place) {
+          const street = place.street
+            ? place.streetNumber
+              ? `${place.street} ${place.streetNumber}`
+              : place.street
+            : null;
           const city = place.city || place.subregion || place.name;
-          const region = place.region;
-          if (city) {
-            label = region && region !== city ? `${city}, ${region}` : city;
+          if (street && city) {
+            label = `${street}, ${city}`;
+          } else if (city) {
+            label =
+              place.region && place.region !== city
+                ? `${city}, ${place.region}`
+                : city;
           }
         }
       } catch {
@@ -109,118 +117,156 @@ export default function LocationSearchModal() {
   };
 
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.container}
-    >
-      <View style={styles.searchBox}>
-        <SymbolView name="magnifyingglass" size={18} tintColor={COLORS.secondaryLabel} />
-        <TextInput
-          style={styles.input}
-          value={query}
-          onChangeText={handleQueryChange}
-          placeholder="Cerca comune o località in Italia..."
-          placeholderTextColor={COLORS.tertiaryLabel as string}
-          autoFocus
-          returnKeyType="search"
-          clearButtonMode="while-editing"
-        />
-        {searching && <ActivityIndicator size="small" />}
-      </View>
+    <>
+      <Stack.Screen
+        options={{
+          title: 'Seleziona località',
+          headerTintColor: '#FFFFFF',
+          headerTitleStyle: { color: '#FFFFFF' },
+          headerStyle: { backgroundColor: '#111827' },
+          headerSearchBarOptions: {
+            placeholder: 'Via, civico, comune o località...',
+            hideWhenScrolling: false,
+            autoFocus: true,
+            textColor: '#FFFFFF',
+            hintTextColor: 'rgba(255, 255, 255, 0.55)',
+            headerIconColor: 'rgba(255, 255, 255, 0.75)',
+            onChangeText: (event) => handleQueryChange(event.nativeEvent.text),
+            onCancelButtonPress: () => handleQueryChange(''),
+          },
+        }}
+      />
 
-      <Pressable onPress={handleUseGps} disabled={gpsLoading}>
-        <GlassCard interactive>
-          <View style={styles.row}>
-            <SymbolView name="location.fill" size={20} tintColor={COLORS.accent} />
-            <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>Usa posizione GPS attuale</Text>
-              <Text style={styles.rowSubtitle}>
-                {gpsError ?? 'Rileva coordinate e quota del punto in cui ti trovi'}
-              </Text>
+      <ScrollView
+        style={styles.screen}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.container}
+      >
+        <Pressable onPress={handleUseGps} disabled={gpsLoading}>
+          <GlassCard interactive>
+            <View style={styles.row}>
+              <SymbolView name="location.fill" size={20} tintColor={COLORS.accent} />
+              <View style={styles.rowText}>
+                <Text style={styles.rowTitle}>Usa posizione GPS attuale</Text>
+                <Text style={styles.rowSubtitle}>
+                  {gpsError ?? 'Imposta il waypoint sulle tue coordinate attuali'}
+                </Text>
+              </View>
+              {gpsLoading && <ActivityIndicator size="small" />}
             </View>
-            {gpsLoading && <ActivityIndicator size="small" />}
+          </GlassCard>
+        </Pressable>
+
+        {searching && (
+          <View style={styles.searchingRow}>
+            <ActivityIndicator size="small" color="#FFFFFF" />
+            <Text style={styles.searchingText}>Cerco indirizzi e località...</Text>
           </View>
-        </GlassCard>
-      </Pressable>
+        )}
 
-      {results.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Risultati in Italia</Text>
-          <GlassCard contentStyle={styles.listContent}>
-            {results.map((item, idx) => (
-              <Pressable
-                key={item.id}
-                onPress={() => {
-                  setActiveLocation(item.point);
-                  void Haptics.selectionAsync();
-                  router.back();
-                }}
-                style={[styles.listRow, idx > 0 && styles.listDivider]}
-              >
-                <View style={styles.rowText}>
-                  <Text style={styles.rowTitle}>{item.name}</Text>
-                  <Text style={styles.rowSubtitle}>
-                    {item.subtitle || formatCoords(item.point, 3)}
-                  </Text>
-                </View>
-                <SymbolView
-                  name="chevron.right"
-                  size={14}
-                  tintColor={COLORS.tertiaryLabel}
-                />
-              </Pressable>
-            ))}
-          </GlassCard>
-        </View>
-      )}
+        {results.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Risultati in Italia</Text>
+            <GlassCard contentStyle={styles.listContent}>
+              {results.map((item, idx) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => {
+                    setActiveLocation(item.point);
+                    void Haptics.selectionAsync();
+                    router.back();
+                  }}
+                  style={[styles.listRow, idx > 0 && styles.listDivider]}
+                >
+                  <SymbolView
+                    name="mappin.and.ellipse"
+                    size={18}
+                    tintColor="#64D2FF"
+                  />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle}>{item.name}</Text>
+                    <Text style={styles.rowSubtitle} numberOfLines={2}>
+                      {item.subtitle || formatCoords(item.point, 4)}
+                    </Text>
+                  </View>
+                  <SymbolView
+                    name="chevron.right"
+                    size={14}
+                    tintColor={COLORS.tertiaryLabel}
+                  />
+                </Pressable>
+              ))}
+            </GlassCard>
+          </View>
+        )}
 
-      {spots.length > 0 && results.length === 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>I tuoi spot salvati</Text>
-          <GlassCard contentStyle={styles.listContent}>
-            {spots.map((spot, idx) => (
-              <Pressable
-                key={spot.id}
-                onPress={() => {
-                  setActiveLocation({ ...spot.point, label: spot.name });
-                  void Haptics.selectionAsync();
-                  router.back();
-                }}
-                style={[styles.listRow, idx > 0 && styles.listDivider]}
-              >
-                <SymbolView name="mappin.circle.fill" size={20} tintColor={COLORS.teal} />
-                <View style={styles.rowText}>
-                  <Text style={styles.rowTitle}>{spot.name}</Text>
-                  <Text style={styles.rowSubtitle}>{formatCoords(spot.point, 4)}</Text>
-                </View>
-              </Pressable>
-            ))}
-          </GlassCard>
-        </View>
-      )}
-    </ScrollView>
+        {!searching && query.trim().length >= 3 && results.length === 0 && (
+          <Text style={styles.emptyText}>
+            Nessun indirizzo trovato. Prova con via, numero civico e comune (es. &quot;Via Roma 12, Amelia&quot;).
+          </Text>
+        )}
+
+        {spots.length > 0 && results.length === 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>I tuoi spot salvati</Text>
+            <GlassCard contentStyle={styles.listContent}>
+              {spots.map((spot, idx) => (
+                <Pressable
+                  key={spot.id}
+                  onPress={() => {
+                    setActiveLocation({ ...spot.point, label: spot.name });
+                    void Haptics.selectionAsync();
+                    router.back();
+                  }}
+                  style={[styles.listRow, idx > 0 && styles.listDivider]}
+                >
+                  <SymbolView
+                    name="mappin.circle.fill"
+                    size={20}
+                    tintColor={COLORS.teal}
+                  />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle}>{spot.name}</Text>
+                    <Text style={styles.rowSubtitle}>
+                      {formatCoords(spot.point, 4)}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </GlassCard>
+          </View>
+        )}
+      </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#0B1220',
+  },
   container: {
     padding: SPACING.lg,
     gap: SPACING.lg,
   },
-  searchBox: {
+  searchingRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: SPACING.sm,
-    backgroundColor: COLORS.secondaryBackground,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.md,
+    paddingVertical: SPACING.xs,
   },
-  input: {
-    flex: 1,
-    ...TYPOGRAPHY.body,
-    color: COLORS.label,
+  searchingText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.secondaryLabel,
+  },
+  emptyText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.secondaryLabel,
+    textAlign: 'center',
+    paddingHorizontal: SPACING.md,
   },
   section: {
     gap: SPACING.sm,
@@ -255,7 +301,7 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     ...TYPOGRAPHY.cardTitle,
-    color: COLORS.label,
+    color: '#FFFFFF',
   },
   rowSubtitle: {
     ...TYPOGRAPHY.caption,

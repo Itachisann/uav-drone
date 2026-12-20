@@ -2,7 +2,6 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { MODEL_SHORT_LABELS } from '@/api';
 import {
   formatCoords,
   type FlightStatus,
@@ -48,7 +47,6 @@ export function StatusHero({
   verdict,
   location,
   droneName,
-  modelSource,
   confidence,
   onPressLocation,
   onPressDrone,
@@ -79,10 +77,6 @@ export function StatusHero({
           </Text>
           <SymbolView name="chevron.down" size={11} tintColor="rgba(255,255,255,0.8)" />
         </Pressable>
-
-        <View style={styles.modelPill}>
-          <Text style={styles.modelText}>{MODEL_SHORT_LABELS[modelSource]}</Text>
-        </View>
       </View>
 
       <View style={styles.mainRow}>
@@ -142,24 +136,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
-    maxWidth: '62%',
+    maxWidth: '100%',
   },
   locationText: {
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '600',
-  },
-  modelPill: {
-    backgroundColor: 'rgba(0,0,0,0.22)',
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  modelText: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 11,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   mainRow: {
     flexDirection: 'row',

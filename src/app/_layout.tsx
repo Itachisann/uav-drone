@@ -44,10 +44,26 @@ export default function RootLayout() {
               name="location-search"
               options={{
                 presentation: 'formSheet',
-                sheetAllowedDetents: [0.65, 1.0],
+                sheetAllowedDetents: [0.75, 1.0],
                 sheetGrabberVisible: true,
                 headerShown: true,
                 title: 'Seleziona località',
+                headerTintColor: '#FFFFFF',
+                headerTitleStyle: { color: '#FFFFFF' },
+                headerStyle: { backgroundColor: '#111827' },
+              }}
+            />
+            <Stack.Screen
+              name="drone-picker"
+              options={{
+                presentation: 'formSheet',
+                sheetAllowedDetents: [0.75, 1.0],
+                sheetGrabberVisible: true,
+                headerShown: true,
+                title: 'Scegli drone',
+                headerTintColor: '#FFFFFF',
+                headerTitleStyle: { color: '#FFFFFF' },
+                headerStyle: { backgroundColor: '#111827' },
               }}
             />
           </Stack>

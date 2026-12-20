@@ -119,7 +119,7 @@ export default function DashboardScreen() {
               modelSource={currentHour.source}
               confidence={currentHour.modelConfidence}
               onPressLocation={() => router.push('/location-search')}
-              onPressDrone={() => router.push('/drones')}
+              onPressDrone={() => router.push('/drone-picker')}
             />
 
             <View style={styles.section}>
