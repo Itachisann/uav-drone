@@ -14,7 +14,6 @@ import MapView, {
   Polygon,
   Polyline,
   UrlTile,
-  type Region,
 } from 'react-native-maps';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
@@ -25,12 +24,14 @@ import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   computeRthPolygon,
+  convertWind,
   degreesToCompass,
   destinationPoint,
   formatCoords,
   formatHHMM,
   formatWind,
   solarAzimuthDeg,
+  windUnitLabel,
   type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
@@ -77,14 +78,6 @@ export default function MapScreen() {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
 
-  const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
-  const [mapRegion, setMapRegion] = useState<Region>({
-    latitude: activeLocation.latitude,
-    longitude: activeLocation.longitude,
-    latitudeDelta: 0.06,
-    longitudeDelta: 0.06,
-  });
-
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
     activeLocation,
@@ -103,14 +96,15 @@ export default function MapScreen() {
   };
 
   const animateTo = (lat: number, lon: number, delta = 0.055) => {
-    const nextRegion: Region = {
-      latitude: lat,
-      longitude: lon,
-      latitudeDelta: delta,
-      longitudeDelta: delta,
-    };
-    setMapRegion(nextRegion);
-    mapRef.current?.animateToRegion(nextRegion, 450);
+    mapRef.current?.animateToRegion(
+      {
+        latitude: lat,
+        longitude: lon,
+        latitudeDelta: delta,
+        longitudeDelta: delta,
+      },
+      450
+    );
   };
 
   // Automatically fly map camera when user picks a new location from Search or Home
@@ -184,40 +178,20 @@ export default function MapScreen() {
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
   const wind = currentHour?.wind[altitude];
 
-  const windColor = useMemo(() => {
-    if (!wind?.speedKmh) return '#64D2FF';
+  const windWashTint = useMemo(() => {
+    if (!wind?.speedKmh) return 'rgba(14, 108, 178, 0.26)';
     const gst = wind.gustKmh ?? wind.speedKmh;
     if (gst >= limits.maxGustKmh || wind.speedKmh >= limits.maxWindKmh) {
-      return STATUS_COLORS.NO_GO.solid;
+      return 'rgba(165, 42, 36, 0.24)';
     }
     if (
       gst >= limits.maxGustKmh * limits.cautionRatio ||
       wind.speedKmh >= limits.maxWindKmh * limits.cautionRatio
     ) {
-      return STATUS_COLORS.CAUTION.solid;
+      return 'rgba(175, 112, 16, 0.22)';
     }
-    return '#64D2FF';
+    return 'rgba(14, 108, 178, 0.26)';
   }, [wind, limits]);
-
-  // Project activeLocation + 1200 m radius to screen pixels so animated wind stays anchored to the spot!
-  const windZoneScreen = useMemo(() => {
-    const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
-    const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
-
-    const relX =
-      (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
-    const relY =
-      (mapRegion.latitude + latDelta / 2 - activeLocation.latitude) / latDelta;
-
-    const centerX = relX * mapSize.width;
-    const centerY = relY * mapSize.height;
-
-    // 1200 m radius -> 2400 m diameter in degrees latitude (~111,320 m/deg)
-    const diameterDeg = 2400 / 111_320;
-    const diameterPx = (diameterDeg / latDelta) * mapSize.height;
-
-    return { centerX, centerY, diameterPx };
-  }, [activeLocation, mapRegion, mapSize]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -303,22 +277,23 @@ export default function MapScreen() {
     return null;
   }, [localStation, metar, windUnit]);
 
+  const windSpeedDisp =
+    wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
+
   return (
-    <View
-      style={styles.container}
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        if (width > 0 && height > 0) setMapSize({ width, height });
-      }}
-    >
+    <View style={styles.container}>
       <MapView
         ref={mapRef}
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass
-        initialRegion={mapRegion}
-        onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        initialRegion={{
+          latitude: activeLocation.latitude,
+          longitude: activeLocation.longitude,
+          latitudeDelta: 0.06,
+          longitudeDelta: 0.06,
+        }}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -395,16 +370,34 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Active waypoint pin — moved ONLY via long press on the map */}
+        {/* Active waypoint — Apple Weather–style circular wind badge pin (moved ONLY via long press) */}
         <Marker
           coordinate={{
             latitude: activeLocation.latitude,
             longitude: activeLocation.longitude,
           }}
-          title={activeLocation.label || 'Punto di volo'}
-          description="Tieni premuto sulla mappa per spostare"
-          pinColor={statusColor as string}
-        />
+          anchor={{ x: 0.5, y: 1 }}
+          tracksViewChanges={false}
+        >
+          <View style={styles.windPinWrap}>
+            <View
+              style={[
+                styles.windPinBubble,
+                { borderColor: '#FFFFFF', backgroundColor: statusColor as string },
+              ]}
+            >
+              <Text style={styles.windPinDir}>
+                {degreesToCompass(wind?.directionDeg ?? null)}
+              </Text>
+              <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
+              <Text style={styles.windPinUnit}>
+                {windUnitLabel(windUnit).toUpperCase()}
+              </Text>
+            </View>
+            <View style={styles.windPinPointer} />
+            <View style={styles.windPinAnchorDot} />
+          </View>
+        </Marker>
 
         {spots.map((spot) => (
           <Marker
@@ -424,15 +417,12 @@ export default function MapScreen() {
         ))}
       </MapView>
 
-      {/* Geographically anchored animated wind flow around the active flight spot */}
+      {/* Apple Weather–style continuous animated wind flow (never resets on zoom/pan!) */}
       {windVectorsEnabled && wind?.directionDeg != null && (
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
-          color={windColor}
-          centerX={windZoneScreen.centerX}
-          centerY={windZoneScreen.centerY}
-          diameterPx={windZoneScreen.diameterPx}
+          tintColor={windWashTint}
         />
       )}
 
@@ -699,6 +689,61 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  windPinWrap: {
+    alignItems: 'center',
+  },
+  windPinBubble: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  windPinDir: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.9)',
+    lineHeight: 11,
+  },
+  windPinVal: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 20,
+  },
+  windPinUnit: {
+    fontSize: 7.5,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.88)',
+    lineHeight: 9,
+  },
+  windPinPointer: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderTopWidth: 6,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: '#FFFFFF',
+    marginTop: -1,
+  },
+  windPinAnchorDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#FFFFFF',
+    marginTop: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 2,
   },
   topControls: {
     position: 'absolute',
