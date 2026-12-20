@@ -70,21 +70,30 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     currentHour?.wind[10]?.speedKmh ?? null
   );
 
-  const currentKp = useMemo(() => {
-    const samples = kpQuery.data?.samples ?? [];
-    if (samples.length === 0) return kpQuery.data?.current?.kp ?? null;
-    // Find nearest 3-hour Kp sample for targetMs
-    let best = samples[0];
-    let bestDiff = Math.abs(best.epochMs - targetMs);
-    for (let i = 1; i < samples.length; i++) {
-      const diff = Math.abs(samples[i].epochMs - targetMs);
+  const kpSamples = useMemo(
+    () => kpQuery.data?.samples ?? [],
+    [kpQuery.data?.samples]
+  );
+
+  const kpForEpoch = (epochMs: number): number | null => {
+    if (kpSamples.length === 0) return null;
+    let best = kpSamples[0];
+    let bestDiff = Math.abs(best.epochMs - epochMs);
+    for (let i = 1; i < kpSamples.length; i++) {
+      const diff = Math.abs(kpSamples[i].epochMs - epochMs);
       if (diff < bestDiff) {
         bestDiff = diff;
-        best = samples[i];
+        best = kpSamples[i];
       }
     }
-    return best.kp;
-  }, [kpQuery.data, targetMs]);
+    // Only apply Kp if the NOAA sample is within 4.5 hours of that forecast hour
+    return bestDiff <= 4.5 * 3_600_000 ? best.kp : null;
+  };
+
+  const currentKp = useMemo(() => {
+    return kpForEpoch(targetMs) ?? kpQuery.data?.current?.kp ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kpSamples, kpQuery.data?.current?.kp, targetMs]);
 
   const gnss = useGnss(
     location,
@@ -126,22 +135,39 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     localStationQuery.data,
   ]);
 
+  // Independent of selectedEpochMs so tapping any day/hour never alters 7-day colors!
   const hourlyVerdicts: FlightVerdict[] = useMemo(() => {
     const hourly = forecastQuery.data?.hourly ?? [];
     const daily = forecastQuery.data?.daily ?? [];
     const elev = forecastQuery.data?.elevationM ?? location.elevationM ?? 0;
 
-    return hourly.map((hour) =>
-      computeVerdict({
+    return hourly.map((hour) => {
+      let hourKp: number | null = null;
+      if (kpSamples.length > 0) {
+        let best = kpSamples[0];
+        let bestDiff = Math.abs(best.epochMs - hour.epochMs);
+        for (let i = 1; i < kpSamples.length; i++) {
+          const diff = Math.abs(kpSamples[i].epochMs - hour.epochMs);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = kpSamples[i];
+          }
+        }
+        if (bestDiff <= 4.5 * 3_600_000) {
+          hourKp = best.kp;
+        }
+      }
+
+      return computeVerdict({
         hour,
         altitude,
         limits,
         elevationM: elev,
-        kp: currentKp,
-        gnss,
+        kp: hourKp,
+        gnss: null,
         sun: findSunForHour(daily, hour),
-      })
-    );
+      });
+    });
   }, [
     forecastQuery.data?.hourly,
     forecastQuery.data?.daily,
@@ -149,8 +175,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     location.elevationM,
     altitude,
     limits,
-    currentKp,
-    gnss,
+    kpSamples,
   ]);
 
   const flyableWindows: FlyableWindow[] = useMemo(() => {

@@ -38,7 +38,6 @@ export default function ForecastScreen() {
     limits,
     currentHour,
     currentSun,
-    verdict,
     hourlyVerdicts,
     flyableWindows,
     isLoading,
@@ -104,8 +103,6 @@ export default function ForecastScreen() {
             verdicts={hourlyVerdicts}
             altitude={altitude}
             windUnit={windUnit}
-            droneName={droneName}
-            limits={limits}
             nowEpochMs={liveNowEpochMs}
             selectedEpochMs={activeEpochMs}
             onSelectHour={(ms) => setSelectedEpochMs(ms)}
@@ -118,7 +115,6 @@ export default function ForecastScreen() {
               limits={limits}
               windUnit={windUnit}
               droneName={droneName}
-              verdict={verdict}
               onSelectAltitude={(alt) => {
                 setAltitude(alt);
                 if (hapticsEnabled) void Haptics.selectionAsync();

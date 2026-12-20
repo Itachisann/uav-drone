@@ -3,26 +3,20 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { SymbolView } from 'expo-symbols';
-import { MODEL_SHORT_LABELS } from '@/api';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   buildWindProfile10m,
   convertWind,
   degreesToCompass,
-  formatTemp,
-  formatVisibility,
   formatWind,
   TERRAIN_Z0,
-  windUnitLabel,
-  wmoDescriptionIt,
   type AltitudeAGL,
   type FlightLimits,
-  type FlightVerdict,
   type HourlyPoint,
   type WindUnit,
 } from '@/domain';
 import { useSettingsStore } from '@/store/settings';
-import { COLORS, RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
+import { COLORS, RADIUS, SPACING, STATUS_COLORS } from '@/theme';
 
 interface WindProfileChartProps {
   hour: HourlyPoint;
@@ -30,7 +24,6 @@ interface WindProfileChartProps {
   limits: FlightLimits;
   windUnit: WindUnit;
   droneName: string;
-  verdict?: FlightVerdict | null;
   onSelectAltitude?: (alt: AltitudeAGL) => void;
 }
 
@@ -40,7 +33,6 @@ export function WindProfileChart({
   limits,
   windUnit,
   droneName,
-  verdict,
   onSelectAltitude,
 }: WindProfileChartProps) {
   const terrain = useSettingsStore((s) => s.terrain);
@@ -53,7 +45,7 @@ export function WindProfileChart({
       TERRAIN_Z0[terrain],
       conservativeGusts
     );
-    return [...profile].reverse(); // 180m down to 10m
+    return [...profile].reverse();
   }, [hour.wind, terrain, conservativeGusts]);
 
   const visibleBands = useMemo(
@@ -61,7 +53,6 @@ export function WindProfileChart({
     [allBands, expanded10m]
   );
 
-  // Compute highest safe altitude <= 120m for the active drone
   const maxSafeAlt = useMemo(() => {
     let highest = 0;
     for (const b of [...allBands].reverse()) {
@@ -86,7 +77,7 @@ export function WindProfileChart({
 
   return (
     <GlassCard contentStyle={styles.card}>
-      {/* Apple Weather style header */}
+      {/* Header */}
       <View style={styles.sectionHeader}>
         <View style={styles.sectionHeaderLeft}>
           <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
@@ -112,27 +103,18 @@ export function WindProfileChart({
         </Pressable>
       </View>
 
-      {/* Drone-specific altitude safety banner */}
-      <Text style={styles.safeBanner}>
-        {maxSafeAlt >= 120
-          ? `${droneName}: vento entro soglia su tutte le quote legali (10–120 m)`
-          : maxSafeAlt > 0
-            ? `${droneName}: quota consigliata fino a ${maxSafeAlt} m (oltre ${maxSafeAlt} m raffiche/vento sopra soglia)`
-            : `${droneName}: vento già oltre soglia al suolo (10 m)`}
-      </Text>
-
-      {/* Column labels */}
+      {/* Column header */}
       <View style={styles.colHeader}>
-        <Text style={[styles.colHeaderText, { width: 46 }]}>Quota</Text>
+        <Text style={[styles.colHeaderText, { width: 44 }]}>Quota</Text>
         <Text style={[styles.colHeaderText, { flex: 1 }]}>
-          Vento medio (pieno) · Raffica (chiaro)
+          Vento (pieno) · Raffica (chiaro)
         </Text>
         <Text style={[styles.colHeaderText, { width: 88, textAlign: 'right' }]}>
           Vento / Raff.
         </Text>
       </View>
 
-      {/* Clean non-overlapping rows */}
+      {/* Rows */}
       <View style={styles.rows}>
         {visibleBands.map((band) => {
           const isSelected = band.altitudeM === selectedAltitude;
@@ -154,123 +136,124 @@ export function WindProfileChart({
           const isNative = band.isNativeLevel;
 
           return (
-            <React.Fragment key={band.altitudeM}>
-              {band.altitudeM === 120 && (
-                <View style={styles.legalDivider}>
-                  <View style={styles.legalLine} />
-                  <Text style={styles.legalText}>LIMITE LEGALE OPEN 120 m</Text>
-                  <View style={styles.legalLine} />
-                </View>
-              )}
-
-              <Pressable
-                disabled={!isNative}
-                onPress={() => {
-                  if (isNative) {
-                    onSelectAltitude?.(band.altitudeM as AltitudeAGL);
-                  }
-                }}
+            <Pressable
+              key={band.altitudeM}
+              disabled={!isNative}
+              onPress={() => {
+                if (isNative) {
+                  onSelectAltitude?.(band.altitudeM as AltitudeAGL);
+                }
+              }}
+              style={[
+                styles.row,
+                expanded10m && styles.rowCompact,
+                isSelected && styles.rowSelected,
+              ]}
+            >
+              <Text
                 style={[
-                  styles.row,
-                  expanded10m && styles.rowCompact,
-                  isSelected && styles.rowSelected,
+                  styles.altLabel,
+                  !isNative && styles.altLabelSub,
+                  isSelected && styles.altLabelSelected,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.altLabel,
-                    !isNative && styles.altLabelSub,
-                    isSelected && styles.altLabelSelected,
-                  ]}
-                >
-                  {band.altitudeM} m
-                </Text>
+                {band.altitudeM} m
+              </Text>
 
-                <View style={styles.trackWrap}>
-                  <View style={[styles.track, expanded10m && styles.trackCompact]}>
-                    <View
-                      style={[
-                        styles.gustFill,
-                        { width: `${gustPct}%`, backgroundColor: barColor },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.meanFill,
-                        { width: `${speedPct}%`, backgroundColor: barColor },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.limitTick,
-                        {
-                          left: `${windLimitPct}%`,
-                          backgroundColor: STATUS_COLORS.CAUTION.solid,
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.limitTick,
-                        {
-                          left: `${gustLimitPct}%`,
-                          backgroundColor: STATUS_COLORS.NO_GO.solid,
-                        },
-                      ]}
-                    />
-                  </View>
+              <View style={styles.trackWrap}>
+                <View style={[styles.track, expanded10m && styles.trackCompact]}>
+                  <View
+                    style={[
+                      styles.gustFill,
+                      { width: `${gustPct}%`, backgroundColor: barColor },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.meanFill,
+                      { width: `${speedPct}%`, backgroundColor: barColor },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.limitTick,
+                      {
+                        left: `${windLimitPct}%`,
+                        backgroundColor: STATUS_COLORS.CAUTION.solid,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.limitTick,
+                      {
+                        left: `${gustLimitPct}%`,
+                        backgroundColor: STATUS_COLORS.NO_GO.solid,
+                      },
+                    ]}
+                  />
                 </View>
+              </View>
 
-                <View style={styles.arrowWrap}>
-                  <Svg width={14} height={14} viewBox="-8 -8 16 16">
-                    <Polygon
-                      points="0,-6 4.5,5 0,2.5 -4.5,5"
-                      fill="#64D2FF"
-                      rotation={(dir + 180) % 360}
-                    />
-                  </Svg>
-                </View>
+              <View style={styles.arrowWrap}>
+                <Svg width={14} height={14} viewBox="-8 -8 16 16">
+                  <Polygon
+                    points="0,-6 4.5,5 0,2.5 -4.5,5"
+                    fill="#64D2FF"
+                    rotation={(dir + 180) % 360}
+                  />
+                </Svg>
+              </View>
 
-                <View style={styles.readout}>
-                  <Text style={styles.speedText} numberOfLines={1}>
-                    {speedDisplay}
-                    <Text style={styles.gustText}> / {gustDisplay}</Text>
-                    <Text style={styles.compassInline}>
-                      {' '}
-                      {degreesToCompass(band.directionDeg)}
-                    </Text>
+              <View style={styles.readout}>
+                <Text style={styles.speedText} numberOfLines={1}>
+                  {speedDisplay}
+                  <Text style={styles.gustText}> / {gustDisplay}</Text>
+                  <Text style={styles.compassInline}>
+                    {' '}
+                    {degreesToCompass(band.directionDeg)}
                   </Text>
-                </View>
-              </Pressable>
-            </React.Fragment>
+                </Text>
+              </View>
+            </Pressable>
           );
         })}
       </View>
 
-      {/* Footer */}
+      {/* Visual legend with real colored ticks + safe altitude advice below */}
       <View style={styles.footer}>
-        <Text style={styles.legend}>
-          Unità: {windUnitLabel(windUnit)} · Limiti {droneName}:{' '}
-          {formatWind(limits.maxWindKmh, windUnit)} (tacca arancio) · Raffiche{' '}
-          {formatWind(limits.maxGustKmh, windUnit)} (tacca rossa)
-        </Text>
-        <Text style={styles.summary}>
-          {MODEL_SHORT_LABELS[hour.source]} · {wmoDescriptionIt(hour.weatherCode)} ·{' '}
-          {formatTemp(hour.temperatureC)} · Visibilità {formatVisibility(hour.visibilityM)} ·
-          Base nubi {hour.cloudBaseM != null ? `${hour.cloudBaseM} m` : '—'}
-        </Text>
-        {verdict && verdict.blocking.length > 0 && (
-          <View style={styles.warnings}>
-            {verdict.blocking.slice(0, 2).map((b) => (
-              <Text
-                key={b.key}
-                style={[styles.warningText, { color: STATUS_COLORS[b.status].solid }]}
-              >
-                • {b.message}
-              </Text>
-            ))}
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View
+              style={[
+                styles.legendTick,
+                { backgroundColor: STATUS_COLORS.CAUTION.solid },
+              ]}
+            />
+            <Text style={styles.legendText}>
+              Vento max {formatWind(limits.maxWindKmh, windUnit)}
+            </Text>
           </View>
-        )}
+          <View style={styles.legendItem}>
+            <View
+              style={[
+                styles.legendTick,
+                { backgroundColor: STATUS_COLORS.NO_GO.solid },
+              ]}
+            />
+            <Text style={styles.legendText}>
+              Raffiche max {formatWind(limits.maxGustKmh, windUnit)}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={styles.safeAdvice}>
+          {maxSafeAlt >= 120
+            ? `${droneName}: quota consigliata fino a 120 m`
+            : maxSafeAlt > 0
+              ? `${droneName}: quota consigliata fino a ${maxSafeAlt} m`
+              : `${droneName}: vento sopra soglia già a 10 m`}
+        </Text>
       </View>
     </GlassCard>
   );
@@ -314,11 +297,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.accent,
   },
-  safeBanner: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.label,
-  },
   colHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -331,24 +309,6 @@ const styles = StyleSheet.create({
   },
   rows: {
     gap: 4,
-  },
-  legalDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginVertical: 2,
-  },
-  legalLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: STATUS_COLORS.CAUTION.solid,
-    opacity: 0.6,
-  },
-  legalText: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    color: STATUS_COLORS.CAUTION.solid,
   },
   row: {
     flexDirection: 'row',
@@ -442,25 +402,34 @@ const styles = StyleSheet.create({
     color: COLORS.tertiaryLabel,
   },
   footer: {
-    paddingTop: SPACING.xs,
+    paddingTop: SPACING.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.separator,
-    gap: 4,
+    gap: 6,
   },
-  legend: {
+  legendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.lg,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendTick: {
+    width: 3,
+    height: 12,
+    borderRadius: 2,
+  },
+  legendText: {
     fontSize: 11,
-    color: COLORS.tertiaryLabel,
-  },
-  summary: {
-    ...TYPOGRAPHY.caption,
     color: COLORS.secondaryLabel,
+    fontVariant: ['tabular-nums'],
   },
-  warnings: {
-    marginTop: 2,
-    gap: 2,
-  },
-  warningText: {
+  safeAdvice: {
     fontSize: 12,
     fontWeight: '600',
+    color: COLORS.label,
   },
 });

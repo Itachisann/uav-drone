@@ -5,11 +5,9 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   convertWind,
-  formatWind,
   windUnitLabel,
   wmoToSymbolAndColor,
   type AltitudeAGL,
-  type FlightLimits,
   type FlightVerdict,
   type HourlyPoint,
   type WindUnit,
@@ -21,8 +19,6 @@ interface HourlyStripProps {
   verdicts: readonly FlightVerdict[];
   altitude: AltitudeAGL;
   windUnit: WindUnit;
-  droneName: string;
-  limits: FlightLimits;
   nowEpochMs: number;
   selectedEpochMs: number;
   onSelectHour: (epochMs: number) => void;
@@ -33,8 +29,6 @@ export function HourlyStrip({
   verdicts,
   altitude,
   windUnit,
-  droneName,
-  limits,
   nowEpochMs,
   selectedEpochMs,
   onSelectHour,
@@ -50,16 +44,11 @@ export function HourlyStrip({
         <View style={styles.sectionHeaderLeft}>
           <SymbolView name="clock" size={13} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.sectionTitle}>
-            PREVISIONI ORARIE · {altitude} m AGL
+            PREVISIONI ORARIE · {altitude} m
           </Text>
         </View>
-        <Text style={styles.unitHint}>Vento / Raff. ({windUnitLabel(windUnit)})</Text>
+        <Text style={styles.unitHint}>{windUnitLabel(windUnit)}</Text>
       </View>
-
-      <Text style={styles.subHint}>
-        Semaforo per {droneName} (max {formatWind(limits.maxWindKmh, windUnit)}, raffiche{' '}
-        {formatWind(limits.maxGustKmh, windUnit)})
-      </Text>
 
       <FlatList
         horizontal
@@ -114,8 +103,15 @@ export function HourlyStrip({
                 style={[styles.dot, { backgroundColor: STATUS_COLORS[status].solid }]}
               />
 
-              <Text style={styles.wind}>{speed}</Text>
-              <Text style={styles.gust}>Raff. {gust}</Text>
+              <View style={styles.metricRow}>
+                <SymbolView name="wind" size={11} tintColor={COLORS.secondaryLabel} />
+                <Text style={styles.wind}>{speed}</Text>
+              </View>
+
+              <View style={styles.metricRow}>
+                <SymbolView name="tornado" size={11} tintColor="#FF9F0A" />
+                <Text style={styles.gust}>{gust}</Text>
+              </View>
             </Pressable>
           );
         }}
@@ -127,7 +123,7 @@ export function HourlyStrip({
 const styles = StyleSheet.create({
   card: {
     padding: SPACING.md,
-    gap: SPACING.xs,
+    gap: SPACING.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -152,17 +148,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.tertiaryLabel,
   },
-  subHint: {
-    fontSize: 11,
-    color: COLORS.tertiaryLabel,
-    marginBottom: 2,
-  },
   list: {
     gap: 4,
     paddingTop: 2,
   },
   col: {
-    width: 66,
+    width: 62,
     alignItems: 'center',
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.md,
@@ -200,15 +191,22 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
+    marginBottom: 1,
+  },
+  metricRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
   wind: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
   gust: {
-    fontSize: 10,
+    fontSize: 12,
+    fontWeight: '600',
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },
