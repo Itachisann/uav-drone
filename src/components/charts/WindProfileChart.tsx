@@ -61,10 +61,12 @@ export const WindProfileChart = React.memo(function WindProfileChart({
     const profile = buildWindProfileExtended(
       hour.wind,
       TERRAIN_Z0[terrain],
-      conservativeGusts
+      conservativeGusts,
+      hour.temperatureC,
+      hour.relativeHumidityPct
     );
     return [...profile].reverse();
-  }, [hour.wind, terrain, conservativeGusts]);
+  }, [hour.wind, hour.temperatureC, hour.relativeHumidityPct, terrain, conservativeGusts]);
 
   const visibleBands = useMemo(
     () => (expanded ? allBands : allBands.filter((b) => b.isNativeLevel)),
@@ -145,6 +147,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
           <View style={styles.scaleTrackArea} />
           <Text style={[styles.colLabel, styles.colVR]}>V / R</Text>
           <Text style={[styles.colLabel, styles.colDir]}>DIR</Text>
+          <Text style={[styles.colLabel, styles.colTemp]}>°C</Text>
         </View>
 
         {/* Rows with BOTH yellow (wind) & red (gust) continuous vertical guide lines */}
@@ -169,6 +172,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
             </View>
             <View style={styles.colVR} />
             <View style={styles.colDir} />
+            <View style={styles.colTemp} />
           </View>
 
           {visibleBands.map((band) => {
@@ -269,6 +273,21 @@ export const WindProfileChart = React.memo(function WindProfileChart({
                       {degreesToCompass(band.directionDeg)}
                     </Text>
                   </View>
+
+                  <Text
+                    style={[
+                      styles.tempText,
+                      styles.colTemp,
+                      band.temperatureC != null &&
+                        band.temperatureC <= 0 &&
+                        styles.tempFreezing,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {band.temperatureC != null
+                      ? `${Math.round(band.temperatureC)}°`
+                      : '—'}
+                  </Text>
                 </Pressable>
               </Animated.View>
             );
@@ -393,15 +412,19 @@ const styles = StyleSheet.create({
     color: COLORS.tertiaryLabel,
   },
   colAlt: {
-    width: 56,
+    width: 52,
   },
   colVR: {
-    width: 46,
+    width: 44,
     textAlign: 'right',
   },
   colDir: {
-    width: 46,
+    width: 42,
     textAlign: 'center',
+  },
+  colTemp: {
+    width: 30,
+    textAlign: 'right',
   },
   scaleTrackArea: {
     flex: 1,
@@ -527,6 +550,16 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
     color: COLORS.secondaryLabel,
+  },
+  tempText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: COLORS.secondaryLabel,
+    fontVariant: ['tabular-nums'],
+  },
+  tempFreezing: {
+    color: '#64D2FF',
+    fontWeight: '700',
   },
   adviceBox: {
     flexDirection: 'row',

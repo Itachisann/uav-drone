@@ -160,7 +160,7 @@ describe('gust & wind profile math', () => {
     expect(calmer).toBe(base);
   });
 
-  it('builds extended altitude profile 10..20..180 (step 20), 200..1000 (step 100), 1500..5000', () => {
+  it('builds extended altitude profile 10..20..180 (step 20), 200..1000 (step 100), 1500..5000 with lapse-rate temperature', () => {
     const profile = buildWindProfileExtended(
       {
         10: { speedKmh: 10, gustKmh: 18, directionDeg: 180 },
@@ -168,17 +168,23 @@ describe('gust & wind profile math', () => {
         120: { speedKmh: 19, gustKmh: 28, directionDeg: 195 },
         180: { speedKmh: 22, gustKmh: 32, directionDeg: 200 },
       },
-      TERRAIN_Z0.open
+      TERRAIN_Z0.open,
+      false,
+      15,
+      60
     );
 
     expect(profile.map((p) => p.altitudeM)).toEqual(EXTENDED_ALTITUDE_STEPS);
     expect(profile).toHaveLength(24);
     expect(profile[0].altitudeM).toBe(10);
+    expect(profile[0].temperatureC).toBe(15);
     expect(profile[1].altitudeM).toBe(20);
     expect(profile[9].altitudeM).toBe(180);
     expect(profile[10].altitudeM).toBe(200);
     expect(profile[18].altitudeM).toBe(1000);
+    expect(profile[18].temperatureC!).toBeCloseTo(8.6, 1);
     expect(profile[23].altitudeM).toBe(5000);
+    expect(profile[23].temperatureC!).toBeLessThan(0);
     expect(profile[23].speedKmh).toBeGreaterThan(profile[18].speedKmh);
   });
 });

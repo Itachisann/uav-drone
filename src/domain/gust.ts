@@ -166,6 +166,7 @@ export interface AltitudeBandPoint {
   speedKmh: number;
   gustKmh: number;
   directionDeg: number | null;
+  temperatureC: number | null;
   isNativeLevel: boolean;
 }
 
@@ -192,7 +193,9 @@ export const EXTENDED_ALTITUDE_STEPS: readonly number[] = [
 export function buildWindProfileExtended(
   levels: Record<AltitudeAGL, { speedKmh: number | null; gustKmh: number | null; directionDeg: number | null }>,
   z0: number,
-  conservative = false
+  conservative = false,
+  surfaceTempC: number | null = null,
+  relativeHumidityPct: number | null = null
 ): AltitudeBandPoint[] {
   const anchors: readonly AltitudeAGL[] = [10, 80, 120, 180];
   const wind10 = levels[10]?.speedKmh ?? 0;
@@ -201,6 +204,13 @@ export function buildWindProfileExtended(
   const dir180 = levels[180]?.directionDeg ?? levels[10]?.directionDeg ?? null;
   const baseAlpha = effectiveAlpha(wind10, levels[80]?.speedKmh ?? wind10, 80) ?? counihanAlpha(z0);
   const blAlpha = clamp(baseAlpha * 0.52, 0.08, 0.2);
+  // Standard tropospheric lapse rate (-6.5 °C/km, or -5.5 °C/km in near-saturated moist air)
+  const lapsePerM =
+    relativeHumidityPct != null && relativeHumidityPct >= 85 ? 0.0055 : 0.0065;
+  const tempAt = (z: number): number | null =>
+    surfaceTempC != null
+      ? Math.round((surfaceTempC - lapsePerM * Math.max(0, z - 10)) * 10) / 10
+      : null;
 
   const result: AltitudeBandPoint[] = [];
 
@@ -215,6 +225,7 @@ export function buildWindProfileExtended(
         speedKmh: Math.round(spd * 10) / 10,
         gustKmh: Math.round(gst * 10) / 10,
         directionDeg: lvl?.directionDeg ?? null,
+        temperatureC: tempAt(z),
         isNativeLevel: true,
       });
       continue;
@@ -265,6 +276,7 @@ export function buildWindProfileExtended(
       speedKmh: Math.round(speedZ * 10) / 10,
       gustKmh: Math.round(gustZ * 10) / 10,
       directionDeg: dirZ != null ? Math.round(dirZ) : null,
+      temperatureC: tempAt(z),
       isNativeLevel: false,
     });
   }
@@ -297,6 +309,7 @@ export function buildWindProfile10m(
         speedKmh: Math.round(spd * 10) / 10,
         gustKmh: Math.round(gst * 10) / 10,
         directionDeg: lvl?.directionDeg ?? null,
+        temperatureC: null,
         isNativeLevel: true,
       });
       continue;
@@ -333,6 +346,7 @@ export function buildWindProfile10m(
       speedKmh: Math.round(speedZ * 10) / 10,
       gustKmh: Math.round(gustZ * 10) / 10,
       directionDeg: dirZ != null ? Math.round(dirZ) : null,
+      temperatureC: null,
       isNativeLevel: false,
     });
   }
