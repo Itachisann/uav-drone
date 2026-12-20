@@ -308,6 +308,7 @@ export interface Settings {
   profiles: DroneProfile[];
   defaultAltitude: AltitudeAGL;
   terrain: TerrainClass;
+  autoTerrain: boolean;
   gnssMaskDeg: 10 | 20 | 30;
   conservativeGusts: boolean;
   enableMetar: boolean;

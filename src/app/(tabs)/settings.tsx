@@ -49,6 +49,7 @@ export default function SettingsScreen() {
   const windUnit = useSettingsStore((s) => s.windUnit);
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
   const terrain = useSettingsStore((s) => s.terrain);
+  const autoTerrain = useSettingsStore((s) => s.autoTerrain);
   const gnssMaskDeg = useSettingsStore((s) => s.gnssMaskDeg);
   const conservativeGusts = useSettingsStore((s) => s.conservativeGusts);
   const enableMetar = useSettingsStore((s) => s.enableMetar);
@@ -57,6 +58,7 @@ export default function SettingsScreen() {
   const setWindUnit = useSettingsStore((s) => s.setWindUnit);
   const setDefaultAltitude = useSettingsStore((s) => s.setDefaultAltitude);
   const setTerrain = useSettingsStore((s) => s.setTerrain);
+  const setAutoTerrain = useSettingsStore((s) => s.setAutoTerrain);
   const setGnssMaskDeg = useSettingsStore((s) => s.setGnssMaskDeg);
   const setConservativeGusts = useSettingsStore((s) => s.setConservativeGusts);
   const setEnableMetar = useSettingsStore((s) => s.setEnableMetar);
@@ -195,8 +197,20 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Modello vento & GNSS</Text>
         <GlassCard style={styles.groupCard}>
+          <View style={styles.switchRow}>
+            <View style={styles.rowText}>
+              <Text style={styles.rowTitle}>Terreno automatico (da posizione)</Text>
+              <Text style={styles.rowSub}>
+                Rileva automaticamente rugosità z₀ in base alla località scelta
+              </Text>
+            </View>
+            <Switch value={autoTerrain} onValueChange={setAutoTerrain} />
+          </View>
+
           <View style={styles.controlBlock}>
-            <Text style={styles.controlLabel}>Rugosità terreno (profilo raffiche z₀)</Text>
+            <Text style={styles.controlLabel}>
+              Rugosità terreno z₀ {autoTerrain ? '(rilevata)' : '(manuale)'}
+            </Text>
             <NativeSegmentedControl
               values={TERRAIN_LABELS}
               selectedIndex={TERRAINS.indexOf(terrain)}

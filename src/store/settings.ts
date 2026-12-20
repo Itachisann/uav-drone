@@ -22,6 +22,7 @@ const INITIAL_SETTINGS: Settings = {
   profiles: [DEFAULT_PROFILE],
   defaultAltitude: 120,
   terrain: 'open',
+  autoTerrain: true,
   gnssMaskDeg: 10,
   conservativeGusts: false,
   enableMetar: true,
@@ -32,7 +33,8 @@ const INITIAL_SETTINGS: Settings = {
 interface SettingsState extends Settings {
   setWindUnit: (unit: WindUnit) => void;
   setDefaultAltitude: (altitude: AltitudeAGL) => void;
-  setTerrain: (terrain: TerrainClass) => void;
+  setTerrain: (terrain: TerrainClass, opts?: { fromAuto?: boolean }) => void;
+  setAutoTerrain: (enabled: boolean) => void;
   setGnssMaskDeg: (mask: 10 | 20 | 30) => void;
   setConservativeGusts: (enabled: boolean) => void;
   setEnableMetar: (enabled: boolean) => void;
@@ -51,7 +53,12 @@ export const useSettingsStore = create<SettingsState>()(
 
       setWindUnit: (windUnit) => set({ windUnit }),
       setDefaultAltitude: (defaultAltitude) => set({ defaultAltitude }),
-      setTerrain: (terrain) => set({ terrain }),
+      setTerrain: (terrain, opts) =>
+        set((state) => ({
+          terrain,
+          autoTerrain: opts?.fromAuto ? state.autoTerrain : false,
+        })),
+      setAutoTerrain: (autoTerrain) => set({ autoTerrain }),
       setGnssMaskDeg: (gnssMaskDeg) => set({ gnssMaskDeg }),
       setConservativeGusts: (conservativeGusts) => set({ conservativeGusts }),
       setEnableMetar: (enableMetar) => set({ enableMetar }),

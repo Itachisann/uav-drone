@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { Appearance, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAutoGpsLocation } from '@/hooks/useAutoGpsLocation';
+import { useAutoTerrain } from '@/hooks/useAutoTerrain';
 import {
   asyncStoragePersister,
   bindOnlineManager,
@@ -17,8 +18,10 @@ const MODAL_BG = '#121826';
 
 export default function RootLayout() {
   useAutoGpsLocation();
+  useAutoTerrain();
 
   useEffect(() => {
+    Appearance.setColorScheme('dark');
     bindOnlineManager();
   }, []);
 
