@@ -6,6 +6,7 @@ import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useAutoGpsLocation } from '@/hooks/useAutoGpsLocation';
 import { useAutoTerrain } from '@/hooks/useAutoTerrain';
 import {
@@ -17,6 +18,7 @@ import { COLORS } from '@/theme';
 
 const MODAL_BG = '#121826';
 Appearance.setColorScheme('dark');
+SystemUI.setBackgroundColorAsync('#0A0F1A').catch(() => {});
 
 function AppBootstrap() {
   useAutoGpsLocation();
