@@ -129,9 +129,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
               </Text>
               <Text style={styles.unitText}>{unit}</Text>
             </View>
-            <Text style={styles.subText} numberOfLines={1}>
-              {wind?.gustEstimated ? 'Stima profilo verticale' : 'Valore al suolo'}
-            </Text>
           </View>
         </View>
 
