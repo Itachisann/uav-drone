@@ -164,38 +164,23 @@ export function MetricGrid({
         symbol="cloud.fill"
         status={cloudStatus}
       />
-      <GlassCard style={styles.tile} contentStyle={styles.tileContent}>
-        <View style={styles.tileHeader}>
-          <SymbolView
-            name={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
-            size={15}
-            tintColor={COLORS.secondaryLabel}
-          />
-          <Text style={styles.tileTitle} numberOfLines={1}>
-            Sole
-          </Text>
-          <View
-            style={[
-              styles.statusDot,
-              { backgroundColor: STATUS_COLORS[daylightStatus].solid },
-            ]}
-          />
-        </View>
-        {sun ? (
-          <View style={styles.sunLines}>
-            <View style={styles.sunRow}>
-              <SymbolView name="sunrise.fill" size={16} tintColor="#FFD60A" />
-              <Text style={styles.sunTime}>{formatHHMM(sun.sunrise)}</Text>
-            </View>
-            <View style={styles.sunRow}>
-              <SymbolView name="sunset.fill" size={16} tintColor="#FF9F0A" />
-              <Text style={styles.sunTime}>{formatHHMM(sun.sunset)}</Text>
-            </View>
-          </View>
-        ) : (
-          <Text style={styles.tileValue}>—</Text>
-        )}
-      </GlassCard>
+      <MetricTile
+        title={hour.isDay ? 'Tramonto' : 'Alba'}
+        value={
+          sun
+            ? formatHHMM(hour.isDay ? sun.sunset : sun.sunrise)
+            : '—'
+        }
+        subtitle={
+          sun
+            ? hour.isDay
+              ? `Alba: ${formatHHMM(sun.sunrise)}`
+              : `Tramonto: ${formatHHMM(sun.sunset)}`
+            : 'Effemeridi solari'
+        }
+        symbol={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
+        status={daylightStatus}
+      />
       <MetricTile
         title="Temperatura"
         value={formatTemp(hour.temperatureC)}
@@ -256,21 +241,5 @@ const styles = StyleSheet.create({
   tileSub: {
     ...TYPOGRAPHY.caption,
     color: COLORS.secondaryLabel,
-  },
-  sunLines: {
-    gap: 4,
-    marginTop: 4,
-  },
-  sunRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sunTime: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: COLORS.label,
-    fontVariant: ['tabular-nums'],
-    lineHeight: 22,
   },
 });
