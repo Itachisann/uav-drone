@@ -4,9 +4,11 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   dewPointSpreadC,
+  formatHHMM,
   formatTemp,
   formatVisibility,
   type CheckKey,
+  type DailySun,
   type FlightStatus,
   type FlightVerdict,
   type GnssEstimate,
@@ -49,6 +51,7 @@ interface MetricGridProps {
   verdict: FlightVerdict;
   kp: number | null;
   gnss: GnssEstimate;
+  sun: DailySun | null;
 }
 
 export function MetricGrid({
@@ -56,6 +59,7 @@ export function MetricGrid({
   verdict,
   kp,
   gnss,
+  sun,
 }: MetricGridProps) {
   const statusOf = (...keys: CheckKey[]): FlightStatus => {
     let worst: FlightStatus = 'GO';
@@ -69,6 +73,36 @@ export function MetricGrid({
   };
 
   const spread = dewPointSpreadC(hour.temperatureC, hour.dewPointC);
+  const cloudTotal = hour.cloud.total != null ? Math.round(hour.cloud.total) : null;
+  const cloudLow = hour.cloud.low != null ? Math.round(hour.cloud.low) : null;
+  const cloudMid = hour.cloud.mid != null ? Math.round(hour.cloud.mid) : null;
+  const cloudHigh = hour.cloud.high != null ? Math.round(hour.cloud.high) : null;
+
+  const cloudSubtitle =
+    cloudLow != null || cloudMid != null || cloudHigh != null
+      ? `B ${cloudLow ?? 0}% · M ${cloudMid ?? 0}% · A ${cloudHigh ?? 0}%`
+      : 'Copertura totale';
+
+  const cloudStatus: FlightStatus =
+    cloudLow != null && cloudLow >= 80
+      ? 'CAUTION'
+      : 'GO';
+
+  const dewSubtitle =
+    spread == null
+      ? 'Condensa / nebbia'
+      : spread <= 2
+        ? `Rischio nebbia (Δ ${spread.toFixed(1)}°C)`
+        : spread <= 4
+          ? `Umidità alta (Δ ${spread.toFixed(1)}°C)`
+          : `Aria asciutta (Δ ${spread.toFixed(1)}°C)`;
+
+  const sunValue = sun
+    ? `${formatHHMM(sun.sunrise)} · ${formatHHMM(sun.sunset)}`
+    : '—';
+  const sunSubtitle = sun
+    ? `Crepuscolo ${formatHHMM(sun.civilDawn)} – ${formatHHMM(sun.civilDusk)}`
+    : 'Effemeridi solari';
 
   return (
     <View style={styles.grid}>
@@ -121,6 +155,20 @@ export function MetricGrid({
         status={statusOf('visibility', 'cloudBase')}
       />
       <MetricTile
+        title="Nuvolosità"
+        value={cloudTotal != null ? `${cloudTotal}%` : '—'}
+        subtitle={cloudSubtitle}
+        symbol="cloud.fill"
+        status={cloudStatus}
+      />
+      <MetricTile
+        title="Alba e Tramonto"
+        value={sunValue}
+        subtitle={sunSubtitle}
+        symbol={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
+        status={statusOf('daylight')}
+      />
+      <MetricTile
         title="Temperatura"
         value={formatTemp(hour.temperatureC)}
         subtitle={
@@ -134,9 +182,7 @@ export function MetricGrid({
       <MetricTile
         title="Punto di rugiada"
         value={formatTemp(hour.dewPointC)}
-        subtitle={
-          spread != null ? `Spread T−Td ${spread.toFixed(1)}°C` : 'Condensa / nebbia'
-        }
+        subtitle={dewSubtitle}
         symbol="drop.degreesign"
         status={statusOf('dewSpread')}
       />

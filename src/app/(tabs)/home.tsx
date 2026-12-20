@@ -143,6 +143,7 @@ export default function DashboardScreen() {
               verdict={verdict}
               kp={currentKp}
               gnss={gnss}
+              sun={currentSun}
             />
 
             {forecast && forecast.hourly.length > 0 && (

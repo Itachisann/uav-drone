@@ -101,7 +101,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
           <View style={styles.headerLeft}>
             <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
             <Text style={styles.headerTitle}>
-              VENTO IN QUOTA · {hour.time.slice(11, 16)} · {windUnitLabel(windUnit)}
+              PROFILO VENTO · {hour.time.slice(11, 16)} · {windUnitLabel(windUnit)}
             </Text>
           </View>
 
@@ -222,7 +222,6 @@ export const WindProfileChart = React.memo(function WindProfileChart({
                   ]}
                 >
                   <View style={[styles.altCol, styles.colAlt]}>
-                    {isSelected && <View style={styles.selectedDot} />}
                     <Text
                       style={[
                         styles.altText,
@@ -455,13 +454,6 @@ const styles = StyleSheet.create({
   altCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  selectedDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#64D2FF',
   },
   altText: {
     fontSize: 13,

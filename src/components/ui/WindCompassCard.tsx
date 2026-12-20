@@ -20,7 +20,7 @@ import {
   type WindUnit,
 } from '@/domain';
 import { useDeviceHeading } from '@/hooks/useDeviceHeading';
-import { COLORS, RADIUS, SPACING, STATUS_COLORS } from '@/theme';
+import { COLORS, SPACING, STATUS_COLORS } from '@/theme';
 
 interface WindCompassCardProps {
   wind: WindLevel | null | undefined;
@@ -46,7 +46,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
   windUnit,
   timeLabel,
 }: WindCompassCardProps) {
-  const { unwrappedHeadingSV, isLive } = useDeviceHeading();
+  const { unwrappedHeadingSV } = useDeviceHeading();
 
   const roseStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${-unwrappedHeadingSV.get()}deg` }],
@@ -84,18 +84,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
           <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.headerTitle}>
             VENTO · {altitude} m{timeLabel ? ` · ${timeLabel}` : ''}
-          </Text>
-        </View>
-
-        <View style={styles.liveBadge}>
-          <View
-            style={[
-              styles.liveDot,
-              { backgroundColor: isLive ? '#64D2FF' : COLORS.tertiaryLabel },
-            ]}
-          />
-          <Text style={styles.liveText}>
-            {isLive ? 'Bussola live' : 'Nord fisso'}
           </Text>
         </View>
       </View>
@@ -295,25 +283,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     color: COLORS.secondaryLabel,
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  liveText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.85)',
   },
   body: {
     flexDirection: 'row',
