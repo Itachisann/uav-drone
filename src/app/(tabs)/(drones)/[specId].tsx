@@ -87,9 +87,7 @@ export default function DroneDetailScreen() {
           <Text style={styles.specItem}>
             Tangenza max: {spec.maxServiceCeilingM ?? '—'} m MSL
           </Text>
-          <Text style={styles.specItem}>
-            GNSS: {spec.gnss.join(' · ')}
-          </Text>
+          <Text style={styles.specItem}>GNSS: {spec.gnss.join(' · ')}</Text>
           <Text style={styles.specItem}>
             Protezione IP: {spec.ipRating ?? 'Nessuna'}
           </Text>

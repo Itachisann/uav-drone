@@ -90,7 +90,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Drone attivo & Soglie</Text>
         <GlassCard contentStyle={styles.listContent}>
           <Pressable
-            onPress={() => router.push('/(tabs)/(settings)/drone')}
+            onPress={() => router.push('/(tabs)/(drones)/index')}
             style={styles.navRow}
           >
             <SymbolView name="airplane.circle.fill" size={26} tintColor={COLORS.accent} />
@@ -108,7 +108,7 @@ export default function SettingsScreen() {
             <Pressable
               onPress={() =>
                 router.push({
-                  pathname: '/(tabs)/(settings)/drone/[specId]',
+                  pathname: '/(tabs)/(drones)/[specId]',
                   params: { specId: spec.id },
                 })
               }

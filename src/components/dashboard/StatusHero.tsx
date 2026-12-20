@@ -39,6 +39,7 @@ interface StatusHeroProps {
   droneName: string;
   modelSource: WeatherModelId;
   onPressLocation: () => void;
+  onPressDrone?: () => void;
 }
 
 export function StatusHero({
@@ -47,6 +48,7 @@ export function StatusHero({
   droneName,
   modelSource,
   onPressLocation,
+  onPressDrone,
 }: StatusHeroProps) {
   const palette = STATUS_COLORS[verdict.status];
   const meta = STATUS_META[verdict.status];
@@ -92,10 +94,15 @@ export function StatusHero({
       )}
 
       <View style={styles.footerRow}>
-        <View style={styles.footerBadge}>
+        <Pressable onPress={onPressDrone} style={styles.footerBadge}>
           <SymbolView name="airplane" size={12} tintColor="rgba(255,255,255,0.85)" />
           <Text style={styles.footerText}>{droneName}</Text>
-        </View>
+          <SymbolView
+            name="chevron.right"
+            size={10}
+            tintColor="rgba(255,255,255,0.7)"
+          />
+        </Pressable>
         <Text style={styles.footerText}>Quota {verdict.altitude} m AGL</Text>
       </View>
     </LinearGradient>

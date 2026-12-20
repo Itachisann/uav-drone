@@ -1,5 +1,4 @@
 import React from 'react';
-import { Platform } from 'react-native';
 import { NativeTabs } from '@/components/navigation/NativeTabs';
 
 export default function TabsLayout() {
@@ -9,10 +8,7 @@ export default function TabsLayout() {
         name="(home)"
         options={{
           title: 'Cruscotto',
-          tabBarIcon: () =>
-            Platform.OS === 'ios'
-              ? { sfSymbol: 'gauge.with.dots.needle.67percent' }
-              : { sfSymbol: 'gauge.with.dots.needle.67percent' },
+          tabBarIcon: () => ({ sfSymbol: 'gauge.with.dots.needle.67percent' }),
         }}
       />
       <NativeTabs.Screen
@@ -27,6 +23,13 @@ export default function TabsLayout() {
         options={{
           title: 'Mappa',
           tabBarIcon: () => ({ sfSymbol: 'map' }),
+        }}
+      />
+      <NativeTabs.Screen
+        name="(drones)"
+        options={{
+          title: 'Droni',
+          tabBarIcon: () => ({ sfSymbol: 'airplane' }),
         }}
       />
       <NativeTabs.Screen

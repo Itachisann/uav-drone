@@ -11,7 +11,12 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { deriveLimits, type DroneSeries, type DroneSpec } from '@/domain';
+import {
+  deriveLimits,
+  formatWind,
+  type DroneSeries,
+  type DroneSpec,
+} from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -40,10 +45,11 @@ const SERIES_LABEL: Record<DroneSeries, string> = {
   OTHER: 'Altri modelli',
 };
 
-export default function DroneCatalogScreen() {
+export default function DronesTabScreen() {
   const { data: catalog } = useDroneCatalog();
-  const { spec: activeSpec } = useActiveDrone();
+  const { spec: activeSpec, limits, displayName } = useActiveDrone();
   const selectDroneSpec = useSettingsStore((s) => s.selectDroneSpec);
+  const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
   const [query, setQuery] = useState('');
@@ -75,6 +81,37 @@ export default function DroneCatalogScreen() {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.container}
     >
+      {/* Active drone summary */}
+      {activeSpec && (
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/(tabs)/(drones)/[specId]',
+              params: { specId: activeSpec.id },
+            })
+          }
+        >
+          <GlassCard interactive>
+            <View style={styles.activeRow}>
+              <SymbolView name="airplane.circle.fill" size={32} tintColor="#30D158" />
+              <View style={styles.rowText}>
+                <Text style={styles.activeTag}>DRONE ATTIVO</Text>
+                <Text style={styles.activeName}>{displayName}</Text>
+                <Text style={styles.rowSub}>
+                  Vento max {formatWind(limits.maxWindKmh, windUnit)} · Raffiche{' '}
+                  {formatWind(limits.maxGustKmh, windUnit)} · Kp {limits.maxKp}
+                </Text>
+              </View>
+              <SymbolView
+                name="slider.horizontal.3"
+                size={18}
+                tintColor={COLORS.accent}
+              />
+            </View>
+          </GlassCard>
+        </Pressable>
+      )}
+
       <View style={styles.searchBox}>
         <SymbolView name="magnifyingglass" size={16} tintColor={COLORS.secondaryLabel} />
         <TextInput
@@ -102,7 +139,7 @@ export default function DroneCatalogScreen() {
                     selectDroneSpec(drone.id);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                     router.push({
-                      pathname: '/(tabs)/(settings)/drone/[specId]',
+                      pathname: '/(tabs)/(drones)/[specId]',
                       params: { specId: drone.id },
                     });
                   }}
@@ -119,7 +156,8 @@ export default function DroneCatalogScreen() {
                     </View>
                     <Text style={styles.rowSub}>
                       {drone.takeoffWeightG} g · Resistenza {drone.maxWindResistanceMs} m/s →
-                      Soglie {derived.maxWindKmh}/{derived.maxGustKmh} km/h
+                      Soglie {formatWind(derived.maxWindKmh, windUnit)} /{' '}
+                      {formatWind(derived.maxGustKmh, windUnit)}
                     </Text>
                   </View>
 
@@ -151,6 +189,22 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     gap: SPACING.lg,
     paddingBottom: 48,
+  },
+  activeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  activeTag: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: '#30D158',
+  },
+  activeName: {
+    ...TYPOGRAPHY.cardTitle,
+    fontSize: 18,
+    color: COLORS.label,
   },
   searchBox: {
     flexDirection: 'row',

@@ -11,8 +11,11 @@ type StackScreenOptions = Exclude<
 export const iosLargeTitleStackOptions: StackScreenOptions = {
   headerLargeTitle: true,
   headerTransparent: Platform.OS === 'ios',
-  headerBlurEffect: Platform.OS === 'ios' ? 'systemChromeMaterial' : undefined,
   headerShadowVisible: false,
+  headerLargeTitleShadowVisible: false,
+  headerLargeStyle: {
+    backgroundColor: 'transparent',
+  },
   contentStyle: {
     backgroundColor: COLORS.background as string,
   },
