@@ -158,6 +158,8 @@ export interface LocalStationObservation {
   id: string;
   name: string;
   network: 'ITALIA_METEO_NETWORK' | 'SYNOPTIC';
+  latitude?: number;
+  longitude?: number;
   distanceKm: number;
   altitudeM: number | null;
   observedAt: number;

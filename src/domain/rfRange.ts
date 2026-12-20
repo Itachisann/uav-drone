@@ -212,3 +212,71 @@ export function buildWindStreamlines(
     };
   });
 }
+
+export interface RthEnvelope {
+  polygon: LatLng[];
+  upwindRangeM: number;
+  downwindRangeM: number;
+}
+
+/**
+ * Computes an asymmetrical safe Return-to-Home (RTH) range polygon based on
+ * the drone's cruise speed, battery flight time, and wind vector.
+ * Flying downwind requires extra headwind reserve on return, so the safe envelope
+ * is naturally longer upwind and tighter downwind.
+ */
+export function computeRthPolygon(
+  center: GeoPoint,
+  windFromDeg: number,
+  windSpeedKmh: number,
+  maxHorizontalSpeedKmh = 55,
+  maxFlightTimeMin = 30
+): RthEnvelope {
+  const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
+  // Realistic cruise speed (~62% of max sport speed) and conservative 45% round-trip battery budget
+  const vCruiseKmh = Math.max(20, maxHorizontalSpeedKmh * 0.62);
+  const usableHours = (Math.max(10, maxFlightTimeMin) * 0.45) / 60;
+  const maxVisualCapM = 3200;
+
+  const polygon: LatLng[] = [];
+  let upwindRangeM = 0;
+  let downwindRangeM = 0;
+
+  const steps = 36;
+  for (let i = 0; i < steps; i++) {
+    const bearing = i * (360 / steps);
+    const relRad = ((bearing - flowBearing) * Math.PI) / 180;
+    const windComponent = windSpeedKmh * Math.cos(relRad); // > 0 when flying downwind
+
+    const vOut = Math.max(5, vCruiseKmh + windComponent);
+    const vRet = Math.max(4, vCruiseKmh - windComponent);
+
+    // Extra conservative safety penalty on return leg when flying downwind (gust margin)
+    const retPenalty = windComponent > 0 ? 1.28 : 1.0;
+    const oneWayKm = usableHours / (1 / vOut + retPenalty / vRet);
+    const rangeM = Math.max(150, Math.min(maxVisualCapM, Math.round(oneWayKm * 1000)));
+
+    const pt = destinationPoint(center, bearing, rangeM);
+    polygon.push({ latitude: pt.latitude, longitude: pt.longitude });
+  }
+
+  // Exact upwind (into wind = windFromDeg) and downwind (= flowBearing) radii
+  const vOutUp = Math.max(5, vCruiseKmh - windSpeedKmh);
+  const vRetUp = Math.max(4, vCruiseKmh + windSpeedKmh);
+  upwindRangeM = Math.max(
+    150,
+    Math.min(maxVisualCapM, Math.round((usableHours / (1 / vOutUp + 1 / vRetUp)) * 1000))
+  );
+
+  const vOutDown = Math.max(5, vCruiseKmh + windSpeedKmh);
+  const vRetDown = Math.max(4, vCruiseKmh - windSpeedKmh);
+  downwindRangeM = Math.max(
+    150,
+    Math.min(
+      maxVisualCapM,
+      Math.round((usableHours / (1 / vOutDown + 1.28 / vRetDown)) * 1000)
+    )
+  );
+
+  return { polygon, upwindRangeM, downwindRangeM };
+}

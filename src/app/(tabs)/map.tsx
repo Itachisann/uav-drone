@@ -10,10 +10,11 @@ import {
   View,
 } from 'react-native';
 import MapView, {
-  Circle,
   Marker,
   Polygon,
+  Polyline,
   UrlTile,
+  type Region,
 } from 'react-native-maps';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
@@ -22,12 +23,14 @@ import { SymbolView } from 'expo-symbols';
 import { WindMapOverlay } from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import IT_AIRPORTS from '@/data/it-metar-stations.json';
 import {
+  computeRthPolygon,
   degreesToCompass,
+  destinationPoint,
   formatCoords,
+  formatHHMM,
   formatWind,
-  haversineKm,
+  solarAzimuthDeg,
   type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
@@ -56,13 +59,31 @@ export default function MapScreen() {
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
 
-  const { verdict, currentHour, limits } = useFlightDashboard(altitude);
+  const {
+    nowMs,
+    spec,
+    verdict,
+    currentHour,
+    currentSun,
+    localStation,
+    metar,
+    limits,
+  } = useFlightDashboard(altitude);
 
   const [rfEnabled, setRfEnabled] = useState(true);
+  const [rthEnabled, setRthEnabled] = useState(true);
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
-  const [airportsEnabled, setAirportsEnabled] = useState(true);
+  const [sunRaysEnabled, setSunRaysEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
+
+  const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
+  const [mapRegion, setMapRegion] = useState<Region>({
+    latitude: activeLocation.latitude,
+    longitude: activeLocation.longitude,
+    latitudeDelta: 0.06,
+    longitudeDelta: 0.06,
+  });
 
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
@@ -82,15 +103,14 @@ export default function MapScreen() {
   };
 
   const animateTo = (lat: number, lon: number, delta = 0.055) => {
-    mapRef.current?.animateToRegion(
-      {
-        latitude: lat,
-        longitude: lon,
-        latitudeDelta: delta,
-        longitudeDelta: delta,
-      },
-      450
-    );
+    const nextRegion: Region = {
+      latitude: lat,
+      longitude: lon,
+      latitudeDelta: delta,
+      longitudeDelta: delta,
+    };
+    setMapRegion(nextRegion);
+    mapRef.current?.animateToRegion(nextRegion, 450);
   };
 
   // Automatically fly map camera when user picks a new location from Search or Home
@@ -179,31 +199,126 @@ export default function MapScreen() {
     return '#64D2FF';
   }, [wind, limits]);
 
-  const nearbyAirports = useMemo(() => {
-    if (!airportsEnabled) return [];
-    return IT_AIRPORTS.filter(
-      (a) =>
-        haversineKm(activeLocation, {
-          latitude: a.latitude,
-          longitude: a.longitude,
-        }) <= 45
+  // Project activeLocation + 1200 m radius to screen pixels so animated wind stays anchored to the spot!
+  const windZoneScreen = useMemo(() => {
+    const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
+    const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
+
+    const relX =
+      (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
+    const relY =
+      (mapRegion.latitude + latDelta / 2 - activeLocation.latitude) / latDelta;
+
+    const centerX = relX * mapSize.width;
+    const centerY = relY * mapSize.height;
+
+    // 1200 m radius -> 2400 m diameter in degrees latitude (~111,320 m/deg)
+    const diameterDeg = 2400 / 111_320;
+    const diameterPx = (diameterDeg / latDelta) * mapSize.height;
+
+    return { centerX, centerY, diameterPx };
+  }, [activeLocation, mapRegion, mapSize]);
+
+  // Asymmetrical RTH upwind/downwind safe return envelope
+  const rthEnvelope = useMemo(() => {
+    if (!rthEnabled || wind?.directionDeg == null) return null;
+    const maxSpeedKmh =
+      spec?.maxHorizontalSpeedMs != null
+        ? spec.maxHorizontalSpeedMs * 3.6
+        : limits.maxHorizontalSpeedKmh ?? 55;
+    const flightMin = spec?.maxFlightTimeMin ?? 30;
+    return computeRthPolygon(
+      activeLocation,
+      wind.directionDeg,
+      wind.speedKmh ?? 0,
+      maxSpeedKmh,
+      flightMin
     );
-  }, [airportsEnabled, activeLocation]);
+  }, [rthEnabled, wind, spec, limits.maxHorizontalSpeedKmh, activeLocation]);
+
+  // Golden Hour / Solar orientation rays (Sunrise, Sunset, and Live Sun if daytime)
+  const sunRays = useMemo(() => {
+    if (!sunRaysEnabled || !currentSun) return null;
+    const rayLenM = 1400;
+    const riseAz = solarAzimuthDeg(activeLocation, currentSun.sunrise);
+    const setAz = solarAzimuthDeg(activeLocation, currentSun.sunset);
+    const riseEnd = destinationPoint(activeLocation, riseAz, rayLenM);
+    const setEnd = destinationPoint(activeLocation, setAz, rayLenM);
+
+    const isDayNow = nowMs >= currentSun.sunrise && nowMs <= currentSun.sunset;
+    const nowAz = isDayNow ? solarAzimuthDeg(activeLocation, nowMs) : null;
+    const nowEnd =
+      nowAz != null ? destinationPoint(activeLocation, nowAz, 1100) : null;
+
+    return {
+      riseLine: [
+        { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
+        { latitude: riseEnd.latitude, longitude: riseEnd.longitude },
+      ],
+      setLine: [
+        { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
+        { latitude: setEnd.latitude, longitude: setEnd.longitude },
+      ],
+      nowLine: nowEnd
+        ? [
+            {
+              latitude: activeLocation.latitude,
+              longitude: activeLocation.longitude,
+            },
+            { latitude: nowEnd.latitude, longitude: nowEnd.longitude },
+          ]
+        : null,
+      riseLabel: formatHHMM(currentSun.sunrise),
+      setLabel: formatHHMM(currentSun.sunset),
+    };
+  }, [sunRaysEnabled, currentSun, activeLocation, nowMs]);
+
+  // Nearest live anemometer pin (localStation preferred, fallback to nearby METAR)
+  const liveStationPin = useMemo(() => {
+    if (
+      localStation &&
+      localStation.latitude != null &&
+      localStation.longitude != null
+    ) {
+      return {
+        latitude: localStation.latitude,
+        longitude: localStation.longitude,
+        title: `Anemometro · ${localStation.name}`,
+        description: `${localStation.distanceKm} km · Vento ${formatWind(localStation.windKmh, windUnit)}${
+          localStation.gustKmh != null
+            ? ` / Raff. ${formatWind(localStation.gustKmh, windUnit)}`
+            : ''
+        }`,
+      };
+    }
+    if (metar && metar.distanceKm <= 25) {
+      const wKmh = metar.windKt != null ? metar.windKt * 1.852 : null;
+      return {
+        latitude: metar.station.latitude,
+        longitude: metar.station.longitude,
+        title: `METAR ${metar.station.icao} · ${metar.station.name}`,
+        description: `${metar.distanceKm.toFixed(1)} km · Vento ${formatWind(wKmh, windUnit)}`,
+      };
+    }
+    return null;
+  }, [localStation, metar, windUnit]);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (width > 0 && height > 0) setMapSize({ width, height });
+      }}
+    >
       <MapView
         ref={mapRef}
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass
-        initialRegion={{
-          latitude: activeLocation.latitude,
-          longitude: activeLocation.longitude,
-          latitudeDelta: 0.06,
-          longitudeDelta: 0.06,
-        }}
+        initialRegion={mapRegion}
+        onRegionChangeComplete={(reg) => setMapRegion(reg)}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -221,41 +336,64 @@ export default function MapScreen() {
           />
         )}
 
-        {/* 3D Terrain-aware Line-of-Sight Radio Coverage Polygon (clips on hills/mountains) */}
+        {/* 3D Terrain-aware Line-of-Sight Radio Coverage Polygon */}
         {rfEnabled && rfCoverage && rfCoverage.polygon.length >= 3 && (
           <Polygon
             coordinates={rfCoverage.polygon}
             strokeColor="rgba(48, 209, 88, 0.85)"
-            fillColor="rgba(48, 209, 88, 0.14)"
+            fillColor="rgba(48, 209, 88, 0.13)"
             strokeWidth={2}
           />
         )}
 
-        {/* Nearby Italian airport 5 km ATZ awareness rings (reference only, check D-Flight) */}
-        {nearbyAirports.map((airport) => (
-          <React.Fragment key={airport.icao}>
-            <Circle
-              center={{
-                latitude: airport.latitude,
-                longitude: airport.longitude,
-              }}
-              radius={5000}
-              strokeColor="rgba(255, 69, 58, 0.72)"
-              fillColor="rgba(255, 69, 58, 0.12)"
-              strokeWidth={1.5}
-              lineDashPattern={[6, 4]}
+        {/* Asymmetrical RTH Battery/Headwind Safe Return Envelope */}
+        {rthEnvelope && rthEnvelope.polygon.length >= 3 && (
+          <Polygon
+            coordinates={rthEnvelope.polygon}
+            strokeColor="rgba(255, 159, 10, 0.88)"
+            fillColor="rgba(255, 159, 10, 0.08)"
+            strokeWidth={1.8}
+            lineDashPattern={[7, 5]}
+          />
+        )}
+
+        {/* Solar orientation golden rays (Sunrise, Sunset, and Live Sun) */}
+        {sunRays && (
+          <>
+            <Polyline
+              coordinates={sunRays.riseLine}
+              strokeColor="#FFD60A"
+              strokeWidth={2.2}
+              lineDashPattern={[5, 4]}
             />
-            <Marker
-              coordinate={{
-                latitude: airport.latitude,
-                longitude: airport.longitude,
-              }}
-              title={`${airport.icao} · ${airport.name}`}
-              description="Zona aeroportuale (ATZ 5 km) — verifica su D-Flight"
-              pinColor="#FF453A"
+            <Polyline
+              coordinates={sunRays.setLine}
+              strokeColor="#FF9F0A"
+              strokeWidth={2.2}
+              lineDashPattern={[5, 4]}
             />
-          </React.Fragment>
-        ))}
+            {sunRays.nowLine && (
+              <Polyline
+                coordinates={sunRays.nowLine}
+                strokeColor="#FFF4B8"
+                strokeWidth={2.8}
+              />
+            )}
+          </>
+        )}
+
+        {/* Live Weather Station / Anemometer Pin */}
+        {liveStationPin && (
+          <Marker
+            coordinate={{
+              latitude: liveStationPin.latitude,
+              longitude: liveStationPin.longitude,
+            }}
+            title={liveStationPin.title}
+            description={liveStationPin.description}
+            pinColor="#FF9F0A"
+          />
+        )}
 
         {/* Active waypoint pin — moved ONLY via long press on the map */}
         <Marker
@@ -286,12 +424,15 @@ export default function MapScreen() {
         ))}
       </MapView>
 
-      {/* Apple Weather–style animated flowing wind streamlines over the map */}
+      {/* Geographically anchored animated wind flow around the active flight spot */}
       {windVectorsEnabled && wind?.directionDeg != null && (
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
           color={windColor}
+          centerX={windZoneScreen.centerX}
+          centerY={windZoneScreen.centerY}
+          diameterPx={windZoneScreen.diameterPx}
         />
       )}
 
@@ -321,6 +462,19 @@ export default function MapScreen() {
         </Pressable>
         <Pressable
           onPress={() => {
+            setRthEnabled((v) => !v);
+            if (hapticsEnabled) void Haptics.selectionAsync();
+          }}
+          style={[styles.iconBtn, rthEnabled && styles.iconBtnRth]}
+        >
+          <SymbolView
+            name="arrow.uturn.backward.circle.fill"
+            size={17}
+            tintColor="#FFFFFF"
+          />
+        </Pressable>
+        <Pressable
+          onPress={() => {
             setWindVectorsEnabled((v) => !v);
             if (hapticsEnabled) void Haptics.selectionAsync();
           }}
@@ -330,21 +484,21 @@ export default function MapScreen() {
         </Pressable>
         <Pressable
           onPress={() => {
+            setSunRaysEnabled((v) => !v);
+            if (hapticsEnabled) void Haptics.selectionAsync();
+          }}
+          style={[styles.iconBtn, sunRaysEnabled && styles.iconBtnSun]}
+        >
+          <SymbolView name="sun.max.fill" size={17} tintColor="#FFFFFF" />
+        </Pressable>
+        <Pressable
+          onPress={() => {
             setRadarEnabled((v) => !v);
             if (hapticsEnabled) void Haptics.selectionAsync();
           }}
           style={[styles.iconBtn, radarEnabled && styles.iconBtnActive]}
         >
           <SymbolView name="cloud.rain.fill" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setAirportsEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, airportsEnabled && styles.iconBtnAirport]}
-        >
-          <SymbolView name="airplane" size={16} tintColor="#FFFFFF" />
         </Pressable>
         <Pressable
           onPress={() => {
@@ -372,7 +526,7 @@ export default function MapScreen() {
         </View>
       )}
 
-      {/* Bottom floating telemetry + RF range card */}
+      {/* Bottom floating telemetry card */}
       <View style={styles.bottomSheet}>
         <GlassCard contentStyle={styles.sheetContent}>
           <View style={styles.sheetTop}>
@@ -395,21 +549,34 @@ export default function MapScreen() {
               {rfEnabled && (
                 <Text style={styles.rfLine}>
                   {rfLoading && !rfCoverage
-                    ? 'Calcolo portata radio 3D sul terreno...'
+                    ? 'Calcolo portata radio 3D...'
                     : rfCoverage
-                      ? `Portata radio 3D: ${formatKm(rfCoverage.minRangeM)} – ${formatKm(rfCoverage.maxRangeM)}${
+                      ? `Radio 3D: ${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}${
                           rfCoverage.blockedDirectionsCount > 0
-                            ? ` · ${rfCoverage.blockedDirectionsCount} direzioni schermate`
-                            : ' · orizzonte libero'
+                            ? ` (${rfCoverage.blockedDirectionsCount} rilievi)`
+                            : ' (libero)'
                         }`
-                      : 'Portata radio 3D non disponibile'}
+                      : 'Radio 3D n/d'}
+                </Text>
+              )}
+
+              {rthEnvelope && (
+                <Text style={styles.rthLine}>
+                  RTH sicuro: controvento {formatKm(rthEnvelope.upwindRangeM)} · a favore{' '}
+                  {formatKm(rthEnvelope.downwindRangeM)}
+                </Text>
+              )}
+
+              {sunRays && (
+                <Text style={styles.sunLine}>
+                  Raggi sole: Alba {sunRays.riseLabel} · Tramonto {sunRays.setLabel}
                 </Text>
               )}
 
               {radarEnabled && (
                 <Text style={styles.radarLine}>
                   {radar
-                    ? `Radar pioggia live · aggiornato alle ${new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
+                    ? `Radar pioggia live · ${new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}`
@@ -475,7 +642,7 @@ export default function MapScreen() {
           )}
 
           <Text style={styles.disclaimer}>
-            Tieni premuto sulla mappa per spostare il punto · Area verde = portata radio 3D a {altitude} m.
+            Tieni premuto sulla mappa per spostare il punto · Verde = Radio 3D · Arancio = RTH sicuro · Oro = Sole.
           </Text>
         </GlassCard>
       </View>
@@ -535,14 +702,14 @@ const styles = StyleSheet.create({
   },
   topControls: {
     position: 'absolute',
-    top: 60,
+    top: 56,
     right: SPACING.md,
-    gap: 8,
+    gap: 7,
   },
   iconBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(15, 22, 34, 0.84)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -557,8 +724,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#248A3D',
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
-  iconBtnAirport: {
-    backgroundColor: '#C9342B',
+  iconBtnRth: {
+    backgroundColor: '#C97B08',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  iconBtnSun: {
+    backgroundColor: '#B58900',
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   toast: {
@@ -584,7 +755,7 @@ const styles = StyleSheet.create({
   },
   sheetContent: {
     padding: SPACING.md,
-    gap: SPACING.sm,
+    gap: 7,
   },
   sheetTop: {
     flexDirection: 'row',
@@ -593,7 +764,7 @@ const styles = StyleSheet.create({
   },
   sheetInfo: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   titleRow: {
     flexDirection: 'row',
@@ -620,6 +791,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#30D158',
+    fontVariant: ['tabular-nums'],
+  },
+  rthLine: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#FF9F0A',
+    fontVariant: ['tabular-nums'],
+  },
+  sunLine: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#FFD60A',
     fontVariant: ['tabular-nums'],
   },
   radarLine: {

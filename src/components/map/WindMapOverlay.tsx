@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -10,9 +10,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
-const DIAG = Math.ceil(Math.hypot(SCREEN_W, SCREEN_H));
-
 interface WindMapOverlayProps {
   /** Meteorological direction wind blows FROM (degrees, 0 = N, 90 = E) */
   windFromDeg: number;
@@ -20,13 +17,17 @@ interface WindMapOverlayProps {
   windSpeedKmh: number;
   /** Semantic tint color for the wind streaks */
   color?: string;
+  /** Screen-space X center of the active flight spot (px) */
+  centerX: number;
+  /** Screen-space Y center of the active flight spot (px) */
+  centerY: number;
+  /** Screen-space diameter of the local wind zone (px), scales with map zoom */
+  diameterPx: number;
 }
 
 interface ParticleSpec {
   id: number;
-  /** Cross-axis position inside rotated container */
   laneX: number;
-  /** Start offset along flow axis */
   startY: number;
   length: number;
   thickness: number;
@@ -65,36 +66,27 @@ function WindStreakParticle({
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.get();
-    // Fade smoothly in at start and out at end like Apple Weather wind particles
     const fade =
-      p < 0.15
-        ? p / 0.15
-        : p > 0.82
-          ? (1 - p) / 0.18
+      p < 0.18
+        ? p / 0.18
+        : p > 0.8
+          ? (1 - p) / 0.2
           : 1;
     return {
       opacity: fade * spec.opacity,
-      transform: [
-        { translateY: spec.startY - p * travelDist },
-      ],
+      transform: [{ translateY: spec.startY - p * travelDist }],
     };
   });
 
   const gradId = `wm-${spec.id}`;
 
   return (
-    <Animated.View
-      style={[
-        styles.particle,
-        { left: spec.laneX },
-        animStyle,
-      ]}
-    >
+    <Animated.View style={[styles.particle, { left: spec.laneX }, animStyle]}>
       <Svg width={Math.ceil(spec.thickness + 2)} height={spec.length}>
         <Defs>
           <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
-            <Stop offset="0.35" stopColor={color} stopOpacity="0.82" />
+            <Stop offset="0.38" stopColor={color} stopOpacity="0.82" />
             <Stop offset="1" stopColor={color} stopOpacity="0" />
           </LinearGradient>
         </Defs>
@@ -112,36 +104,36 @@ function WindStreakParticle({
 }
 
 /**
- * Apple Weather / Windy–style animated flowing wind streamlines overlay.
- * Rotates an oversized flow field to match the exact downwind bearing (windFromDeg + 180°)
- * so 32 glowing particles glide smoothly across the map at a speed proportional to windSpeedKmh.
+ * Geographically anchored animated wind flow zone around the active flight spot.
+ * Scales proportionally with map zoom (shrinks cleanly when zoomed out, never fills the whole screen).
  */
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
   windSpeedKmh,
   color = '#64D2FF',
+  centerX,
+  centerY,
+  diameterPx,
 }: WindMapOverlayProps) {
-  // In our unrotated container, particles travel UP (North = 0°).
-  // Rotating the container clockwise by `flowBearing` makes particles flow in `flowBearing`!
+  const clampedDiameter = Math.round(Math.max(44, Math.min(540, diameterPx)));
   const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
 
-  // Map wind speed (0..50+ km/h) to realistic travel duration (4200ms calm -> 1250ms gale)
   const clampedSpeed = Math.max(3, Math.min(55, windSpeedKmh));
-  const baseDuration = Math.round(4400 - (clampedSpeed / 55) * 3100);
-  const lengthBoost = Math.round((clampedSpeed / 55) * 44);
-  const travelDist = Math.round(DIAG * 0.42);
+  const baseDuration = Math.round(3200 - (clampedSpeed / 55) * 2100);
+  const travelDist = Math.round(clampedDiameter * 0.65);
 
   const particles = useMemo<ParticleSpec[]>(() => {
-    const count = 32;
+    const count = 20;
+    const baseLen = Math.max(18, Math.min(64, Math.round(clampedDiameter * 0.22)));
     return Array.from({ length: count }, (_, i) => {
       const col = (i + 0.5) / count;
-      const laneX = col * DIAG + ((i % 3) - 1) * 14;
-      const startY = ((i * 197 + 73) % (DIAG - 80)) + 40;
-      const length = 54 + (i % 4) * 14 + lengthBoost;
-      const thickness = i % 3 === 0 ? 2.4 : 1.7;
-      const duration = baseDuration + (i % 5) * 240;
-      const delay = (i * 170) % baseDuration;
-      const opacity = i % 3 === 0 ? 0.85 : 0.62;
+      const laneX = col * clampedDiameter;
+      const startY = ((i * 73 + 29) % Math.max(40, Math.round(clampedDiameter * 0.85))) + clampedDiameter * 0.15;
+      const length = Math.round(baseLen * (0.75 + (i % 3) * 0.2));
+      const thickness = i % 3 === 0 ? 2.2 : 1.5;
+      const duration = baseDuration + (i % 4) * 190;
+      const delay = (i * 150) % baseDuration;
+      const opacity = i % 3 === 0 ? 0.9 : 0.65;
       return {
         id: i,
         laneX,
@@ -153,30 +145,43 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
         opacity,
       };
     });
-  }, [baseDuration, lengthBoost]);
+  }, [baseDuration, clampedDiameter]);
+
+  if (diameterPx < 28) return null;
 
   return (
     <View style={styles.root} pointerEvents="none">
       <View
         style={[
-          styles.flowField,
+          styles.clipCircle,
           {
-            width: DIAG,
-            height: DIAG,
-            left: (SCREEN_W - DIAG) / 2,
-            top: (SCREEN_H - DIAG) / 2,
-            transform: [{ rotate: `${flowBearing}deg` }],
+            width: clampedDiameter,
+            height: clampedDiameter,
+            borderRadius: clampedDiameter / 2,
+            left: centerX - clampedDiameter / 2,
+            top: centerY - clampedDiameter / 2,
           },
         ]}
       >
-        {particles.map((spec) => (
-          <WindStreakParticle
-            key={spec.id}
-            spec={spec}
-            color={color}
-            travelDist={travelDist}
-          />
-        ))}
+        <View
+          style={[
+            styles.flowField,
+            {
+              width: clampedDiameter,
+              height: clampedDiameter,
+              transform: [{ rotate: `${flowBearing}deg` }],
+            },
+          ]}
+        >
+          {particles.map((spec) => (
+            <WindStreakParticle
+              key={spec.id}
+              spec={spec}
+              color={color}
+              travelDist={travelDist}
+            />
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -191,8 +196,14 @@ const styles = StyleSheet.create({
     left: 0,
     overflow: 'hidden',
   },
+  clipCircle: {
+    position: 'absolute',
+    overflow: 'hidden',
+  },
   flowField: {
     position: 'absolute',
+    top: 0,
+    left: 0,
   },
   particle: {
     position: 'absolute',

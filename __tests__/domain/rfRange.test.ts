@@ -1,7 +1,9 @@
 import {
   buildRfSamplingGrid,
   buildWindStreamlines,
+  computeRthPolygon,
   computeTerrainRfPolygon,
+  solarAzimuthDeg,
 } from '@/domain';
 
 describe('terrain-aware RF coverage & wind streamlines', () => {
@@ -39,5 +41,16 @@ describe('terrain-aware RF coverage & wind streamlines', () => {
     expect(lines[2].shaft).toHaveLength(2);
     // Wind from South (180°) flows North -> end latitude > start latitude
     expect(lines[2].shaft[1].latitude).toBeGreaterThan(lines[2].shaft[0].latitude);
+  });
+
+  it('computes asymmetrical RTH envelope (longer upwind than downwind) and valid solar azimuth', () => {
+    const rth = computeRthPolygon(AMELIA, 270, 22, 57.6, 34);
+    expect(rth.polygon).toHaveLength(36);
+    expect(rth.upwindRangeM).toBeGreaterThan(rth.downwindRangeM);
+
+    // Solar noon in summer in Italy should be roughly South (~180°)
+    const azNoon = solarAzimuthDeg(AMELIA, Date.UTC(2026, 5, 21, 11, 10));
+    expect(azNoon).toBeGreaterThan(150);
+    expect(azNoon).toBeLessThan(210);
   });
 });

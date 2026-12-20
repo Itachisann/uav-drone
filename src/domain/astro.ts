@@ -83,6 +83,27 @@ export function solarElevationDeg(point: GeoPoint, epochMs: number): number {
 }
 
 /**
+ * Computes solar compass azimuth (degrees clockwise from True North, 0..360°)
+ * at a given epoch and location.
+ */
+export function solarAzimuthDeg(point: GeoPoint, epochMs: number): number {
+  const lw = -point.longitude * DEG2RAD;
+  const phi = point.latitude * DEG2RAD;
+  const d = toDays(epochMs);
+  const m = solarMeanAnomaly(d);
+  const l = eclipticLongitude(m);
+  const dec = declination(l);
+  const ra = Math.atan2(Math.sin(l) * Math.cos(OBLIQUITY), Math.cos(l));
+  const sidereal = DEG2RAD * (280.16 + 360.9856235 * d) - lw;
+  const h = sidereal - ra;
+  const azFromSouth = Math.atan2(
+    Math.sin(h),
+    Math.cos(h) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)
+  );
+  return (((azFromSouth * RAD2DEG + 180) % 360) + 360) % 360;
+}
+
+/**
  * Computes daily solar ephemeris (sunrise, sunset, civil/nautical twilight,
  * golden hour [-4°..+6°], blue hour [-6°..-4°], solar noon) for a YYYY-MM-DD date.
  */
