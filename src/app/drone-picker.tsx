@@ -96,6 +96,10 @@ export default function DronePickerModal() {
           headerSearchBarOptions: {
             placement: 'stacked',
             placeholder: 'Cerca modello DJI (Mini, Air, Mavic, Lito...)',
+            textColor: '#ffffff',
+            tintColor: '#64D2FF',
+            headerIconColor: '#8e8e93',
+            hintTextColor: '#8e8e93',
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
             onCancelButtonPress: () => setQuery(''),

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Appearance, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +16,7 @@ import {
 import { COLORS } from '@/theme';
 
 const MODAL_BG = '#121826';
+Appearance.setColorScheme('dark');
 
 function AppBootstrap() {
   useAutoGpsLocation();
@@ -37,52 +39,54 @@ export default function RootLayout() {
         >
           <AppBootstrap />
           <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: COLORS.background as string },
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen
-              name="drone/[specId]"
-              options={{
-                headerShown: true,
-                title: 'Specifiche & Soglie',
-                headerBackTitle: 'Droni',
+          <ThemeProvider value={DarkTheme}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: COLORS.background as string },
               }}
-            />
-            <Stack.Screen
-              name="location-search"
-              options={{
-                presentation: 'formSheet',
-                sheetAllowedDetents: [0.8, 1.0],
-                sheetGrabberVisible: true,
-                headerShown: true,
-                headerShadowVisible: false,
-                title: 'Seleziona località',
-                headerTintColor: '#FFFFFF',
-                headerTitleStyle: { color: '#FFFFFF' },
-                headerStyle: { backgroundColor: MODAL_BG },
-                contentStyle: { backgroundColor: MODAL_BG },
-              }}
-            />
-            <Stack.Screen
-              name="drone-picker"
-              options={{
-                presentation: 'formSheet',
-                sheetAllowedDetents: [0.8, 1.0],
-                sheetGrabberVisible: true,
-                headerShown: true,
-                headerShadowVisible: false,
-                title: 'Scegli drone',
-                headerTintColor: '#FFFFFF',
-                headerTitleStyle: { color: '#FFFFFF' },
-                headerStyle: { backgroundColor: MODAL_BG },
-                contentStyle: { backgroundColor: MODAL_BG },
-              }}
-            />
-          </Stack>
+            >
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen
+                name="drone/[specId]"
+                options={{
+                  headerShown: true,
+                  title: 'Specifiche & Soglie',
+                  headerBackTitle: 'Droni',
+                }}
+              />
+              <Stack.Screen
+                name="location-search"
+                options={{
+                  presentation: 'formSheet',
+                  sheetAllowedDetents: [0.8, 1.0],
+                  sheetGrabberVisible: true,
+                  headerShown: true,
+                  headerShadowVisible: false,
+                  title: 'Seleziona località',
+                  headerTintColor: '#FFFFFF',
+                  headerTitleStyle: { color: '#FFFFFF' },
+                  headerStyle: { backgroundColor: MODAL_BG },
+                  contentStyle: { backgroundColor: MODAL_BG },
+                }}
+              />
+              <Stack.Screen
+                name="drone-picker"
+                options={{
+                  presentation: 'formSheet',
+                  sheetAllowedDetents: [0.8, 1.0],
+                  sheetGrabberVisible: true,
+                  headerShown: true,
+                  headerShadowVisible: false,
+                  title: 'Scegli drone',
+                  headerTintColor: '#FFFFFF',
+                  headerTitleStyle: { color: '#FFFFFF' },
+                  headerStyle: { backgroundColor: MODAL_BG },
+                  contentStyle: { backgroundColor: MODAL_BG },
+                }}
+              />
+            </Stack>
+          </ThemeProvider>
         </PersistQueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

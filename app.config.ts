@@ -10,7 +10,7 @@ const config: ExpoConfig = {
   version: pkg.version,
   orientation: 'portrait',
   icon: './assets/icon.png',
-  userInterfaceStyle: 'automatic',
+  userInterfaceStyle: 'dark',
   ios: {
     bundleIdentifier: isDev ? 'it.vitor.uavdrone.dev' : 'it.vitor.uavdrone',
     supportsTablet: false,

@@ -148,6 +148,10 @@ export default function LocationSearchModal() {
           headerSearchBarOptions: {
             placement: 'stacked',
             placeholder: 'Via, civico, comune o località...',
+            textColor: '#ffffff',
+            tintColor: '#64D2FF',
+            headerIconColor: '#8e8e93',
+            hintTextColor: '#8e8e93',
             hideWhenScrolling: false,
             onChangeText: (event) => handleQueryChange(event.nativeEvent.text),
             onCancelButtonPress: () => handleQueryChange(''),
