@@ -184,13 +184,11 @@ export function MetricGrid({
         {sun ? (
           <View style={styles.sunLines}>
             <View style={styles.sunRow}>
-              <SymbolView name="sunrise.fill" size={12} tintColor="#FFD60A" />
-              <Text style={styles.sunLabel}>Alba</Text>
+              <SymbolView name="sunrise.fill" size={16} tintColor="#FFD60A" />
               <Text style={styles.sunTime}>{formatHHMM(sun.sunrise)}</Text>
             </View>
             <View style={styles.sunRow}>
-              <SymbolView name="sunset.fill" size={12} tintColor="#FF9F0A" />
-              <Text style={styles.sunLabel}>Tramonto</Text>
+              <SymbolView name="sunset.fill" size={16} tintColor="#FF9F0A" />
               <Text style={styles.sunTime}>{formatHHMM(sun.sunset)}</Text>
             </View>
           </View>
@@ -266,18 +264,13 @@ const styles = StyleSheet.create({
   sunRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-  },
-  sunLabel: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '500',
-    color: COLORS.secondaryLabel,
+    gap: 8,
   },
   sunTime: {
-    fontSize: 14,
+    fontSize: 19,
     fontWeight: '700',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
+    lineHeight: 22,
   },
 });
