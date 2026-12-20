@@ -544,7 +544,7 @@ export function DayTimelineScrubber({
           </Text>
           {moment.resolution === '15min' && (
             <View style={styles.nowcastPill}>
-              <Text style={styles.nowcastPillText}>15 min</Text>
+              <Text style={styles.nowcastPillText}>Nowcast</Text>
             </View>
           )}
         </View>

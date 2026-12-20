@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   computeVerdict,
   findFlyableWindows,
+  formatLocalIsoMinute,
+  interpolateAtEpoch,
   type AltitudeAGL,
   type DailySun,
   type FlightVerdict,
@@ -59,11 +61,21 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     return idx >= 0 ? hourly[idx] : null;
   }, [forecastQuery.data?.hourly, nowMs]);
 
+  const targetSun = useMemo(() => {
+    const daily = forecastQuery.data?.daily ?? [];
+    const dateKey = formatLocalIsoMinute(targetMs).slice(0, 10);
+    return daily.find((d) => d.date === dateKey) ?? null;
+  }, [forecastQuery.data?.daily, targetMs]);
+
   const currentHour = useMemo(() => {
     const hourly = forecastQuery.data?.hourly ?? [];
+    if (hourly.length === 0) return null;
+    const minutely15 = forecastQuery.data?.minutely15 ?? [];
+    const interpolated = interpolateAtEpoch(targetMs, hourly, minutely15, targetSun);
+    if (interpolated) return interpolated.point;
     const idx = findClosestHourIndex(hourly, targetMs);
     return idx >= 0 ? hourly[idx] : null;
-  }, [forecastQuery.data?.hourly, targetMs]);
+  }, [forecastQuery.data?.hourly, forecastQuery.data?.minutely15, targetMs, targetSun]);
 
   const localStationQuery = useLocalStation(
     location,
