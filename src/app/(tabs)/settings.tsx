@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -21,7 +22,8 @@ import {
   type WindUnit,
 } from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
-import { clearQueryCache, getQueryCacheSizeBytes } from '@/lib/queryClient';
+import { getSynopticToken, setSynopticToken } from '@/api';
+import { clearQueryCache, getQueryCacheSizeBytes, queryClient } from '@/lib/queryClient';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
@@ -55,10 +57,33 @@ export default function SettingsScreen() {
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
 
   const [cacheKb, setCacheKb] = useState<number>(0);
+  const [synopticToken, setSynopticTokenInput] = useState('');
+  const [synopticSaved, setSynopticSaved] = useState(false);
 
   useEffect(() => {
     void getQueryCacheSizeBytes().then((bytes) => setCacheKb(Math.round(bytes / 1024)));
+    void getSynopticToken().then((t) => {
+      if (t) {
+        setSynopticTokenInput(t);
+        setSynopticSaved(true);
+      }
+    });
   }, []);
+
+  const handleSaveSynoptic = async () => {
+    await setSynopticToken(synopticToken);
+    setSynopticSaved(synopticToken.trim().length > 0);
+    await queryClient.invalidateQueries({ queryKey: ['local-station'] });
+    if (hapticsEnabled) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    Alert.alert(
+      'Synoptic Data',
+      synopticToken.trim()
+        ? 'Token salvato nel Keychain iOS. Le stazioni DPC/ISPRA/Synoptic sono ora attive.'
+        : 'Token rimosso. Rimane attiva la rete gratuita Italia Meteo Network.'
+    );
+  };
 
   const handleClearCache = () => {
     Alert.alert(
@@ -196,12 +221,34 @@ export default function SettingsScreen() {
 
           <View style={[styles.switchRow, styles.divider]}>
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>Dati aeronautici METAR</Text>
+              <Text style={styles.rowTitle}>Dati aeronautici METAR (entro 20 km)</Text>
               <Text style={styles.rowSub}>
-                Mostra vento osservato dalla stazione ICAO italiana più vicina
+                Mostra il METAR solo se un aeroporto italiano è nel raggio di 20 km
               </Text>
             </View>
             <Switch value={enableMetar} onValueChange={setEnableMetar} />
+          </View>
+
+          <View style={[styles.tokenBlock, styles.divider]}>
+            <Text style={styles.rowTitle}>Token Synoptic Data (opzionale, gratuito)</Text>
+            <Text style={styles.rowSub}>
+              Aggiunge stazioni Protezione Civile / ISPRA / MADIS oltre a Italia Meteo Network
+              {synopticSaved ? ' · Attivo' : ''}
+            </Text>
+            <View style={styles.tokenRow}>
+              <TextInput
+                style={styles.tokenInput}
+                value={synopticToken}
+                onChangeText={setSynopticTokenInput}
+                placeholder="Incolla token Synoptic..."
+                placeholderTextColor={COLORS.tertiaryLabel as string}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable onPress={() => void handleSaveSynoptic()} style={styles.saveBtn}>
+                <Text style={styles.saveBtnText}>Salva</Text>
+              </Pressable>
+            </View>
           </View>
 
           <View style={[styles.switchRow, styles.divider]}>
@@ -318,5 +365,35 @@ const styles = StyleSheet.create({
   infoDisclaimer: {
     fontSize: 11,
     color: COLORS.tertiaryLabel,
+  },
+  tokenBlock: {
+    paddingTop: SPACING.md,
+    gap: SPACING.xs,
+  },
+  tokenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
+  },
+  tokenInput: {
+    flex: 1,
+    backgroundColor: COLORS.tertiaryBackground,
+    color: COLORS.label,
+    borderRadius: 10,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 9,
+    fontSize: 14,
+  },
+  saveBtn: {
+    backgroundColor: '#0A84FF',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

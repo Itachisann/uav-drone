@@ -44,11 +44,19 @@ function parseClouds(
     }));
 }
 
+export const MAX_METAR_DISTANCE_KM = 20;
+
 export async function fetchMetar(
   point: GeoPoint,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  maxDistanceKm = MAX_METAR_DISTANCE_KM
 ): Promise<Metar | null> {
-  const nearest = findNearestStations(point, 4);
+  const nearest = findNearestStations(point, 4).filter(
+    (s) => haversineKm(point, s) <= maxDistanceKm
+  );
+  if (nearest.length === 0) {
+    return null;
+  }
   const ids = nearest.map((s) => s.icao).join(',');
 
   let rawList: unknown[] = [];
@@ -124,7 +132,8 @@ export async function fetchMetar(
 
   if (parsed.length === 0) return null;
   parsed.sort((a, b) => a.distanceKm - b.distanceKm);
-  return parsed[0];
+  const closest = parsed[0];
+  return closest.distanceKm <= maxDistanceKm ? closest : null;
 }
 
 export async function fetchTaf(

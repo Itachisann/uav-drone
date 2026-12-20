@@ -134,6 +134,23 @@ export interface Taf {
   raw: string;
 }
 
+export interface LocalStationObservation {
+  id: string;
+  name: string;
+  network: 'ITALIA_METEO_NETWORK' | 'SYNOPTIC';
+  distanceKm: number;
+  altitudeM: number | null;
+  observedAt: number;
+  windKmh: number | null;
+  gustKmh: number | null;
+  windDirDeg: number | null;
+  temperatureC: number | null;
+  humidityPct: number | null;
+  pressureHpa: number | null;
+  rainRateMmH: number | null;
+  attribution: string;
+}
+
 export interface GnssEstimate {
   epochMs: number;
   maskDeg: number;

@@ -1,0 +1,189 @@
+import * as SecureStore from 'expo-secure-store';
+import { z } from 'zod';
+import {
+  haversineKm,
+  isReliableStationObservation,
+  msToKmh,
+  type GeoPoint,
+  type LocalStationObservation,
+} from '@/domain';
+import { fetchJson } from './http';
+
+export const SYNOPTIC_TOKEN_KEY = 'uav-drone:synoptic-token';
+export const MAX_LOCAL_STATION_KM = 25;
+
+const ITALIA_METEO_NETWORK_URL = 'https://italiameteonetwork.it/api/v1/stazioni';
+
+const ImnStationSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  name: z.string(),
+  lat: z.number(),
+  lon: z.number(),
+  altitude: z.number().nullable().optional(),
+  status: z.string().optional(),
+  ts: z.number().nullable().optional(),
+  temp: z.number().nullable().optional(),
+  hum: z.number().nullable().optional(),
+  press: z.number().nullable().optional(),
+  wind: z.number().nullable().optional(),
+  gust: z.number().nullable().optional(),
+  wdir: z.number().nullable().optional(),
+  rain_rate: z.number().nullable().optional(),
+});
+
+const ImnResponseSchema = z.object({
+  stazioni: z.array(ImnStationSchema).default([]),
+});
+
+export async function getSynopticToken(): Promise<string | null> {
+  try {
+    const val = await SecureStore.getItemAsync(SYNOPTIC_TOKEN_KEY);
+    return val?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setSynopticToken(token: string | null): Promise<void> {
+  const cleaned = token?.trim() ?? '';
+  if (!cleaned) {
+    await SecureStore.deleteItemAsync(SYNOPTIC_TOKEN_KEY);
+  } else {
+    await SecureStore.setItemAsync(SYNOPTIC_TOKEN_KEY, cleaned);
+  }
+}
+
+async function fetchItaliaMeteoNetwork(
+  point: GeoPoint,
+  signal?: AbortSignal
+): Promise<LocalStationObservation[]> {
+  const raw = await fetchJson<unknown>(ITALIA_METEO_NETWORK_URL, {
+    signal,
+    retries: 1,
+    timeoutMs: 10000,
+  });
+  const parsed = ImnResponseSchema.parse(raw);
+
+  const out: LocalStationObservation[] = [];
+  for (const s of parsed.stazioni) {
+    if (s.status && s.status.toUpperCase() !== 'ON') continue;
+    const dist = haversineKm(point, { latitude: s.lat, longitude: s.lon });
+    if (dist > MAX_LOCAL_STATION_KM) continue;
+
+    out.push({
+      id: `imn-${s.id}`,
+      name: s.name,
+      network: 'ITALIA_METEO_NETWORK',
+      distanceKm: Math.round(dist * 10) / 10,
+      altitudeM: s.altitude ?? null,
+      observedAt: s.ts != null ? s.ts * 1000 : Date.now(),
+      windKmh: s.wind ?? null,
+      gustKmh: s.gust ?? null,
+      windDirDeg: s.wdir ?? null,
+      temperatureC: s.temp ?? null,
+      humidityPct: s.hum ?? null,
+      pressureHpa: s.press ?? null,
+      rainRateMmH: s.rain_rate ?? null,
+      attribution: 'Italia Meteo Network (CC BY 4.0)',
+    });
+  }
+
+  return out;
+}
+
+async function fetchSynoptic(
+  point: GeoPoint,
+  token: string,
+  signal?: AbortSignal
+): Promise<LocalStationObservation[]> {
+  // Radius in miles (~16 miles = 25.7 km)
+  const params = new URLSearchParams({
+    token,
+    radius: `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)},16`,
+    vars: 'wind_speed,wind_gust,wind_direction,air_temp,relative_humidity,sea_level_pressure',
+    units: 'metric',
+    status: 'active',
+  });
+
+  const url = `https://api.synopticdata.com/v2/stations/latest?${params.toString()}`;
+  const raw = await fetchJson<any>(url, { signal, retries: 1, timeoutMs: 10000 });
+  const stations: any[] = Array.isArray(raw?.STATION) ? raw.STATION : [];
+
+  const out: LocalStationObservation[] = [];
+  for (const st of stations) {
+    const lat = Number(st.LATITUDE);
+    const lon = Number(st.LONGITUDE);
+    if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+    const dist = haversineKm(point, { latitude: lat, longitude: lon });
+    if (dist > MAX_LOCAL_STATION_KM) continue;
+
+    const obs = st.OBSERVATIONS ?? {};
+    const windMs = obs.wind_speed_value_1?.value;
+    const gustMs = obs.wind_gust_value_1?.value;
+    const wdir = obs.wind_direction_value_1?.value;
+    const temp = obs.air_temp_value_1?.value;
+    const hum = obs.relative_humidity_value_1?.value;
+    const pressPa = obs.sea_level_pressure_value_1d?.value;
+    const dateStr =
+      obs.wind_speed_value_1?.date_time ?? obs.air_temp_value_1?.date_time;
+    const observedAt = dateStr ? Date.parse(dateStr) : Date.now();
+
+    out.push({
+      id: `syn-${st.STID ?? st.ID}`,
+      name: st.NAME || st.STID || 'Stazione locale',
+      network: 'SYNOPTIC',
+      distanceKm: Math.round(dist * 10) / 10,
+      altitudeM: st.ELEVATION != null ? Math.round(Number(st.ELEVATION) * 0.3048) : null,
+      observedAt: Number.isNaN(observedAt) ? Date.now() : observedAt,
+      windKmh: typeof windMs === 'number' ? Math.round(msToKmh(windMs) * 10) / 10 : null,
+      gustKmh: typeof gustMs === 'number' ? Math.round(msToKmh(gustMs) * 10) / 10 : null,
+      windDirDeg: typeof wdir === 'number' ? wdir : null,
+      temperatureC: typeof temp === 'number' ? temp : null,
+      humidityPct: typeof hum === 'number' ? hum : null,
+      pressureHpa: typeof pressPa === 'number' ? Math.round(pressPa / 100) : null,
+      rainRateMmH: null,
+      attribution: 'Synoptic Data (DPC / ISPRA / Mesonet)',
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Fetches nearest reliable real-time local station within 25 km by combining
+ * Synoptic Data (if user token is stored) and Italia Meteo Network (free, no key),
+ * then filtering out stale or anomalous PWS sensors.
+ */
+export async function fetchNearestLocalStation(
+  point: GeoPoint,
+  modelWind10Kmh: number | null,
+  signal?: AbortSignal
+): Promise<LocalStationObservation | null> {
+  const token = await getSynopticToken();
+
+  const tasks: Promise<LocalStationObservation[]>[] = [
+    fetchItaliaMeteoNetwork(point, signal),
+  ];
+  if (token) {
+    tasks.push(fetchSynoptic(point, token, signal));
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const candidates: LocalStationObservation[] = [];
+  for (const r of settled) {
+    if (r.status === 'fulfilled') {
+      candidates.push(...r.value);
+    }
+  }
+
+  const reliable = candidates.filter((obs) =>
+    isReliableStationObservation(obs, {
+      maxDistanceKm: MAX_LOCAL_STATION_KM,
+      modelWind10Kmh,
+    })
+  );
+
+  if (reliable.length === 0) return null;
+  reliable.sort((a, b) => a.distanceKm - b.distanceKm);
+  return reliable[0];
+}

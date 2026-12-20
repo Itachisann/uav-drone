@@ -6,3 +6,4 @@ export * from './noaa';
 export * from './aviationWeather';
 export * from './celestrak';
 export * from './droneCatalog';
+export * from './localStations';

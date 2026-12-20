@@ -3,4 +3,5 @@ export * from './useForecast';
 export * from './useKp';
 export * from './useMetar';
 export * from './useGnss';
+export * from './useLocalStation';
 export * from './useFlightDashboard';

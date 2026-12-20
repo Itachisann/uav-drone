@@ -13,6 +13,7 @@ import { useActiveDrone } from './useDroneCatalog';
 import { useForecast } from './useForecast';
 import { useGnss } from './useGnss';
 import { useKp } from './useKp';
+import { useLocalStation } from './useLocalStation';
 import { useMetar } from './useMetar';
 
 function findClosestHourIndex(hourly: readonly HourlyPoint[], targetMs: number): number {
@@ -57,6 +58,11 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     const idx = findClosestHourIndex(hourly, targetMs);
     return idx >= 0 ? hourly[idx] : null;
   }, [forecastQuery.data?.hourly, targetMs]);
+
+  const localStationQuery = useLocalStation(
+    location,
+    currentHour?.wind[10]?.speedKmh ?? null
+  );
 
   const currentKp = useMemo(() => {
     const samples = kpQuery.data?.samples ?? [];
@@ -145,6 +151,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
       forecastQuery.refetch(),
       kpQuery.refetch(),
       metarQuery.refetch(),
+      localStationQuery.refetch(),
     ]);
   };
 
@@ -158,6 +165,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     kp: kpQuery.data ?? null,
     currentKp,
     metar: metarQuery.data ?? null,
+    localStation: localStationQuery.data ?? null,
     gnss,
     currentHour,
     currentSun,

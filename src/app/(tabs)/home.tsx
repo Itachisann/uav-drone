@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
+import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
 import { StatusHero } from '@/components/dashboard/StatusHero';
@@ -36,6 +37,7 @@ export default function DashboardScreen() {
     forecast,
     currentKp,
     metar,
+    localStation,
     gnss,
     currentHour,
     verdict,
@@ -128,6 +130,10 @@ export default function DashboardScreen() {
               kp={currentKp}
               gnss={gnss}
             />
+
+            {localStation && (
+              <LocalStationCard station={localStation} windUnit={windUnit} />
+            )}
 
             {metar && <MetarCard metar={metar} windUnit={windUnit} />}
 
