@@ -124,9 +124,8 @@ export default function ForecastScreen() {
               windUnit={windUnit}
               selectedDate={selectedDate}
               onSelectDay={(dateIso, middayEpochMs) => {
-                const next = dateIso === todayDate ? nowMs : middayEpochMs;
                 setScrubEpochMs(undefined);
-                setSelectedEpochMs(next);
+                setSelectedEpochMs(dateIso === todayDate ? undefined : middayEpochMs);
               }}
             />
 
@@ -147,6 +146,10 @@ export default function ForecastScreen() {
               onChangeEpochMs={(ms) => {
                 setScrubEpochMs(undefined);
                 setSelectedEpochMs(ms);
+              }}
+              onResetToNow={() => {
+                setScrubEpochMs(undefined);
+                setSelectedEpochMs(undefined);
               }}
             />
 

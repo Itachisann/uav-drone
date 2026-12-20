@@ -154,6 +154,7 @@ export default function DashboardScreen() {
                 nowMs={nowMs}
                 hapticsEnabled={hapticsEnabled}
                 onChangeEpochMs={(ms) => setScrubEpochMs(ms)}
+                onResetToNow={() => setScrubEpochMs(undefined)}
               />
             )}
 

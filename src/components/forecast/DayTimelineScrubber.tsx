@@ -58,6 +58,7 @@ interface DayTimelineScrubberProps {
   hapticsEnabled?: boolean;
   onScrubEpochMs?: (epochMs: number) => void;
   onChangeEpochMs: (epochMs: number) => void;
+  onResetToNow?: () => void;
 }
 
 const CHART_HEIGHT = 112;
@@ -221,6 +222,7 @@ export function DayTimelineScrubber({
   hapticsEnabled = true,
   onScrubEpochMs,
   onChangeEpochMs,
+  onResetToNow,
 }: DayTimelineScrubberProps) {
   const [chartWidth, setChartWidth] = useState(300);
 
@@ -372,9 +374,14 @@ export function DayTimelineScrubber({
   const handleCommitMinute = useCallback(
     (min: number) => {
       setLocalMinute(min);
-      onChangeEpochMs(dayStartMs + min * 60_000);
+      const nextMs = dayStartMs + min * 60_000;
+      if (isToday && onResetToNow && Math.abs(nextMs - nowMs) < 90_000) {
+        onResetToNow();
+      } else {
+        onChangeEpochMs(nextMs);
+      }
     },
-    [dayStartMs, onChangeEpochMs]
+    [dayStartMs, isToday, nowMs, onChangeEpochMs, onResetToNow]
   );
 
   // Pure UI-thread gestures: thumb & playhead move at 120fps with zero bridge lag!
@@ -542,11 +549,6 @@ export function DayTimelineScrubber({
           <Text style={styles.sectionTitle}>
             {formatDayTitle(selectedDate, nowMs)} · {altitude} m · {windUnitLabel(windUnit)}
           </Text>
-          {moment.resolution === '15min' && (
-            <View style={styles.nowcastPill}>
-              <Text style={styles.nowcastPillText}>Nowcast</Text>
-            </View>
-          )}
         </View>
 
         {showNowButton && (
@@ -558,7 +560,11 @@ export function DayTimelineScrubber({
               progressSV.set(nowMin / MINUTES_IN_DAY);
               lastMinuteSV.set(nowMin);
               setLocalMinute(nowMin);
-              onChangeEpochMs(nowMs);
+              if (onResetToNow) {
+                onResetToNow();
+              } else {
+                onChangeEpochMs(nowMs);
+              }
               if (hapticsEnabled) void Haptics.selectionAsync();
             }}
             style={styles.nowBtn}
@@ -727,17 +733,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     color: COLORS.secondaryLabel,
-  },
-  nowcastPill: {
-    backgroundColor: 'rgba(100, 210, 255, 0.2)',
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 7,
-    paddingVertical: 1.5,
-  },
-  nowcastPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64D2FF',
   },
   nowBtn: {
     backgroundColor: 'rgba(255, 255, 255, 0.16)',

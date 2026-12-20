@@ -50,7 +50,12 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    const id = setInterval(() => {
+      const next = Date.now();
+      setNowMs((prev) =>
+        Math.floor(next / 60_000) !== Math.floor(prev / 60_000) ? next : prev
+      );
+    }, 5_000);
     return () => clearInterval(id);
   }, []);
   const targetMs = selectedEpochMs ?? nowMs;
