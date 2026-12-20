@@ -5,9 +5,11 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   convertWind,
+  formatWind,
   windUnitLabel,
   wmoToSymbolAndColor,
   type AltitudeAGL,
+  type FlightLimits,
   type FlightVerdict,
   type HourlyPoint,
   type WindUnit,
@@ -19,6 +21,9 @@ interface HourlyStripProps {
   verdicts: readonly FlightVerdict[];
   altitude: AltitudeAGL;
   windUnit: WindUnit;
+  droneName: string;
+  limits: FlightLimits;
+  nowEpochMs: number;
   selectedEpochMs: number;
   onSelectHour: (epochMs: number) => void;
 }
@@ -28,6 +33,9 @@ export function HourlyStrip({
   verdicts,
   altitude,
   windUnit,
+  droneName,
+  limits,
+  nowEpochMs,
   selectedEpochMs,
   onSelectHour,
 }: HourlyStripProps) {
@@ -45,8 +53,13 @@ export function HourlyStrip({
             PREVISIONI ORARIE · {altitude} m AGL
           </Text>
         </View>
-        <Text style={styles.unitHint}>{windUnitLabel(windUnit)}</Text>
+        <Text style={styles.unitHint}>Vento / Raff. ({windUnitLabel(windUnit)})</Text>
       </View>
+
+      <Text style={styles.subHint}>
+        Semaforo per {droneName} (max {formatWind(limits.maxWindKmh, windUnit)}, raffiche{' '}
+        {formatWind(limits.maxGustKmh, windUnit)})
+      </Text>
 
       <FlatList
         horizontal
@@ -54,10 +67,11 @@ export function HourlyStrip({
         keyExtractor={(item) => String(item.epochMs)}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.list}
-        renderItem={({ item, index }) => {
+        renderItem={({ item }) => {
           const v = verdictByEpoch.get(item.epochMs);
           const status = v?.status ?? 'GO';
           const selected = item.epochMs === selectedEpochMs;
+          const isNow = item.epochMs === nowEpochMs;
           const wind = item.wind[altitude];
           const speed =
             wind?.speedKmh != null
@@ -69,7 +83,7 @@ export function HourlyStrip({
               : '—';
           const rainPct = item.precipitationProbabilityPct ?? 0;
           const icon = wmoToSymbolAndColor(item.weatherCode, item.isDay);
-          const hourLabel = index === 0 ? 'Adesso' : item.time.slice(11, 13);
+          const hourLabel = isNow ? 'Adesso' : item.time.slice(11, 16);
 
           return (
             <Pressable
@@ -77,10 +91,7 @@ export function HourlyStrip({
                 onSelectHour(item.epochMs);
                 void Haptics.selectionAsync();
               }}
-              style={[
-                styles.col,
-                selected && styles.colSelected,
-              ]}
+              style={[styles.col, selected && styles.colSelected]}
             >
               <Text style={[styles.hour, selected && styles.hourSelected]}>
                 {hourLabel}
@@ -104,7 +115,7 @@ export function HourlyStrip({
               />
 
               <Text style={styles.wind}>{speed}</Text>
-              <Text style={styles.gust}>R{gust}</Text>
+              <Text style={styles.gust}>Raff. {gust}</Text>
             </Pressable>
           );
         }}
@@ -116,7 +127,7 @@ export function HourlyStrip({
 const styles = StyleSheet.create({
   card: {
     padding: SPACING.md,
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -141,12 +152,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.tertiaryLabel,
   },
+  subHint: {
+    fontSize: 11,
+    color: COLORS.tertiaryLabel,
+    marginBottom: 2,
+  },
   list: {
     gap: 4,
     paddingTop: 2,
   },
   col: {
-    width: 58,
+    width: 66,
     alignItems: 'center',
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.md,
@@ -156,7 +172,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(10, 132, 255, 0.16)',
   },
   hour: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
@@ -192,7 +208,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   gust: {
-    fontSize: 11,
+    fontSize: 10,
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },

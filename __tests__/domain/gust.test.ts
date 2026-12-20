@@ -1,4 +1,5 @@
 import {
+  buildWindProfile10m,
   TERRAIN_Z0,
   counihanAlpha,
   effectiveAlpha,
@@ -91,5 +92,27 @@ describe('gust & wind profile math', () => {
   it('derives effective alpha from 10m and 80m winds', () => {
     expect(effectiveAlpha(10, 20, 80)).toBeCloseTo(Math.log(2) / Math.log(8), 4);
     expect(effectiveAlpha(1, 5, 80)).toBeNull();
+  });
+
+  it('builds a continuous 10m-step altitude profile (18 bands from 10m to 180m)', () => {
+    const profile = buildWindProfile10m(
+      {
+        10: { speedKmh: 12, gustKmh: 20, directionDeg: 180 },
+        80: { speedKmh: 18, gustKmh: 28, directionDeg: 190 },
+        120: { speedKmh: 22, gustKmh: 33, directionDeg: 195 },
+        180: { speedKmh: 26, gustKmh: 38, directionDeg: 200 },
+      },
+      TERRAIN_Z0.open
+    );
+
+    expect(profile).toHaveLength(18);
+    expect(profile[0].altitudeM).toBe(10);
+    expect(profile[0].isNativeLevel).toBe(true);
+    expect(profile[4].altitudeM).toBe(50);
+    expect(profile[4].isNativeLevel).toBe(false);
+    expect(profile[4].speedKmh).toBeGreaterThan(12);
+    expect(profile[4].speedKmh).toBeLessThan(18);
+    expect(profile[17].altitudeM).toBe(180);
+    expect(profile[17].isNativeLevel).toBe(true);
   });
 });

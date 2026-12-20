@@ -35,7 +35,8 @@ interface DaySummary {
   minWindKmh: number;
   maxGustKmh: number;
   bestStatus: FlightStatus;
-  flyableHours: number;
+  okHours: number;
+  cautionHours: number;
 }
 
 export function DailyForecastCard({
@@ -66,7 +67,7 @@ export function DailyForecastCard({
       const label =
         date === todayKey
           ? 'Oggi'
-          : d.toLocaleDateString('it-IT', { weekday: 'short' });
+          : d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' });
 
       const daytime = items.filter((h) => h.isDay);
       const refItems = daytime.length > 0 ? daytime : items;
@@ -75,9 +76,8 @@ export function DailyForecastCard({
       let minWind = Infinity;
       let maxGust = 0;
       let maxRain = 0;
-      let hasGo = false;
-      let hasCaution = false;
-      let flyableHours = 0;
+      let okHours = 0;
+      let cautionHours = 0;
 
       for (const h of refItems) {
         const w = h.wind[altitude];
@@ -87,20 +87,12 @@ export function DailyForecastCard({
           maxRain = h.precipitationProbabilityPct ?? 0;
         }
         const st = verdictByEpoch.get(h.epochMs)?.status ?? 'GO';
-        if (st === 'GO') {
-          hasGo = true;
-          flyableHours += 1;
-        } else if (st === 'CAUTION') {
-          hasCaution = true;
-          flyableHours += 1;
-        }
+        if (st === 'GO') okHours += 1;
+        else if (st === 'CAUTION') cautionHours += 1;
       }
 
-      const bestStatus: FlightStatus = hasGo
-        ? 'GO'
-        : hasCaution
-          ? 'CAUTION'
-          : 'NO_GO';
+      const bestStatus: FlightStatus =
+        okHours > 0 ? 'GO' : cautionHours > 0 ? 'CAUTION' : 'NO_GO';
 
       out.push({
         date,
@@ -111,7 +103,8 @@ export function DailyForecastCard({
         minWindKmh: minWind === Infinity ? 0 : minWind,
         maxGustKmh: maxGust,
         bestStatus,
-        flyableHours,
+        okHours,
+        cautionHours,
       });
     }
 
@@ -119,20 +112,40 @@ export function DailyForecastCard({
   }, [hourly, verdicts, altitude]);
 
   const weekMax = Math.max(
-    limits.maxGustKmh * 1.2,
+    limits.maxGustKmh * 1.25,
     ...summaries.map((s) => s.maxGustKmh),
     35
   );
+  const gustLimitPct = Math.min(100, (limits.maxGustKmh / weekMax) * 100);
 
   return (
     <GlassCard contentStyle={styles.card}>
       <View style={styles.sectionHeader}>
         <View style={styles.sectionHeaderLeft}>
           <SymbolView name="calendar" size={13} tintColor={COLORS.secondaryLabel} />
-          <Text style={styles.sectionTitle}>PREVISIONI 7 GIORNI</Text>
+          <Text style={styles.sectionTitle}>PREVISIONI 7 GIORNI · {altitude} m</Text>
         </View>
-        <Text style={styles.unitHint}>
-          Vento–Raffiche ({windUnitLabel(windUnit)})
+        <Text style={styles.unitHint}>{windUnitLabel(windUnit)}</Text>
+      </View>
+
+      <Text style={styles.subHint}>
+        Tocca un giorno per esplorarlo · Tacca rossa = limite raffiche del tuo drone
+      </Text>
+
+      {/* Column legend */}
+      <View style={styles.colHeader}>
+        <Text style={[styles.colHeaderText, { width: 64 }]}>Giorno</Text>
+        <Text style={[styles.colHeaderText, { width: 34, textAlign: 'center' }]}>
+          Meteo
+        </Text>
+        <Text style={[styles.colHeaderText, { width: 32, textAlign: 'right' }]}>
+          Min
+        </Text>
+        <Text style={[styles.colHeaderText, { flex: 1, textAlign: 'center' }]}>
+          Range vento → raffiche
+        </Text>
+        <Text style={[styles.colHeaderText, { width: 38, textAlign: 'left' }]}>
+          Raff.
         </Text>
       </View>
 
@@ -140,11 +153,20 @@ export function DailyForecastCard({
         const isSelected = day.date === selectedDate;
         const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
         const leftPct = Math.min(92, (day.minWindKmh / weekMax) * 100);
-        const rightPct = Math.min(100, Math.max(leftPct + 8, (day.maxGustKmh / weekMax) * 100));
-        const barColor = STATUS_COLORS[day.bestStatus].solid;
+        const rightPct = Math.min(
+          100,
+          Math.max(leftPct + 8, (day.maxGustKmh / weekMax) * 100)
+        );
+        const statusColor = STATUS_COLORS[day.bestStatus].solid;
 
         const minDisp = Math.round(convertWind(day.minWindKmh, windUnit));
         const maxDisp = Math.round(convertWind(day.maxGustKmh, windUnit));
+        const hoursLabel =
+          day.okHours > 0
+            ? `${day.okHours} h OK`
+            : day.cautionHours > 0
+              ? `${day.cautionHours} h caut.`
+              : 'No volo';
 
         return (
           <Pressable
@@ -159,12 +181,15 @@ export function DailyForecastCard({
               isSelected && styles.rowSelected,
             ]}
           >
-            {/* Day name */}
-            <Text style={[styles.dayLabel, isSelected && styles.dayLabelSelected]}>
-              {day.label}
-            </Text>
+            <View style={styles.dayCol}>
+              <Text style={[styles.dayLabel, isSelected && styles.dayLabelSelected]}>
+                {day.label}
+              </Text>
+              <Text style={[styles.hoursTag, { color: statusColor }]}>
+                {hoursLabel}
+              </Text>
+            </View>
 
-            {/* Weather icon + rain % */}
             <View style={styles.iconCol}>
               <SymbolView
                 name={icon.name as SFSymbol}
@@ -176,10 +201,8 @@ export function DailyForecastCard({
               )}
             </View>
 
-            {/* Min wind */}
             <Text style={styles.minVal}>{minDisp}</Text>
 
-            {/* Apple Weather-style range bar */}
             <View style={styles.barTrack}>
               <View
                 style={[
@@ -187,17 +210,22 @@ export function DailyForecastCard({
                   {
                     left: `${leftPct}%`,
                     width: `${rightPct - leftPct}%`,
-                    backgroundColor: barColor,
+                    backgroundColor: statusColor,
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.limitTick,
+                  {
+                    left: `${gustLimitPct}%`,
+                    backgroundColor: STATUS_COLORS.NO_GO.solid,
                   },
                 ]}
               />
             </View>
 
-            {/* Max gust */}
             <Text style={styles.maxVal}>{maxDisp}</Text>
-
-            {/* Flyable status dot */}
-            <View style={[styles.dot, { backgroundColor: barColor }]} />
           </Pressable>
         );
       })}
@@ -214,7 +242,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBottom: SPACING.xs,
-    marginBottom: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.separator,
   },
@@ -233,24 +260,45 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.tertiaryLabel,
   },
+  subHint: {
+    fontSize: 11,
+    color: COLORS.tertiaryLabel,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  colHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: 6,
+    paddingBottom: 4,
+  },
+  colHeaderText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.tertiaryLabel,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingVertical: 11,
+    paddingVertical: 10,
     paddingHorizontal: 6,
     borderRadius: RADIUS.sm,
   },
   rowSelected: {
-    backgroundColor: 'rgba(10, 132, 255, 0.12)',
+    backgroundColor: 'rgba(10, 132, 255, 0.14)',
   },
   divider: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.separator,
   },
+  dayCol: {
+    width: 64,
+    gap: 1,
+  },
   dayLabel: {
-    width: 48,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: COLORS.label,
     textTransform: 'capitalize',
@@ -259,8 +307,13 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontWeight: '700',
   },
+  hoursTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
   iconCol: {
-    width: 36,
+    width: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -271,7 +324,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   minVal: {
-    width: 26,
+    width: 32,
     textAlign: 'right',
     fontSize: 13,
     fontWeight: '600',
@@ -280,8 +333,8 @@ const styles = StyleSheet.create({
   },
   barTrack: {
     flex: 1,
-    height: 6,
-    borderRadius: 3,
+    height: 7,
+    borderRadius: 4,
     backgroundColor: 'rgba(155, 166, 184, 0.2)',
     overflow: 'hidden',
     position: 'relative',
@@ -290,19 +343,21 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    borderRadius: 3,
+    borderRadius: 4,
+  },
+  limitTick: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 2,
+    opacity: 0.9,
   },
   maxVal: {
-    width: 28,
+    width: 38,
     textAlign: 'left',
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
   },
 });

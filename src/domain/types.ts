@@ -286,6 +286,12 @@ export interface FlyableWindow {
   startMs: number;
   endMs: number;
   status: Exclude<FlightStatus, 'NO_GO'>;
+  durationHours: number;
+  minWindKmh: number | null;
+  maxWindKmh: number | null;
+  maxGustKmh: number | null;
+  maxPrecipProbPct: number | null;
+  cautionReason?: string;
 }
 
 export interface Spot {

@@ -430,48 +430,84 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
 }
 
 /**
- * Groups consecutive non-NO_GO hours into continuous flyable windows.
+ * Groups consecutive non-NO_GO hours into continuous flyable windows,
+ * optionally enriched with wind/gust/rain stats for each window.
  */
 export function findFlyableWindows(
   verdicts: readonly FlightVerdict[],
-  hourStepMs = 3_600_000
+  hourStepMs = 3_600_000,
+  hourly?: readonly HourlyPoint[]
 ): FlyableWindow[] {
-  const windows: FlyableWindow[] = [];
-  let current: FlyableWindow | null = null;
+  const hourByEpoch = hourly
+    ? new Map(hourly.map((h) => [h.epochMs, h]))
+    : null;
+
+  const groups: FlightVerdict[][] = [];
+  let current: FlightVerdict[] = [];
 
   for (const v of verdicts) {
     if (v.status === 'NO_GO') {
-      if (current) {
-        windows.push(current);
-        current = null;
+      if (current.length > 0) {
+        groups.push(current);
+        current = [];
       }
       continue;
     }
 
-    if (!current) {
-      current = {
-        startMs: v.epochMs,
-        endMs: v.epochMs + hourStepMs,
-        status: v.status,
-      };
-    } else if (v.epochMs <= current.endMs + 60_000) {
-      current.endMs = v.epochMs + hourStepMs;
-      if (v.status === 'CAUTION') {
-        current.status = 'CAUTION';
-      }
+    const prev = current[current.length - 1];
+    if (!prev || v.epochMs <= prev.epochMs + hourStepMs + 60_000) {
+      current.push(v);
     } else {
-      windows.push(current);
-      current = {
-        startMs: v.epochMs,
-        endMs: v.epochMs + hourStepMs,
-        status: v.status,
-      };
+      groups.push(current);
+      current = [v];
     }
   }
+  if (current.length > 0) groups.push(current);
 
-  if (current) {
-    windows.push(current);
-  }
+  return groups.map((group) => {
+    const startMs = group[0].epochMs;
+    const endMs = group[group.length - 1].epochMs + hourStepMs;
+    const hasCaution = group.some((v) => v.status === 'CAUTION');
+    const firstCaution = group
+      .flatMap((v) => v.blocking)
+      .find((c) => c.status === 'CAUTION');
 
-  return windows;
+    let minWind: number | null = null;
+    let maxWind: number | null = null;
+    let maxGust: number | null = null;
+    let maxPrecip: number | null = null;
+
+    if (hourByEpoch) {
+      for (const v of group) {
+        const h = hourByEpoch.get(v.epochMs);
+        if (!h) continue;
+        const w = h.wind[v.altitude];
+        if (w?.speedKmh != null) {
+          minWind = minWind == null ? w.speedKmh : Math.min(minWind, w.speedKmh);
+          maxWind = maxWind == null ? w.speedKmh : Math.max(maxWind, w.speedKmh);
+        }
+        if (w?.gustKmh != null) {
+          maxGust = maxGust == null ? w.gustKmh : Math.max(maxGust, w.gustKmh);
+        }
+        if (h.precipitationProbabilityPct != null) {
+          maxPrecip =
+            maxPrecip == null
+              ? h.precipitationProbabilityPct
+              : Math.max(maxPrecip, h.precipitationProbabilityPct);
+        }
+      }
+    }
+
+    return {
+      startMs,
+      endMs,
+      status: hasCaution ? 'CAUTION' : 'GO',
+      durationHours: group.length,
+      minWindKmh: minWind,
+      maxWindKmh: maxWind,
+      maxGustKmh: maxGust,
+      maxPrecipProbPct: maxPrecip,
+      cautionReason: firstCaution?.message,
+    };
+  });
 }

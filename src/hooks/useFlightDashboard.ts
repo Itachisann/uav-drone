@@ -53,6 +53,12 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   }, []);
   const targetMs = selectedEpochMs ?? nowMs;
 
+  const liveNowHour = useMemo(() => {
+    const hourly = forecastQuery.data?.hourly ?? [];
+    const idx = findClosestHourIndex(hourly, nowMs);
+    return idx >= 0 ? hourly[idx] : null;
+  }, [forecastQuery.data?.hourly, nowMs]);
+
   const currentHour = useMemo(() => {
     const hourly = forecastQuery.data?.hourly ?? [];
     const idx = findClosestHourIndex(hourly, targetMs);
@@ -148,9 +154,10 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   ]);
 
   const flyableWindows: FlyableWindow[] = useMemo(() => {
-    const upcoming = hourlyVerdicts.filter((v) => v.epochMs >= nowMs - 3_600_000);
-    return findFlyableWindows(upcoming);
-  }, [hourlyVerdicts, nowMs]);
+    const anchorMs = currentHour?.epochMs ?? nowMs;
+    const upcoming = hourlyVerdicts.filter((v) => v.epochMs >= anchorMs);
+    return findFlyableWindows(upcoming, 3_600_000, forecastQuery.data?.hourly);
+  }, [hourlyVerdicts, currentHour?.epochMs, nowMs, forecastQuery.data?.hourly]);
 
   const refetchAll = async () => {
     await Promise.allSettled([
@@ -163,6 +170,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
 
   return {
     nowMs,
+    liveNowEpochMs: liveNowHour?.epochMs ?? nowMs,
     location,
     spec,
     limits,

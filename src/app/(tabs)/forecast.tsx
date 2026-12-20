@@ -31,8 +31,9 @@ export default function ForecastScreen() {
   const [selectedEpochMs, setSelectedEpochMs] = useState<number | undefined>(undefined);
 
   const {
-    nowMs,
+    liveNowEpochMs,
     location,
+    droneName,
     forecast,
     limits,
     currentHour,
@@ -45,15 +46,14 @@ export default function ForecastScreen() {
     refetchAll,
   } = useFlightDashboard(altitude, selectedEpochMs);
 
+  // Starts from the EXACT same "Adesso" hour used by Cruscotto (zero mismatch!)
   const upcomingHourly = useMemo(() => {
-    const nowCutoff = nowMs - 3_600_000;
-    return (forecast?.hourly ?? []).filter((h) => h.epochMs >= nowCutoff);
-  }, [forecast?.hourly, nowMs]);
+    return (forecast?.hourly ?? []).filter((h) => h.epochMs >= liveNowEpochMs);
+  }, [forecast?.hourly, liveNowEpochMs]);
 
-  const activeEpochMs = currentHour?.epochMs ?? upcomingHourly[0]?.epochMs ?? 0;
+  const activeEpochMs = currentHour?.epochMs ?? upcomingHourly[0]?.epochMs ?? liveNowEpochMs;
   const selectedDate = currentHour?.time.slice(0, 10) ?? '';
 
-  // Show 24h starting from selected day (or next 36h from now when on today)
   const visibleHourly = useMemo(() => {
     const todayKey = upcomingHourly[0]?.time.slice(0, 10);
     if (!selectedDate || selectedDate === todayKey) {
@@ -72,7 +72,7 @@ export default function ForecastScreen() {
     >
       <ScreenHeader
         title="Previsioni"
-        subtitle={location.label || formatCoords(location, 3)}
+        subtitle={`${location.label || formatCoords(location, 3)} · ${droneName}`}
       />
 
       <NativeSegmentedControl
@@ -104,6 +104,9 @@ export default function ForecastScreen() {
             verdicts={hourlyVerdicts}
             altitude={altitude}
             windUnit={windUnit}
+            droneName={droneName}
+            limits={limits}
+            nowEpochMs={liveNowEpochMs}
             selectedEpochMs={activeEpochMs}
             onSelectHour={(ms) => setSelectedEpochMs(ms)}
           />
@@ -114,6 +117,7 @@ export default function ForecastScreen() {
               selectedAltitude={altitude}
               limits={limits}
               windUnit={windUnit}
+              droneName={droneName}
               verdict={verdict}
               onSelectAltitude={(alt) => {
                 setAltitude(alt);
@@ -134,6 +138,8 @@ export default function ForecastScreen() {
 
           <FlyableWindowsBar
             windows={flyableWindows}
+            windUnit={windUnit}
+            droneName={droneName}
             onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
           />
 

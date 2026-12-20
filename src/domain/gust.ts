@@ -118,3 +118,86 @@ export function estimateGustAtHeight(input: GustInput): GustOutput {
     estimatedWind,
   };
 }
+
+export interface AltitudeBandPoint {
+  altitudeM: number;
+  speedKmh: number;
+  gustKmh: number;
+  directionDeg: number | null;
+  isNativeLevel: boolean;
+}
+
+function interpolateAngleDeg(a: number | null, b: number | null, t: number): number | null {
+  if (a == null) return b;
+  if (b == null) return a;
+  let diff = ((b - a + 540) % 360) - 180;
+  return (((a + diff * t) % 360) + 360) % 360;
+}
+
+/**
+ * Generates a continuous vertical wind & gust profile every 10 m from 10 m to 180 m AGL
+ * by piecewise logarithmic interpolation between the 4 anchor levels (10, 80, 120, 180 m).
+ */
+export function buildWindProfile10m(
+  levels: Record<AltitudeAGL, { speedKmh: number | null; gustKmh: number | null; directionDeg: number | null }>,
+  z0: number,
+  conservative = false
+): AltitudeBandPoint[] {
+  const anchors: readonly AltitudeAGL[] = [10, 80, 120, 180];
+  const wind10 = levels[10]?.speedKmh ?? 0;
+  const gust10 = levels[10]?.gustKmh ?? wind10;
+  const result: AltitudeBandPoint[] = [];
+
+  for (let z = 10; z <= 180; z += 10) {
+    const exact = anchors.find((a) => a === z);
+    if (exact != null) {
+      const lvl = levels[exact];
+      const spd = lvl?.speedKmh ?? 0;
+      const gst = lvl?.gustKmh ?? spd;
+      result.push({
+        altitudeM: z,
+        speedKmh: Math.round(spd * 10) / 10,
+        gustKmh: Math.round(gst * 10) / 10,
+        directionDeg: lvl?.directionDeg ?? null,
+        isNativeLevel: true,
+      });
+      continue;
+    }
+
+    // Find enclosing anchor pair [lo, hi]
+    let lo: AltitudeAGL = 10;
+    let hi: AltitudeAGL = 80;
+    for (let i = 0; i < anchors.length - 1; i++) {
+      if (z > anchors[i] && z < anchors[i + 1]) {
+        lo = anchors[i];
+        hi = anchors[i + 1];
+        break;
+      }
+    }
+
+    const t = Math.log(z / lo) / Math.log(hi / lo);
+    const spdLo = levels[lo]?.speedKmh ?? 0;
+    const spdHi = levels[hi]?.speedKmh ?? spdLo;
+    const speedZ = spdLo + (spdHi - spdLo) * t;
+    const dirZ = interpolateAngleDeg(
+      levels[lo]?.directionDeg ?? null,
+      levels[hi]?.directionDeg ?? null,
+      t
+    );
+
+    const g10 = clamp(gust10 / Math.max(wind10, 5), 1, 2.5);
+    const gz = 1 + (g10 - 1) * turbulenceAttenuation(z, z0);
+    let gustZ = Math.max(speedZ * gz, speedZ, gust10);
+    if (conservative) gustZ *= 1.1;
+
+    result.push({
+      altitudeM: z,
+      speedKmh: Math.round(speedZ * 10) / 10,
+      gustKmh: Math.round(gustZ * 10) / 10,
+      directionDeg: dirZ != null ? Math.round(dirZ) : null,
+      isNativeLevel: false,
+    });
+  }
+
+  return result;
+}
