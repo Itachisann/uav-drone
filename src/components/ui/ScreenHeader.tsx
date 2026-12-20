@@ -6,14 +6,19 @@ import { COLORS, SPACING } from '@/theme';
 interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
+  onSky?: boolean;
 }
 
-export function ScreenHeader({ title, subtitle }: ScreenHeaderProps) {
+export function ScreenHeader({ title, subtitle, onSky = false }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + SPACING.sm }]}>
-      <Text style={styles.title}>{title}</Text>
-      {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+      <Text style={[styles.title, onSky && styles.titleOnSky]}>{title}</Text>
+      {subtitle && (
+        <Text style={[styles.subtitle, onSky && styles.subtitleOnSky]}>
+          {subtitle}
+        </Text>
+      )}
     </View>
   );
 }
@@ -29,8 +34,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     color: COLORS.label,
   },
+  titleOnSky: {
+    color: '#FFFFFF',
+    textShadowColor: 'rgba(0,0,0,0.28)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
   subtitle: {
     fontSize: 13,
     color: COLORS.secondaryLabel,
+  },
+  subtitleOnSky: {
+    color: 'rgba(255,255,255,0.82)',
   },
 });

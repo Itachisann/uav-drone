@@ -18,6 +18,7 @@ import { StatusHero } from '@/components/dashboard/StatusHero';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
 import { ALTITUDES, type AltitudeAGL, type FlightStatus } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
@@ -73,14 +74,23 @@ export default function DashboardScreen() {
     : null;
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.container}
-      refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={() => void refetchAll()} />
-      }
-    >
-      <ScreenHeader title="UAV Drone" />
+    <View style={styles.root}>
+      <WeatherSkyBackground
+        weatherCode={currentHour?.weatherCode ?? null}
+        isDay={currentHour?.isDay ?? true}
+      />
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            tintColor="#FFFFFF"
+            refreshing={isRefetching}
+            onRefresh={() => void refetchAll()}
+          />
+        }
+      >
+        <ScreenHeader title="UAV Drone" onSky />
       {isLoading && !verdict ? (
         <GlassCard style={styles.loadingCard}>
           <ActivityIndicator size="large" />
@@ -160,14 +170,18 @@ export default function DashboardScreen() {
           </>
         )
       )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   screen: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
   container: {
     paddingHorizontal: SPACING.lg,
@@ -198,12 +212,12 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...TYPOGRAPHY.sectionTitle,
-    color: COLORS.secondaryLabel,
+    color: 'rgba(255,255,255,0.82)',
     marginLeft: SPACING.xs,
   },
   timestamp: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.tertiaryLabel,
+    color: 'rgba(255,255,255,0.7)',
     textAlign: 'center',
   },
 });

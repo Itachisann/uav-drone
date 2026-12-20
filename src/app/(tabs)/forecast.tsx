@@ -5,16 +5,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { WindProfileChart } from '@/components/charts/WindProfileChart';
-import { DailyForecastCard } from '@/components/forecast/DailyForecastCard';
 import { FlyableWindowsBar } from '@/components/forecast/FlyableWindowsBar';
-import { HourlyStrip } from '@/components/forecast/HourlyStrip';
+import { ForecastOverviewCard } from '@/components/forecast/ForecastOverviewCard';
 import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
 import { ALTITUDES, formatCoords, type AltitudeAGL } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
@@ -45,7 +46,6 @@ export default function ForecastScreen() {
     refetchAll,
   } = useFlightDashboard(altitude, selectedEpochMs);
 
-  // Starts from the EXACT same "Adesso" hour used by Cruscotto (zero mismatch!)
   const upcomingHourly = useMemo(() => {
     return (forecast?.hourly ?? []).filter((h) => h.epochMs >= liveNowEpochMs);
   }, [forecast?.hourly, liveNowEpochMs]);
@@ -62,94 +62,103 @@ export default function ForecastScreen() {
   }, [upcomingHourly, selectedDate]);
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.container}
-      refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={() => void refetchAll()} />
-      }
-    >
-      <ScreenHeader
-        title="Previsioni"
-        subtitle={`${location.label || formatCoords(location, 3)} · ${droneName}`}
+    <View style={styles.root}>
+      <WeatherSkyBackground
+        weatherCode={currentHour?.weatherCode ?? null}
+        isDay={currentHour?.isDay ?? true}
       />
 
-      <NativeSegmentedControl
-        values={ALTITUDE_LABELS}
-        selectedIndex={ALTITUDES.indexOf(altitude)}
-        onChange={(e) => {
-          const next = ALTITUDES[e.nativeEvent.selectedSegmentIndex];
-          if (next) {
-            setAltitude(next);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }
-        }}
-      />
-
-      {isLoading && !forecast ? (
-        <GlassCard style={styles.loadingCard}>
-          <ActivityIndicator size="large" />
-          <Text style={styles.loadingText}>Carico previsioni 7 giorni...</Text>
-        </GlassCard>
-      ) : !forecast ? (
-        <GlassCard>
-          <Text style={styles.title}>Nessun dato disponibile</Text>
-          <Text style={styles.body}>Trascina verso il basso per aggiornare.</Text>
-        </GlassCard>
-      ) : (
-        <>
-          <HourlyStrip
-            hourly={visibleHourly}
-            verdicts={hourlyVerdicts}
-            altitude={altitude}
-            windUnit={windUnit}
-            nowEpochMs={liveNowEpochMs}
-            selectedEpochMs={activeEpochMs}
-            onSelectHour={(ms) => setSelectedEpochMs(ms)}
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            tintColor="#FFFFFF"
+            refreshing={isRefetching}
+            onRefresh={() => void refetchAll()}
           />
+        }
+      >
+        <ScreenHeader
+          title="Previsioni"
+          subtitle={`${location.label || formatCoords(location, 3)} · ${droneName}`}
+          onSky
+        />
 
-          {currentHour && (
-            <WindProfileChart
-              hour={currentHour}
-              selectedAltitude={altitude}
+        <NativeSegmentedControl
+          values={ALTITUDE_LABELS}
+          selectedIndex={ALTITUDES.indexOf(altitude)}
+          onChange={(e) => {
+            const next = ALTITUDES[e.nativeEvent.selectedSegmentIndex];
+            if (next) {
+              setAltitude(next);
+              if (hapticsEnabled) void Haptics.selectionAsync();
+            }
+          }}
+        />
+
+        {isLoading && !forecast ? (
+          <GlassCard style={styles.loadingCard}>
+            <ActivityIndicator size="large" />
+            <Text style={styles.loadingText}>Carico previsioni 7 giorni...</Text>
+          </GlassCard>
+        ) : !forecast ? (
+          <GlassCard>
+            <Text style={styles.title}>Nessun dato disponibile</Text>
+            <Text style={styles.body}>Trascina verso il basso per aggiornare.</Text>
+          </GlassCard>
+        ) : (
+          <>
+            <ForecastOverviewCard
+              visibleHourly={visibleHourly}
+              allUpcomingHourly={upcomingHourly}
+              verdicts={hourlyVerdicts}
+              altitude={altitude}
               limits={limits}
               windUnit={windUnit}
-              droneName={droneName}
-              onSelectAltitude={(alt) => {
-                setAltitude(alt);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
+              nowEpochMs={liveNowEpochMs}
+              selectedEpochMs={activeEpochMs}
+              selectedDate={selectedDate}
+              onSelectHour={(ms) => setSelectedEpochMs(ms)}
+              onSelectDay={(_, middayEpochMs) => setSelectedEpochMs(middayEpochMs)}
             />
-          )}
 
-          <DailyForecastCard
-            hourly={upcomingHourly}
-            verdicts={hourlyVerdicts}
-            altitude={altitude}
-            limits={limits}
-            windUnit={windUnit}
-            selectedDate={selectedDate}
-            onSelectDay={(_, middayEpochMs) => setSelectedEpochMs(middayEpochMs)}
-          />
+            {currentHour && (
+              <WindProfileChart
+                hour={currentHour}
+                selectedAltitude={altitude}
+                limits={limits}
+                windUnit={windUnit}
+                droneName={droneName}
+                onSelectAltitude={(alt) => {
+                  setAltitude(alt);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+              />
+            )}
 
-          <FlyableWindowsBar
-            windows={flyableWindows}
-            windUnit={windUnit}
-            droneName={droneName}
-            onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
-          />
+            <FlyableWindowsBar
+              windows={flyableWindows}
+              windUnit={windUnit}
+              droneName={droneName}
+              onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
+            />
 
-          {currentSun && <PhotoLightCard sun={currentSun} hour={currentHour} />}
-        </>
-      )}
-    </ScrollView>
+            {currentSun && <PhotoLightCard sun={currentSun} hour={currentHour} />}
+          </>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   screen: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
   container: {
     paddingHorizontal: SPACING.lg,
