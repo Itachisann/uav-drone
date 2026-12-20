@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import MapView, {
-  Circle,
   Marker,
   Polygon,
   Polyline,
@@ -20,12 +19,14 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   buildWindStreamlines,
   degreesToCompass,
   formatCoords,
   formatWind,
+  type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
 import { openDFlightForPoint } from '@/lib/links';
@@ -51,7 +52,9 @@ export default function MapScreen() {
   const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
-  const { verdict, currentHour, limits } = useFlightDashboard(defaultAltitude);
+  const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
+
+  const { verdict, currentHour, limits } = useFlightDashboard(altitude);
 
   const [rfEnabled, setRfEnabled] = useState(true);
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
@@ -61,7 +64,7 @@ export default function MapScreen() {
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
     activeLocation,
-    defaultAltitude,
+    altitude,
     rfEnabled
   );
 
@@ -156,7 +159,7 @@ export default function MapScreen() {
   };
 
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
-  const wind = currentHour?.wind[defaultAltitude];
+  const wind = currentHour?.wind[altitude];
 
   const windColor = useMemo(() => {
     if (!wind?.speedKmh) return '#64D2FF';
@@ -175,16 +178,13 @@ export default function MapScreen() {
 
   const windStreamlines = useMemo(() => {
     if (!windVectorsEnabled || wind?.directionDeg == null) return [];
-    const radius = rfCoverage
-      ? Math.max(550, Math.min(1400, rfCoverage.avgRangeM * 0.65))
-      : 750;
     return buildWindStreamlines(
       activeLocation,
       wind.directionDeg,
       wind.speedKmh ?? 10,
-      radius
+      360
     );
-  }, [windVectorsEnabled, wind, activeLocation, rfCoverage]);
+  }, [windVectorsEnabled, wind, activeLocation]);
 
   return (
     <View style={styles.container}>
@@ -208,9 +208,11 @@ export default function MapScreen() {
         {radarEnabled && radar && (
           <UrlTile
             urlTemplate={radar.tileUrlTemplate}
-            maximumZ={7}
+            maximumNativeZ={7}
+            maximumZ={18}
+            tileSize={256}
             flipY={false}
-            opacity={0.62}
+            opacity={0.7}
             zIndex={1}
           />
         )}
@@ -225,36 +227,23 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Inner 500 m VLOS reference circle */}
-        <Circle
-          center={{
-            latitude: activeLocation.latitude,
-            longitude: activeLocation.longitude,
-          }}
-          radius={500}
-          strokeColor="rgba(10, 132, 255, 0.78)"
-          fillColor="rgba(10, 132, 255, 0.1)"
-          strokeWidth={1.5}
-          lineDashPattern={[6, 5]}
-        />
-
-        {/* Directional Wind Streamlines + Arrowheads */}
+        {/* Compact directional Wind Streamlines + Arrowheads */}
         {windStreamlines.map((line) => (
           <React.Fragment key={line.id}>
             <Polyline
               coordinates={line.shaft}
               strokeColor={windColor}
-              strokeWidth={2.2}
+              strokeWidth={1.8}
             />
             <Polyline
               coordinates={line.headLeft}
               strokeColor={windColor}
-              strokeWidth={2.2}
+              strokeWidth={1.8}
             />
             <Polyline
               coordinates={line.headRight}
               strokeColor={windColor}
-              strokeWidth={2.2}
+              strokeWidth={1.8}
             />
           </React.Fragment>
         ))}
@@ -370,7 +359,7 @@ export default function MapScreen() {
 
               {wind && (
                 <Text style={styles.quickMeteo}>
-                  A {defaultAltitude} m: vento {formatWind(wind.speedKmh, windUnit)}{' '}
+                  A {altitude} m: vento {formatWind(wind.speedKmh, windUnit)}{' '}
                   {degreesToCompass(wind.directionDeg)} · raffiche{' '}
                   {formatWind(wind.gustKmh, windUnit)}
                 </Text>
@@ -383,10 +372,21 @@ export default function MapScreen() {
                     : rfCoverage
                       ? `Portata radio 3D: ${formatKm(rfCoverage.minRangeM)} – ${formatKm(rfCoverage.maxRangeM)}${
                           rfCoverage.blockedDirectionsCount > 0
-                            ? ` · ${rfCoverage.blockedDirectionsCount} direzioni schermate da rilievi`
+                            ? ` · ${rfCoverage.blockedDirectionsCount} direzioni schermate`
                             : ' · orizzonte libero'
                         }`
                       : 'Portata radio 3D non disponibile'}
+                </Text>
+              )}
+
+              {radarEnabled && (
+                <Text style={styles.radarLine}>
+                  {radar
+                    ? `Radar pioggia live · aggiornato alle ${new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : 'Carico radar pioggia live...'}
                 </Text>
               )}
             </View>
@@ -399,6 +399,12 @@ export default function MapScreen() {
               <Text style={styles.dflightText}>D-Flight</Text>
             </Pressable>
           </View>
+
+          <AnimatedAltitudeControl
+            value={altitude}
+            onChange={setAltitude}
+            hapticsEnabled={hapticsEnabled}
+          />
 
           {spots.length > 0 && (
             <ScrollView
@@ -442,7 +448,7 @@ export default function MapScreen() {
           )}
 
           <Text style={styles.disclaimer}>
-            Tieni premuto sulla mappa per spostare il punto · Cerchio blu 500 m VLOS · Area verde portata radio 3D.
+            Tieni premuto sulla mappa per spostare il punto · Area verde = portata radio 3D a {altitude} m.
           </Text>
         </GlassCard>
       </View>
@@ -583,6 +589,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#30D158',
+    fontVariant: ['tabular-nums'],
+  },
+  radarLine: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64D2FF',
     fontVariant: ['tabular-nums'],
   },
   dflightBtn: {

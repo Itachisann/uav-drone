@@ -162,19 +162,19 @@ export function buildWindStreamlines(
   center: GeoPoint,
   windFromDeg: number,
   windSpeedKmh: number,
-  radiusM = 650
+  radiusM = 340
 ): WindStreamline[] {
   const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
   const perpBearing = (flowBearing + 90) % 360;
   const backBearing = (flowBearing + 180) % 360;
 
-  // Streamline length scales gently with wind speed
+  // Compact, crisp aviation-scale arrows (~150..240 m total length)
   const halfLenM = Math.max(
-    180,
-    Math.min(radiusM * 0.82, radiusM * (0.38 + Math.min(windSpeedKmh, 45) / 80))
+    75,
+    Math.min(130, 75 + Math.min(windSpeedKmh, 45) * 1.2)
   );
-  const headLenM = Math.max(55, halfLenM * 0.24);
-  const offsets = [-0.62, -0.31, 0, 0.31, 0.62];
+  const headLenM = Math.max(24, halfLenM * 0.28);
+  const offsets = [-0.68, -0.34, 0, 0.34, 0.68];
 
   return offsets.map((frac, idx) => {
     const lateralDist = Math.abs(frac) * radiusM;
@@ -187,8 +187,7 @@ export function buildWindStreamlines(
             lateralDist
           );
 
-    // Outer lines slightly shorter to fit cleanly inside the circular zone
-    const scale = idx === 2 ? 1.0 : idx === 1 || idx === 3 ? 0.85 : 0.65;
+    const scale = idx === 2 ? 1.0 : idx === 1 || idx === 3 ? 0.88 : 0.72;
     const len = halfLenM * scale;
 
     const start = destinationPoint(mid, backBearing, len);
