@@ -9,8 +9,8 @@ import {
 } from '@/domain';
 import { fetchJson } from './http';
 
-export const SYNOPTIC_TOKEN_KEY = 'uav-drone:synoptic-token';
-export const METEONETWORK_TOKEN_KEY = 'uav-drone:meteonetwork-token';
+export const SYNOPTIC_TOKEN_KEY = 'uav-drone.synoptic-token';
+export const METEONETWORK_TOKEN_KEY = 'uav-drone.meteonetwork-token';
 export const MAX_LOCAL_STATION_KM = 25;
 
 const ITALIA_METEO_NETWORK_URL = 'https://italiameteonetwork.it/api/v1/stazioni';
