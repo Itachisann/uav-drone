@@ -13,6 +13,9 @@ export interface NativeSegmentedControlProps {
   onChange?: (event: NativeSyntheticEvent<NativeSegmentedControlChangeEvent>) => void;
   onValueChange?: (value: string) => void;
   enabled?: boolean;
+  appearance?: 'dark' | 'light';
+  fontStyle?: { color?: string; fontSize?: number; fontWeight?: string };
+  activeFontStyle?: { color?: string; fontSize?: number; fontWeight?: string };
   style?: StyleProp<ViewStyle>;
 }
 
