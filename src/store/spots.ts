@@ -12,8 +12,10 @@ export const DEFAULT_ITALY_LOCATION: GeoPoint = {
 
 interface SpotsState {
   activeLocation: GeoPoint;
+  useAutoGps: boolean;
   spots: Spot[];
-  setActiveLocation: (point: GeoPoint) => void;
+  setActiveLocation: (point: GeoPoint, opts?: { keepAutoGps?: boolean }) => void;
+  setAutoGps: (enabled: boolean) => void;
   addSpot: (name: string, point: GeoPoint, notes?: string) => Spot;
   removeSpot: (id: string) => void;
   updateSpot: (id: string, patch: Partial<Pick<Spot, 'name' | 'notes'>>) => void;
@@ -21,16 +23,31 @@ interface SpotsState {
 
 export const useSpotsStore = create<SpotsState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       activeLocation: DEFAULT_ITALY_LOCATION,
+      useAutoGps: false,
       spots: [],
 
-      setActiveLocation: (activeLocation) => set({ activeLocation }),
+      setActiveLocation: (activeLocation, opts) =>
+        set((state) => ({
+          activeLocation,
+          useAutoGps: opts?.keepAutoGps ? state.useAutoGps : false,
+        })),
+
+      setAutoGps: (useAutoGps) => set({ useAutoGps }),
 
       addSpot: (name, point, notes) => {
+        const trimmed = name.trim();
+        const existing = get().spots.find(
+          (s) =>
+            Math.abs(s.point.latitude - point.latitude) < 0.0005 &&
+            Math.abs(s.point.longitude - point.longitude) < 0.0005
+        );
+        if (existing) return existing;
+
         const spot: Spot = {
           id: `spot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: name.trim(),
+          name: trimmed,
           point,
           notes: notes?.trim() || undefined,
           createdAt: Date.now(),

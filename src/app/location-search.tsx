@@ -15,7 +15,9 @@ import { searchLocationsItaly, type GeocodingResult } from '@/api';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { formatCoords } from '@/domain';
 import { useSpotsStore } from '@/store/spots';
-import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
+import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
+
+const MODAL_BG = '#121826';
 
 export default function LocationSearchModal() {
   const [query, setQuery] = useState('');
@@ -24,8 +26,13 @@ export default function LocationSearchModal() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
-  const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
+  const activeLocation = useSpotsStore((s) => s.activeLocation);
+  const useAutoGps = useSpotsStore((s) => s.useAutoGps);
   const spots = useSpotsStore((s) => s.spots);
+  const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
+  const setAutoGps = useSpotsStore((s) => s.setAutoGps);
+  const addSpot = useSpotsStore((s) => s.addSpot);
+  const removeSpot = useSpotsStore((s) => s.removeSpot);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -60,7 +67,7 @@ export default function LocationSearchModal() {
     }
   };
 
-  const handleUseGps = async () => {
+  const handleEnableAutoGps = async () => {
     setGpsError(null);
     setGpsLoading(true);
     try {
@@ -101,12 +108,16 @@ export default function LocationSearchModal() {
         // Keep fallback label
       }
 
-      setActiveLocation({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        elevationM: pos.coords.altitude ?? undefined,
-        label,
-      });
+      setAutoGps(true);
+      setActiveLocation(
+        {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          elevationM: pos.coords.altitude ?? undefined,
+          label,
+        },
+        { keepAutoGps: true }
+      );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.back();
     } catch {
@@ -116,18 +127,27 @@ export default function LocationSearchModal() {
     }
   };
 
+  const isSavedPoint = (lat: number, lon: number) =>
+    spots.some(
+      (s) =>
+        Math.abs(s.point.latitude - lat) < 0.0005 &&
+        Math.abs(s.point.longitude - lon) < 0.0005
+    );
+
   return (
     <>
       <Stack.Screen
         options={{
           title: 'Seleziona località',
+          headerShadowVisible: false,
           headerTintColor: '#FFFFFF',
           headerTitleStyle: { color: '#FFFFFF' },
-          headerStyle: { backgroundColor: '#111827' },
+          headerStyle: { backgroundColor: MODAL_BG },
+          contentStyle: { backgroundColor: MODAL_BG },
           headerSearchBarOptions: {
+            placement: 'stacked',
             placeholder: 'Via, civico, comune o località...',
             hideWhenScrolling: false,
-            autoFocus: true,
             textColor: '#FFFFFF',
             hintTextColor: 'rgba(255, 255, 255, 0.55)',
             headerIconColor: 'rgba(255, 255, 255, 0.75)',
@@ -143,17 +163,40 @@ export default function LocationSearchModal() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.container}
       >
-        <Pressable onPress={handleUseGps} disabled={gpsLoading}>
+        {/* Auto-updating GPS card */}
+        <Pressable onPress={handleEnableAutoGps} disabled={gpsLoading}>
           <GlassCard interactive>
             <View style={styles.row}>
-              <SymbolView name="location.fill" size={20} tintColor={COLORS.accent} />
+              <SymbolView
+                name="location.fill"
+                size={20}
+                tintColor={useAutoGps ? '#30D158' : COLORS.accent}
+              />
               <View style={styles.rowText}>
-                <Text style={styles.rowTitle}>Usa posizione GPS attuale</Text>
+                <View style={styles.titleLine}>
+                  <Text style={styles.rowTitle}>Posizione attuale</Text>
+                  {useAutoGps && (
+                    <View style={styles.activeBadge}>
+                      <Text style={styles.activeBadgeText}>Auto</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.rowSubtitle}>
-                  {gpsError ?? 'Imposta il waypoint sulle tue coordinate attuali'}
+                  {gpsError ??
+                    (useAutoGps
+                      ? 'Si aggiorna automaticamente mentre ti sposti'
+                      : 'Attiva GPS automatico in base a dove ti sposti')}
                 </Text>
               </View>
-              {gpsLoading && <ActivityIndicator size="small" />}
+              {gpsLoading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : useAutoGps ? (
+                <SymbolView
+                  name="checkmark.circle.fill"
+                  size={20}
+                  tintColor="#30D158"
+                />
+              ) : null}
             </View>
           </GlassCard>
         </Pressable>
@@ -165,38 +208,63 @@ export default function LocationSearchModal() {
           </View>
         )}
 
+        {/* Search results with "+" save button like Apple Weather */}
         {results.length > 0 && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Risultati in Italia</Text>
             <GlassCard contentStyle={styles.listContent}>
-              {results.map((item, idx) => (
-                <Pressable
-                  key={item.id}
-                  onPress={() => {
-                    setActiveLocation(item.point);
-                    void Haptics.selectionAsync();
-                    router.back();
-                  }}
-                  style={[styles.listRow, idx > 0 && styles.listDivider]}
-                >
-                  <SymbolView
-                    name="mappin.and.ellipse"
-                    size={18}
-                    tintColor="#64D2FF"
-                  />
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle}>{item.name}</Text>
-                    <Text style={styles.rowSubtitle} numberOfLines={2}>
-                      {item.subtitle || formatCoords(item.point, 4)}
-                    </Text>
+              {results.map((item, idx) => {
+                const saved = isSavedPoint(
+                  item.point.latitude,
+                  item.point.longitude
+                );
+                return (
+                  <View
+                    key={item.id}
+                    style={[styles.listRow, idx > 0 && styles.listDivider]}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        setActiveLocation(item.point);
+                        void Haptics.selectionAsync();
+                        router.back();
+                      }}
+                      style={styles.resultMain}
+                    >
+                      <SymbolView
+                        name="mappin.and.ellipse"
+                        size={18}
+                        tintColor="#64D2FF"
+                      />
+                      <View style={styles.rowText}>
+                        <Text style={styles.rowTitle}>{item.name}</Text>
+                        <Text style={styles.rowSubtitle} numberOfLines={2}>
+                          {item.subtitle || formatCoords(item.point, 4)}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    <Pressable
+                      hitSlop={10}
+                      onPress={() => {
+                        if (!saved) {
+                          addSpot(item.point.label || item.name, item.point);
+                          void Haptics.notificationAsync(
+                            Haptics.NotificationFeedbackType.Success
+                          );
+                        }
+                      }}
+                      style={styles.saveBtn}
+                    >
+                      <SymbolView
+                        name={saved ? 'checkmark.circle.fill' : 'plus.circle.fill'}
+                        size={22}
+                        tintColor={saved ? '#30D158' : '#64D2FF'}
+                      />
+                    </Pressable>
                   </View>
-                  <SymbolView
-                    name="chevron.right"
-                    size={14}
-                    tintColor={COLORS.tertiaryLabel}
-                  />
-                </Pressable>
-              ))}
+                );
+              })}
             </GlassCard>
           </View>
         )}
@@ -207,33 +275,62 @@ export default function LocationSearchModal() {
           </Text>
         )}
 
+        {/* Saved locations (Apple Weather–style list) */}
         {spots.length > 0 && results.length === 0 && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>I tuoi spot salvati</Text>
+            <Text style={styles.sectionTitle}>Località salvate</Text>
             <GlassCard contentStyle={styles.listContent}>
-              {spots.map((spot, idx) => (
-                <Pressable
-                  key={spot.id}
-                  onPress={() => {
-                    setActiveLocation({ ...spot.point, label: spot.name });
-                    void Haptics.selectionAsync();
-                    router.back();
-                  }}
-                  style={[styles.listRow, idx > 0 && styles.listDivider]}
-                >
-                  <SymbolView
-                    name="mappin.circle.fill"
-                    size={20}
-                    tintColor={COLORS.teal}
-                  />
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle}>{spot.name}</Text>
-                    <Text style={styles.rowSubtitle}>
-                      {formatCoords(spot.point, 4)}
-                    </Text>
+              {spots.map((spot, idx) => {
+                const isCurrent =
+                  !useAutoGps &&
+                  Math.abs(activeLocation.latitude - spot.point.latitude) < 0.0005 &&
+                  Math.abs(activeLocation.longitude - spot.point.longitude) < 0.0005;
+
+                return (
+                  <View
+                    key={spot.id}
+                    style={[styles.listRow, idx > 0 && styles.listDivider]}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        setActiveLocation({ ...spot.point, label: spot.name });
+                        void Haptics.selectionAsync();
+                        router.back();
+                      }}
+                      style={styles.resultMain}
+                    >
+                      <SymbolView
+                        name={
+                          isCurrent ? 'checkmark.circle.fill' : 'mappin.circle.fill'
+                        }
+                        size={20}
+                        tintColor={isCurrent ? '#30D158' : '#64D2FF'}
+                      />
+                      <View style={styles.rowText}>
+                        <Text style={styles.rowTitle}>{spot.name}</Text>
+                        <Text style={styles.rowSubtitle}>
+                          {formatCoords(spot.point, 4)}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    <Pressable
+                      hitSlop={10}
+                      onPress={() => {
+                        removeSpot(spot.id);
+                        void Haptics.selectionAsync();
+                      }}
+                      style={styles.saveBtn}
+                    >
+                      <SymbolView
+                        name="trash"
+                        size={16}
+                        tintColor={COLORS.tertiaryLabel}
+                      />
+                    </Pressable>
                   </View>
-                </Pressable>
-              ))}
+                );
+              })}
             </GlassCard>
           </View>
         )}
@@ -245,11 +342,12 @@ export default function LocationSearchModal() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#0B1220',
+    backgroundColor: MODAL_BG,
   },
   container: {
     padding: SPACING.lg,
     gap: SPACING.lg,
+    paddingBottom: 40,
   },
   searchingRow: {
     flexDirection: 'row',
@@ -284,12 +382,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
   },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  activeBadge: {
+    backgroundColor: 'rgba(48, 209, 88, 0.2)',
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: RADIUS.pill,
+  },
+  activeBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#30D158',
+  },
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
+  },
+  resultMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  saveBtn: {
+    padding: 4,
   },
   listDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,

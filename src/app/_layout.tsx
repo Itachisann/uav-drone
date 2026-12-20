@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useAutoGpsLocation } from '@/hooks/useAutoGpsLocation';
 import {
   asyncStoragePersister,
   bindOnlineManager,
@@ -12,7 +13,11 @@ import {
 } from '@/lib/queryClient';
 import { COLORS } from '@/theme';
 
+const MODAL_BG = '#121826';
+
 export default function RootLayout() {
+  useAutoGpsLocation();
+
   useEffect(() => {
     bindOnlineManager();
   }, []);
@@ -44,26 +49,30 @@ export default function RootLayout() {
               name="location-search"
               options={{
                 presentation: 'formSheet',
-                sheetAllowedDetents: [0.75, 1.0],
+                sheetAllowedDetents: [0.8, 1.0],
                 sheetGrabberVisible: true,
                 headerShown: true,
+                headerShadowVisible: false,
                 title: 'Seleziona località',
                 headerTintColor: '#FFFFFF',
                 headerTitleStyle: { color: '#FFFFFF' },
-                headerStyle: { backgroundColor: '#111827' },
+                headerStyle: { backgroundColor: MODAL_BG },
+                contentStyle: { backgroundColor: MODAL_BG },
               }}
             />
             <Stack.Screen
               name="drone-picker"
               options={{
                 presentation: 'formSheet',
-                sheetAllowedDetents: [0.75, 1.0],
+                sheetAllowedDetents: [0.8, 1.0],
                 sheetGrabberVisible: true,
                 headerShown: true,
+                headerShadowVisible: false,
                 title: 'Scegli drone',
                 headerTintColor: '#FFFFFF',
                 headerTitleStyle: { color: '#FFFFFF' },
-                headerStyle: { backgroundColor: '#111827' },
+                headerStyle: { backgroundColor: MODAL_BG },
+                contentStyle: { backgroundColor: MODAL_BG },
               }}
             />
           </Stack>
