@@ -8,6 +8,7 @@ import {
   type FlightStatus,
   type FlightVerdict,
   type GeoPoint,
+  type ModelConfidence,
   type WeatherModelId,
 } from '@/domain';
 import { RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
@@ -38,6 +39,7 @@ interface StatusHeroProps {
   location: GeoPoint;
   droneName: string;
   modelSource: WeatherModelId;
+  confidence?: ModelConfidence | null;
   onPressLocation: () => void;
   onPressDrone?: () => void;
 }
@@ -47,11 +49,20 @@ export function StatusHero({
   location,
   droneName,
   modelSource,
+  confidence,
   onPressLocation,
   onPressDrone,
 }: StatusHeroProps) {
   const palette = STATUS_COLORS[verdict.status];
   const meta = STATUS_META[verdict.status];
+  const confLabel =
+    confidence == null
+      ? null
+      : confidence.level === 'HIGH'
+        ? `Confidenza Alta (±${Math.round(confidence.spreadKmh)} km/h)`
+        : confidence.level === 'MEDIUM'
+          ? `Confidenza Media (±${Math.round(confidence.spreadKmh)} km/h)`
+          : `Modelli discordi (±${Math.round(confidence.spreadKmh)} km/h)`;
 
   return (
     <LinearGradient
@@ -103,7 +114,9 @@ export function StatusHero({
             tintColor="rgba(255,255,255,0.7)"
           />
         </Pressable>
-        <Text style={styles.footerText}>Quota {verdict.altitude} m AGL</Text>
+        <Text style={styles.footerText}>
+          {confLabel ?? `Quota ${verdict.altitude} m AGL`}
+        </Text>
       </View>
     </LinearGradient>
   );

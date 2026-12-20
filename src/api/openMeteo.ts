@@ -9,6 +9,8 @@ import {
   type ForecastBundle,
   type GeoPoint,
   type HourlyPoint,
+  type Minutely15Point,
+  type ModelConfidence,
   type ModelCoverage,
   type TerrainClass,
   type WeatherModelId,
@@ -22,6 +24,16 @@ export const MODEL_PRIORITY: readonly WeatherModelId[] = [
   'icon_d2',
   'icon_eu',
   'ecmwf_ifs025',
+  'meteofrance_seamless',
+  'gfs_seamless',
+] as const;
+
+const ENSEMBLE_COMPARE_MODELS: readonly WeatherModelId[] = [
+  'italia_meteo_arpae_icon_2i',
+  'icon_d2',
+  'icon_eu',
+  'ecmwf_ifs025',
+  'meteofrance_seamless',
 ] as const;
 
 export const MODEL_SHORT_LABELS: Record<WeatherModelId, string> = {
@@ -29,6 +41,8 @@ export const MODEL_SHORT_LABELS: Record<WeatherModelId, string> = {
   icon_d2: 'ICON-D2 · 2.2 km',
   icon_eu: 'ICON-EU · 7 km',
   ecmwf_ifs025: 'ECMWF · 25 km',
+  meteofrance_seamless: 'Météo-France',
+  gfs_seamless: 'GFS',
 };
 
 const HOURLY_VARS = [
@@ -46,6 +60,8 @@ const HOURLY_VARS = [
   'weather_code',
   'pressure_msl',
   'surface_pressure',
+  'cape',
+  'boundary_layer_height',
   'is_day',
   'wind_speed_10m',
   'wind_direction_10m',
@@ -58,6 +74,12 @@ const HOURLY_VARS = [
   'wind_direction_180m',
 ].join(',');
 
+const MINUTELY_15_VARS = [
+  'wind_speed_10m',
+  'wind_gusts_10m',
+  'precipitation',
+].join(',');
+
 export interface ForecastRequest {
   point: GeoPoint;
   days?: number;
@@ -67,6 +89,18 @@ export interface ForecastRequest {
   signal?: AbortSignal;
 }
 
+function getModelValue(
+  map: Record<string, (number | null)[] | string[]>,
+  varName: string,
+  index: number,
+  model: WeatherModelId
+): number | null {
+  const arr = map[`${varName}_${model}`];
+  if (!Array.isArray(arr)) return null;
+  const v = arr[index];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
 function pickValue(
   hourly: Record<string, (number | null)[] | string[]>,
   varName: string,
@@ -74,12 +108,9 @@ function pickValue(
   priority: readonly WeatherModelId[]
 ): { value: number | null; model: WeatherModelId | null } {
   for (const model of priority) {
-    const suffixed = hourly[`${varName}_${model}`];
-    if (Array.isArray(suffixed)) {
-      const v = suffixed[index];
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        return { value: v, model };
-      }
+    const v = getModelValue(hourly, varName, index, model);
+    if (v != null) {
+      return { value: v, model };
     }
   }
   const plain = hourly[varName];
@@ -92,9 +123,36 @@ function pickValue(
   return { value: null, model: null };
 }
 
+function computeModelConfidence(
+  hourlyMap: Record<string, (number | null)[] | string[]>,
+  index: number
+): ModelConfidence | null {
+  const speeds: number[] = [];
+  for (const model of ENSEMBLE_COMPARE_MODELS) {
+    const v = getModelValue(hourlyMap, 'wind_speed_10m', index, model);
+    if (v != null) speeds.push(v);
+  }
+  if (speeds.length < 2) return null;
+
+  const min = Math.min(...speeds);
+  const max = Math.max(...speeds);
+  const spreadKmh = Math.round((max - min) * 10) / 10;
+  const level: ModelConfidence['level'] =
+    spreadKmh <= 6 ? 'HIGH' : spreadKmh <= 12 ? 'MEDIUM' : 'LOW';
+
+  return {
+    level,
+    spreadKmh,
+    modelsCompared: speeds.length,
+  };
+}
+
 /**
- * Merges multi-model Open-Meteo hourly arrays variable-by-variable following priority order,
- * extrapolating missing upper-level winds via Hellmann and computing realistic gusts at altitude.
+ * Merges multi-model Open-Meteo hourly arrays variable-by-variable following priority order:
+ * - Preserves ICON-2I 2km orography at 10m by applying coherent vertical shear ratios from
+ *   the upper-level model (ICON-D2 / ICON-EU / ECMWF) when ICON-2I lacks upper wind levels.
+ * - Computes multi-model spread/confidence across ICON-2I, ICON-D2, ICON-EU, ECMWF, and Météo-France.
+ * - Uses gfs_seamless as tail fallback for visibility and boundary_layer_height.
  */
 export function mergeModels(
   raw: OpenMeteoRaw,
@@ -128,12 +186,19 @@ export function mergeModels(
     const weatherCode = pickValue(hourlyMap, 'weather_code', i, priority).value;
     const pressureMsl = pickValue(hourlyMap, 'pressure_msl', i, priority).value;
     const surfacePressure = pickValue(hourlyMap, 'surface_pressure', i, priority).value;
+    const capeJkg = pickValue(hourlyMap, 'cape', i, priority).value;
+    const boundaryLayerHeightM = pickValue(
+      hourlyMap,
+      'boundary_layer_height',
+      i,
+      priority
+    ).value;
     const isDayNum = pickValue(hourlyMap, 'is_day', i, priority).value;
 
     const w10Pick = pickValue(hourlyMap, 'wind_speed_10m', i, priority);
     const dir10 = pickValue(hourlyMap, 'wind_direction_10m', i, priority).value;
     const gust10 = pickValue(hourlyMap, 'wind_gusts_10m', i, priority).value;
-    const w80Raw = pickValue(hourlyMap, 'wind_speed_80m', i, priority).value;
+    const w80Pick = pickValue(hourlyMap, 'wind_speed_80m', i, priority);
 
     const source: WeatherModelId = w10Pick.model ?? priority[priority.length - 1];
     const existingRange = coverageRanges.get(source);
@@ -144,26 +209,49 @@ export function mergeModels(
     }
 
     const alpha =
-      w10Pick.value != null && w80Raw != null
-        ? effectiveAlpha(w10Pick.value, w80Raw, 80)
+      w10Pick.value != null && w80Pick.value != null
+        ? effectiveAlpha(w10Pick.value, w80Pick.value, 80)
         : null;
 
     const wind = {} as Record<AltitudeAGL, WindLevel>;
 
     for (const alt of ALTITUDES) {
-      const rawSpeed =
+      const upperPick =
         alt === 10
-          ? w10Pick.value
-          : pickValue(hourlyMap, `wind_speed_${alt}m`, i, priority).value;
+          ? w10Pick
+          : pickValue(hourlyMap, `wind_speed_${alt}m`, i, priority);
       const rawDir =
         alt === 10
           ? dir10
           : pickValue(hourlyMap, `wind_direction_${alt}m`, i, priority).value ?? dir10;
 
+      // Coherent shear scaling when 10m comes from ICON-2I (2km) and upper wind comes from coarser model
+      let effectiveUpperSpeed = upperPick.value;
+      if (
+        alt > 10 &&
+        w10Pick.value != null &&
+        upperPick.value != null &&
+        upperPick.model != null &&
+        w10Pick.model != null &&
+        upperPick.model !== w10Pick.model
+      ) {
+        const upperModel10 = getModelValue(
+          hourlyMap,
+          'wind_speed_10m',
+          i,
+          upperPick.model
+        );
+        if (upperModel10 != null && upperModel10 >= 5) {
+          const shearRatio = Math.min(2.2, Math.max(1.0, upperPick.value / upperModel10));
+          const scaledFromHighRes = w10Pick.value * shearRatio;
+          effectiveUpperSpeed = Math.max(upperPick.value, scaledFromHighRes);
+        }
+      }
+
       if (w10Pick.value == null) {
         wind[alt] = {
           altitude: alt,
-          speedKmh: rawSpeed,
+          speedKmh: effectiveUpperSpeed,
           directionDeg: rawDir,
           gustKmh: alt === 10 ? gust10 : null,
           speedEstimated: false,
@@ -173,7 +261,7 @@ export function mergeModels(
         const computed = estimateGustAtHeight({
           wind10: w10Pick.value,
           gust10: gust10 ?? w10Pick.value,
-          windZ: rawSpeed,
+          windZ: effectiveUpperSpeed,
           z: alt,
           z0,
           alpha,
@@ -211,6 +299,9 @@ export function mergeModels(
       precipitationMm: precipMm,
       pressureMslHpa: pressureMsl,
       surfacePressureHpa: surfacePressure,
+      capeJkg,
+      boundaryLayerHeightM,
+      modelConfidence: computeModelConfidence(hourlyMap, i),
       wind,
       source,
     });
@@ -223,6 +314,30 @@ export function mergeModels(
   }
 
   return { hourly, coverage };
+}
+
+function parseMinutely15(
+  raw: OpenMeteoRaw,
+  priority: readonly WeatherModelId[]
+): Minutely15Point[] {
+  if (!raw.minutely_15) return [];
+  const times = raw.minutely_15.time;
+  const map = raw.minutely_15 as Record<string, (number | null)[] | string[]>;
+  const out: Minutely15Point[] = [];
+
+  for (let i = 0; i < times.length; i++) {
+    const time = times[i];
+    const epochMs = Date.parse(time);
+    if (Number.isNaN(epochMs)) continue;
+    out.push({
+      epochMs,
+      time,
+      windSpeed10mKmh: pickValue(map, 'wind_speed_10m', i, priority).value,
+      windGusts10mKmh: pickValue(map, 'wind_gusts_10m', i, priority).value,
+      precipitationMm: pickValue(map, 'precipitation', i, priority).value,
+    });
+  }
+  return out;
 }
 
 export async function fetchForecast(req: ForecastRequest): Promise<ForecastBundle> {
@@ -243,6 +358,8 @@ export async function fetchForecast(req: ForecastRequest): Promise<ForecastBundl
     wind_speed_unit: 'kmh',
     models: models.join(','),
     hourly: HOURLY_VARS,
+    minutely_15: MINUTELY_15_VARS,
+    forecast_minutely_15: '24',
   });
 
   const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
@@ -250,8 +367,8 @@ export async function fetchForecast(req: ForecastRequest): Promise<ForecastBundl
   const parsed = OpenMeteoRawSchema.parse(rawJson);
 
   const { hourly, coverage } = mergeModels(parsed, models, terrain, conservativeGusts);
+  const minutely15 = parseMinutely15(parsed, models);
 
-  // Extract unique YYYY-MM-DD dates for local NOAA solar ephemeris
   const uniqueDates = Array.from(new Set(hourly.map((h) => h.time.slice(0, 10))));
   const daily = uniqueDates.map((dateIso) => computeDailySun(point, dateIso));
 
@@ -264,6 +381,7 @@ export async function fetchForecast(req: ForecastRequest): Promise<ForecastBundl
     elevationM: parsed.elevation,
     fetchedAt: Date.now(),
     hourly,
+    minutely15,
     daily,
     coverage,
   };

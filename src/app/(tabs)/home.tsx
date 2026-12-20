@@ -13,6 +13,7 @@ import { MAX_METAR_DISTANCE_KM } from '@/api';
 import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
+import { NowcastStrip } from '@/components/dashboard/NowcastStrip';
 import { StatusHero } from '@/components/dashboard/StatusHero';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
@@ -33,6 +34,7 @@ export default function DashboardScreen() {
   const prevStatus = useRef<FlightStatus | null>(null);
 
   const {
+    nowMs,
     location,
     droneName,
     forecast,
@@ -102,6 +104,7 @@ export default function DashboardScreen() {
               location={location}
               droneName={droneName}
               modelSource={currentHour.source}
+              confidence={currentHour.modelConfidence}
               onPressLocation={() => router.push('/location-search')}
               onPressDrone={() => router.push('/drones')}
             />
@@ -131,6 +134,14 @@ export default function DashboardScreen() {
               kp={currentKp}
               gnss={gnss}
             />
+
+            {forecast && forecast.minutely15.length > 0 && (
+              <NowcastStrip
+                points={forecast.minutely15}
+                nowMs={nowMs}
+                windUnit={windUnit}
+              />
+            )}
 
             {localStation && (
               <LocalStationCard station={localStation} windUnit={windUnit} />

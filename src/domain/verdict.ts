@@ -343,6 +343,33 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
     }
   }
 
+  // 17. Convective instability (CAPE -> sudden downdrafts / thunderstorm gusts)
+  if (hour.capeJkg != null && hour.capeJkg >= 800) {
+    checks.push({
+      key: 'convection',
+      status: 'CAUTION',
+      value: hour.capeJkg,
+      limit: 800,
+      headroom: Math.max(0, (1500 - hour.capeJkg) / 1500),
+      message:
+        hour.capeJkg >= 1500
+          ? `Forte instabilità convettiva (CAPE ${Math.round(hour.capeJkg)} J/kg): possibili raffiche improvvise`
+          : `Instabilità convettiva moderata (CAPE ${Math.round(hour.capeJkg)} J/kg): monitora termiche e nubi`,
+    });
+  }
+
+  // 18. Multi-model divergence warning (low confidence across ICON-2I / ICON-EU / ECMWF / Météo-France)
+  if (hour.modelConfidence?.level === 'LOW') {
+    checks.push({
+      key: 'modelDivergence',
+      status: 'CAUTION',
+      value: hour.modelConfidence.spreadKmh,
+      limit: 12,
+      headroom: 0.1,
+      message: `Divergenza elevata tra modelli (±${Math.round(hour.modelConfidence.spreadKmh)} km/h su ${hour.modelConfidence.modelsCompared} modelli)`,
+    });
+  }
+
   // Worst status wins
   let overall: FlightStatus = 'GO';
   for (const c of checks) {

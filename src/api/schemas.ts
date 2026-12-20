@@ -47,6 +47,12 @@ export const OpenMeteoRawSchema = z.object({
       time: z.array(z.string()),
     })
     .catchall(z.union([z.array(z.number().nullable()), z.array(z.string())])),
+  minutely_15: z
+    .object({
+      time: z.array(z.string()),
+    })
+    .catchall(z.union([z.array(z.number().nullable()), z.array(z.string())]))
+    .optional(),
 });
 
 export type OpenMeteoRaw = z.infer<typeof OpenMeteoRawSchema>;

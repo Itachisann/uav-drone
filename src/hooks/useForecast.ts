@@ -13,7 +13,7 @@ export function useForecast(point: GeoPoint, days = 7) {
   const lonKey = point.longitude.toFixed(3);
 
   return useQuery({
-    queryKey: ['forecast', latKey, lonKey, days, terrain, conservativeGusts],
+    queryKey: ['forecast', 'v2', latKey, lonKey, days, terrain, conservativeGusts],
     queryFn: ({ signal }) =>
       fetchForecast({
         point,

@@ -10,7 +10,23 @@ export type WeatherModelId =
   | 'italia_meteo_arpae_icon_2i'
   | 'icon_d2'
   | 'icon_eu'
-  | 'ecmwf_ifs025';
+  | 'ecmwf_ifs025'
+  | 'meteofrance_seamless'
+  | 'gfs_seamless';
+
+export interface ModelConfidence {
+  level: 'HIGH' | 'MEDIUM' | 'LOW';
+  spreadKmh: number;
+  modelsCompared: number;
+}
+
+export interface Minutely15Point {
+  epochMs: number;
+  time: string;
+  windSpeed10mKmh: number | null;
+  windGusts10mKmh: number | null;
+  precipitationMm: number | null;
+}
 
 export interface GeoPoint {
   latitude: number;
@@ -51,6 +67,9 @@ export interface HourlyPoint {
   precipitationMm: number | null;
   pressureMslHpa: number | null;
   surfacePressureHpa: number | null;
+  capeJkg: number | null;
+  boundaryLayerHeightM: number | null;
+  modelConfidence: ModelConfidence | null;
   wind: Record<AltitudeAGL, WindLevel>;
   source: WeatherModelId;
 }
@@ -82,6 +101,7 @@ export interface ForecastBundle {
   elevationM: number;
   fetchedAt: number;
   hourly: HourlyPoint[];
+  minutely15: Minutely15Point[];
   daily: DailySun[];
   coverage: ModelCoverage[];
 }
@@ -240,7 +260,9 @@ export type CheckKey =
   | 'storm'
   | 'altitudeLegal'
   | 'ceiling'
-  | 'rthMargin';
+  | 'rthMargin'
+  | 'convection'
+  | 'modelDivergence';
 
 export interface CheckResult {
   key: CheckKey;

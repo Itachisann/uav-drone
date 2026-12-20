@@ -19,6 +19,9 @@ function makeHour(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
     precipitationMm: 0,
     pressureMslHpa: 1018,
     surfacePressureHpa: 1015,
+    capeJkg: 120,
+    boundaryLayerHeightM: 900,
+    modelConfidence: { level: 'HIGH', spreadKmh: 2.5, modelsCompared: 4 },
     wind: {
       10: { altitude: 10, speedKmh: 8, directionDeg: 180, gustKmh: 12, speedEstimated: false, gustEstimated: false },
       80: { altitude: 80, speedKmh: 11, directionDeg: 185, gustKmh: 15, speedEstimated: false, gustEstimated: true },
@@ -106,6 +109,23 @@ describe('verdict engine', () => {
 
     expect(verdict.status).toBe('CAUTION');
     expect(verdict.blocking.some((c) => c.key === 'daylight')).toBe(true);
+  });
+
+  it('flags high convective CAPE and low multi-model confidence as CAUTION', () => {
+    const verdict = computeVerdict({
+      hour: makeHour({
+        capeJkg: 1600,
+        modelConfidence: { level: 'LOW', spreadKmh: 15, modelsCompared: 4 },
+      }),
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 1,
+      gnss: GOOD_GNSS,
+    });
+
+    expect(verdict.status).toBe('CAUTION');
+    expect(verdict.blocking.some((c) => c.key === 'convection')).toBe(true);
+    expect(verdict.blocking.some((c) => c.key === 'modelDivergence')).toBe(true);
   });
 
   it('groups consecutive flyable hours into continuous windows', () => {

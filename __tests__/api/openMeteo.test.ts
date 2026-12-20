@@ -53,4 +53,32 @@ describe('Open-Meteo multi-model cascade merge', () => {
       'ecmwf_ifs025',
     ]);
   });
+
+  it('applies coherent shear scaling, computes multi-model confidence, and reads GFS visibility fallback', () => {
+    const raw: OpenMeteoRaw = {
+      latitude: 42.557,
+      longitude: 12.413,
+      elevation: 406,
+      timezone: 'Europe/Rome',
+      hourly: {
+        time: ['2026-12-20T12:00'],
+        wind_speed_10m_italia_meteo_arpae_icon_2i: [20],
+        wind_gusts_10m_italia_meteo_arpae_icon_2i: [30],
+        wind_speed_10m_icon_eu: [12],
+        wind_speed_120m_icon_eu: [18], // shear ratio 1.5x -> scaled ICON-2I 120m = 30 km/h
+        wind_speed_10m_ecmwf_ifs025: [6], // spread = 20 - 6 = 14 km/h -> LOW confidence
+        visibility_gfs_seamless: [18000],
+        cape_italia_meteo_arpae_icon_2i: [950],
+      },
+    };
+
+    const { hourly } = mergeModels(raw);
+    expect(hourly).toHaveLength(1);
+    expect(hourly[0].visibilityM).toBe(18000);
+    expect(hourly[0].capeJkg).toBe(950);
+    expect(hourly[0].wind[120].speedKmh).toBeCloseTo(30, 1);
+    expect(hourly[0].modelConfidence?.level).toBe('LOW');
+    expect(hourly[0].modelConfidence?.spreadKmh).toBe(14);
+    expect(hourly[0].modelConfidence?.modelsCompared).toBe(3);
+  });
 });
