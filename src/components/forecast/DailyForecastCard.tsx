@@ -34,10 +34,6 @@ interface DaySummary {
   maxGustKmh: number;
 }
 
-/**
- * Separate, untitled 7-day forecast card in Apple Weather style with a
- * green->orange->red range bar and a high-contrast protruding limit pin.
- */
 export function DailyForecastCard({
   hourly,
   altitude,
@@ -101,7 +97,7 @@ export function DailyForecastCard({
     ...summaries.map((s) => s.maxGustKmh),
     35
   );
-  const gustLimitPct = Math.min(98, (limits.maxGustKmh / weekMax) * 100);
+  const gustZoneStartPct = Math.min(96, (limits.maxGustKmh / weekMax) * 100);
 
   const colorAt = (kmh: number): string => {
     if (kmh >= limits.maxGustKmh) return STATUS_COLORS.NO_GO.solid;
@@ -131,37 +127,36 @@ export function DailyForecastCard({
         ];
 
         return (
-          <Pressable
-            key={day.date}
-            onPress={() => {
-              onSelectDay(day.date, day.middayEpochMs);
-              void Haptics.selectionAsync();
-            }}
-            style={[
-              styles.row,
-              idx > 0 && styles.divider,
-              isSelected && styles.rowSelected,
-            ]}
-          >
-            <Text style={[styles.dayLabel, isSelected && styles.dayLabelSelected]}>
-              {day.label}
-            </Text>
+          <View key={day.date} style={idx > 0 ? styles.dividerWrap : undefined}>
+            <Pressable
+              onPress={() => {
+                onSelectDay(day.date, day.middayEpochMs);
+                void Haptics.selectionAsync();
+              }}
+              style={[styles.row, isSelected && styles.rowSelected]}
+            >
+              <Text style={[styles.dayLabel, isSelected && styles.dayLabelSelected]}>
+                {day.label}
+              </Text>
 
-            <View style={styles.iconCol}>
-              <SymbolView
-                name={icon.name as SFSymbol}
-                size={18}
-                tintColor={icon.color}
-              />
-              {day.maxRainPct >= 20 && (
-                <Text style={styles.rainPct}>{day.maxRainPct}%</Text>
-              )}
-            </View>
+              <View style={styles.iconCol}>
+                <SymbolView
+                  name={icon.name as SFSymbol}
+                  size={18}
+                  tintColor={icon.color}
+                />
+                {day.maxRainPct >= 20 && (
+                  <Text style={styles.rainPct}>{day.maxRainPct}%</Text>
+                )}
+              </View>
 
-            <Text style={styles.minVal}>{minDisp}</Text>
+              <Text style={styles.minVal}>{minDisp}</Text>
 
-            <View style={styles.trackWrap}>
+              {/* Clean track with shaded red danger zone instead of noisy pins */}
               <View style={styles.barTrack}>
+                <View
+                  style={[styles.dangerZone, { left: `${gustZoneStartPct}%` }]}
+                />
                 <LinearGradient
                   colors={barGradient}
                   start={{ x: 0, y: 0.5 }}
@@ -176,19 +171,13 @@ export function DailyForecastCard({
                 />
               </View>
 
-              {/* High-contrast protruding white+red pin (always visible over any bar color) */}
-              <View style={[styles.limitPin, { left: `${gustLimitPct}%` }]}>
-                <View style={styles.limitPinDot} />
-                <View style={styles.limitPinStem} />
-              </View>
-            </View>
-
-            <Text style={styles.maxVal}>{maxDisp}</Text>
-          </Pressable>
+              <Text style={styles.maxVal}>{maxDisp}</Text>
+            </Pressable>
+          </View>
         );
       })}
 
-      {/* Clear legend at bottom */}
+      {/* Clean visual legend */}
       <View style={styles.legendWrap}>
         <View style={styles.legendBarRow}>
           <Text style={styles.legendText}>Vento min</Text>
@@ -206,12 +195,9 @@ export function DailyForecastCard({
         </View>
 
         <View style={styles.legendItem}>
-          <View style={styles.legendPin}>
-            <View style={styles.limitPinDot} />
-            <View style={styles.legendPinStem} />
-          </View>
+          <View style={styles.dangerSwatch} />
           <Text style={styles.legendText}>
-            Limite raffiche {formatWind(limits.maxGustKmh, windUnit)}
+            Oltre soglia ({formatWind(limits.maxGustKmh, windUnit)})
           </Text>
         </View>
       </View>
@@ -222,21 +208,25 @@ export function DailyForecastCard({
 const styles = StyleSheet.create({
   card: {
     padding: SPACING.md,
+    gap: 2,
+  },
+  dividerWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    paddingTop: 2,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    paddingVertical: 11,
-    paddingHorizontal: 6,
-    borderRadius: RADIUS.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.md,
   },
   rowSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  divider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.separator,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   dayLabel: {
     width: 64,
@@ -268,52 +258,28 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },
-  trackWrap: {
-    flex: 1,
-    height: 18,
-    justifyContent: 'center',
-    position: 'relative',
-  },
   barTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    flex: 1,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     overflow: 'hidden',
     position: 'relative',
+  },
+  dangerZone: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    backgroundColor: 'rgba(255, 69, 58, 0.26)',
+    borderLeftWidth: 1.5,
+    borderLeftColor: 'rgba(255, 255, 255, 0.6)',
   },
   barFill: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    borderRadius: 3,
-  },
-  limitPin: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 6,
-    marginLeft: -3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  limitPinDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: STATUS_COLORS.NO_GO.solid,
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    marginBottom: 1,
-  },
-  limitPinStem: {
-    width: 2,
-    height: 11,
-    borderRadius: 1,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOpacity: 0.85,
-    shadowRadius: 1.5,
-    shadowOffset: { width: 0, height: 0 },
+    borderRadius: 4,
   },
   maxVal: {
     width: 30,
@@ -330,7 +296,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
     paddingTop: SPACING.sm,
-    marginTop: 4,
+    marginTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.separator,
   },
@@ -349,14 +315,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  legendPin: {
-    alignItems: 'center',
-  },
-  legendPinStem: {
-    width: 2,
+  dangerSwatch: {
+    width: 14,
     height: 8,
-    borderRadius: 1,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 69, 58, 0.38)',
+    borderLeftWidth: 1.5,
+    borderLeftColor: 'rgba(255, 255, 255, 0.7)',
   },
   legendText: {
     fontSize: 11,

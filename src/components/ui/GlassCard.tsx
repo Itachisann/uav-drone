@@ -34,7 +34,7 @@ export function GlassCard({
   contentStyle,
   effect = 'regular',
   interactive = false,
-  tintColor = 'rgba(15, 24, 39, 0.58)',
+  tintColor = 'rgba(16, 26, 44, 0.36)',
 }: GlassCardProps) {
   const scheme = useColorScheme();
 
@@ -54,8 +54,8 @@ export function GlassCard({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={58}
-        tint={scheme === 'dark' ? 'systemMaterialDark' : 'systemMaterialDark'}
+        intensity={42}
+        tint={scheme === 'dark' ? 'systemThinMaterialDark' : 'systemThinMaterialDark'}
         style={[styles.base, styles.blurFallback, style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
@@ -80,9 +80,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   blurFallback: {
-    backgroundColor: 'rgba(15, 24, 39, 0.56)',
+    backgroundColor: 'rgba(16, 26, 44, 0.34)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
   solidFallback: {
     backgroundColor: COLORS.secondaryBackground,

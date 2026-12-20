@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  FadeInDown,
-  FadeOutUp,
+  Easing,
+  FadeIn,
+  FadeOut,
   LinearTransition,
 } from 'react-native-reanimated';
 import Svg, { Polygon } from 'react-native-svg';
@@ -32,7 +33,10 @@ interface WindProfileChartProps {
   onSelectAltitude?: (alt: AltitudeAGL) => void;
 }
 
-const ACCORDION_LAYOUT = LinearTransition.springify().damping(18).stiffness(170);
+// Smooth ease-out transition with ZERO bounce
+const SMOOTH_LAYOUT = LinearTransition.duration(220).easing(
+  Easing.out(Easing.cubic)
+);
 
 export function WindProfileChart({
   hour,
@@ -79,11 +83,10 @@ export function WindProfileChart({
     35
   );
 
-  const windLimitPct = Math.min(98, (limits.maxWindKmh / maxRef) * 100);
-  const gustLimitPct = Math.min(98, (limits.maxGustKmh / maxRef) * 100);
+  const gustZoneStartPct = Math.min(96, (limits.maxGustKmh / maxRef) * 100);
 
   return (
-    <Animated.View layout={ACCORDION_LAYOUT}>
+    <Animated.View layout={SMOOTH_LAYOUT}>
       <GlassCard contentStyle={styles.card}>
         {/* Header */}
         <View style={styles.sectionHeader}>
@@ -111,22 +114,8 @@ export function WindProfileChart({
           </Pressable>
         </View>
 
-        {/* Column header */}
-        <View style={styles.colHeader}>
-          <Text style={[styles.colHeaderText, { width: 44 }]}>Quota</Text>
-          <Text style={[styles.colHeaderText, { flex: 1 }]}>
-            Vento · Raffica
-          </Text>
-          <Text style={[styles.colHeaderText, { width: 46, textAlign: 'center' }]}>
-            Dir
-          </Text>
-          <Text style={[styles.colHeaderText, { width: 58, textAlign: 'right' }]}>
-            V / R
-          </Text>
-        </View>
-
-        {/* Animated accordion rows */}
-        <Animated.View layout={ACCORDION_LAYOUT} style={styles.rows}>
+        {/* Smooth non-bouncing rows */}
+        <Animated.View layout={SMOOTH_LAYOUT} style={styles.rows}>
           {visibleBands.map((band) => {
             const isSelected = band.altitudeM === selectedAltitude;
             const speedDisplay = Math.round(convertWind(band.speedKmh, windUnit));
@@ -149,9 +138,9 @@ export function WindProfileChart({
             return (
               <Animated.View
                 key={band.altitudeM}
-                layout={ACCORDION_LAYOUT}
-                entering={!isNative ? FadeInDown.duration(180) : undefined}
-                exiting={!isNative ? FadeOutUp.duration(120) : undefined}
+                layout={SMOOTH_LAYOUT}
+                entering={!isNative ? FadeIn.duration(180) : undefined}
+                exiting={!isNative ? FadeOut.duration(120) : undefined}
               >
                 <Pressable
                   disabled={!isNative}
@@ -176,9 +165,15 @@ export function WindProfileChart({
                     {band.altitudeM} m
                   </Text>
 
-                  {/* Track + high-contrast protruding threshold pins */}
+                  {/* Track with subtle red danger zone shading on the right (no noisy pins!) */}
                   <View style={styles.trackWrap}>
                     <View style={[styles.track, expanded10m && styles.trackCompact]}>
+                      <View
+                        style={[
+                          styles.dangerZone,
+                          { left: `${gustZoneStartPct}%` },
+                        ]}
+                      />
                       <View
                         style={[
                           styles.gustFill,
@@ -192,40 +187,9 @@ export function WindProfileChart({
                         ]}
                       />
                     </View>
-
-                    {/* Protruding white/dark high-contrast markers (always visible over any color!) */}
-                    <View
-                      style={[
-                        styles.markerPin,
-                        { left: `${windLimitPct}%` },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.markerCap,
-                          { backgroundColor: STATUS_COLORS.CAUTION.solid },
-                        ]}
-                      />
-                      <View style={styles.markerStem} />
-                    </View>
-
-                    <View
-                      style={[
-                        styles.markerPin,
-                        { left: `${gustLimitPct}%` },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.markerCap,
-                          { backgroundColor: STATUS_COLORS.NO_GO.solid },
-                        ]}
-                      />
-                      <View style={styles.markerStem} />
-                    </View>
                   </View>
 
-                  {/* Direction arrow + compass label together */}
+                  {/* Direction arrow + compass label */}
                   <View style={styles.dirGroup}>
                     <Svg width={13} height={13} viewBox="-8 -8 16 16">
                       <Polygon
@@ -239,7 +203,7 @@ export function WindProfileChart({
                     </Text>
                   </View>
 
-                  {/* Clean numeric readout only */}
+                  {/* Clean numeric readout */}
                   <View style={styles.readout}>
                     <Text style={styles.speedText} numberOfLines={1}>
                       {speedDisplay}
@@ -252,35 +216,13 @@ export function WindProfileChart({
           })}
         </Animated.View>
 
-        {/* Legend with matching pin icons + safe altitude advice */}
+        {/* Clean footer: danger zone swatch + safe altitude advice */}
         <View style={styles.footer}>
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={styles.legendPin}>
-                <View
-                  style={[
-                    styles.legendPinDot,
-                    { backgroundColor: STATUS_COLORS.CAUTION.solid },
-                  ]}
-                />
-                <View style={styles.legendPinStem} />
-              </View>
+              <View style={styles.dangerSwatch} />
               <Text style={styles.legendText}>
-                Vento max {formatWind(limits.maxWindKmh, windUnit)}
-              </Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={styles.legendPin}>
-                <View
-                  style={[
-                    styles.legendPinDot,
-                    { backgroundColor: STATUS_COLORS.NO_GO.solid },
-                  ]}
-                />
-                <View style={styles.legendPinStem} />
-              </View>
-              <Text style={styles.legendText}>
-                Raffiche max {formatWind(limits.maxGustKmh, windUnit)}
+                Zona oltre soglia raffiche ({formatWind(limits.maxGustKmh, windUnit)})
               </Text>
             </View>
           </View>
@@ -336,17 +278,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
-  colHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    paddingHorizontal: 6,
-  },
-  colHeaderText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.tertiaryLabel,
-  },
   rows: {
     gap: 4,
   },
@@ -355,14 +286,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
     paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: RADIUS.sm,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.md,
   },
   rowCompact: {
     paddingVertical: 5,
   },
   rowSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   altLabel: {
     width: 44,
@@ -381,9 +314,7 @@ const styles = StyleSheet.create({
   },
   trackWrap: {
     flex: 1,
-    height: 18,
     justifyContent: 'center',
-    position: 'relative',
   },
   track: {
     height: 9,
@@ -395,6 +326,15 @@ const styles = StyleSheet.create({
   trackCompact: {
     height: 7,
     borderRadius: 4,
+  },
+  dangerZone: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    backgroundColor: 'rgba(255, 69, 58, 0.24)',
+    borderLeftWidth: 1.5,
+    borderLeftColor: 'rgba(255, 255, 255, 0.55)',
   },
   gustFill: {
     position: 'absolute',
@@ -410,33 +350,6 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     borderRadius: 5,
-  },
-  markerPin: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 6,
-    marginLeft: -3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markerCap: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    marginBottom: 1,
-  },
-  markerStem: {
-    width: 2,
-    height: 11,
-    borderRadius: 1,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOpacity: 0.85,
-    shadowRadius: 1.5,
-    shadowOffset: { width: 0, height: 0 },
   },
   dirGroup: {
     width: 46,
@@ -474,29 +387,19 @@ const styles = StyleSheet.create({
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.lg,
   },
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
   },
-  legendPin: {
-    alignItems: 'center',
-  },
-  legendPinDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    borderWidth: 0.8,
-    borderColor: '#FFFFFF',
-    marginBottom: 1,
-  },
-  legendPinStem: {
-    width: 2,
+  dangerSwatch: {
+    width: 14,
     height: 8,
-    borderRadius: 1,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 69, 58, 0.38)',
+    borderLeftWidth: 1.5,
+    borderLeftColor: 'rgba(255, 255, 255, 0.7)',
   },
   legendText: {
     fontSize: 11,
