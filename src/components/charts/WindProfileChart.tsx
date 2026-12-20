@@ -12,7 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  buildWindProfile10m,
+  buildWindProfileExtended,
   convertWind,
   degreesToCompass,
   formatWind,
@@ -55,10 +55,10 @@ export const WindProfileChart = React.memo(function WindProfileChart({
 }: WindProfileChartProps) {
   const terrain = useSettingsStore((s) => s.terrain);
   const conservativeGusts = useSettingsStore((s) => s.conservativeGusts);
-  const [expanded10m, setExpanded10m] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const allBands = useMemo(() => {
-    const profile = buildWindProfile10m(
+    const profile = buildWindProfileExtended(
       hour.wind,
       TERRAIN_Z0[terrain],
       conservativeGusts
@@ -67,8 +67,8 @@ export const WindProfileChart = React.memo(function WindProfileChart({
   }, [hour.wind, terrain, conservativeGusts]);
 
   const visibleBands = useMemo(
-    () => (expanded10m ? allBands : allBands.filter((b) => b.isNativeLevel)),
-    [allBands, expanded10m]
+    () => (expanded ? allBands : allBands.filter((b) => b.isNativeLevel)),
+    [allBands, expanded]
   );
 
   const maxSafeAlt = useMemo(() => {
@@ -86,7 +86,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
 
   const maxRef = Math.max(
     limits.maxGustKmh * 1.25,
-    ...allBands.map((b) => b.gustKmh),
+    ...visibleBands.map((b) => b.gustKmh),
     35
   );
 
@@ -107,16 +107,16 @@ export const WindProfileChart = React.memo(function WindProfileChart({
 
           <Pressable
             onPress={() => {
-              setExpanded10m((v) => !v);
+              setExpanded((v) => !v);
               void Haptics.selectionAsync();
             }}
             style={styles.toggleBtn}
           >
             <Text style={styles.toggleText}>
-              {expanded10m ? '4 quote' : 'Ogni 10 m'}
+              {expanded ? '4 quote' : 'Fino a 5 km'}
             </Text>
             <SymbolView
-              name={expanded10m ? 'chevron.up' : 'chevron.down'}
+              name={expanded ? 'chevron.up' : 'chevron.down'}
               size={10}
               tintColor="#FFFFFF"
             />
@@ -217,7 +217,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
                   }}
                   style={[
                     styles.row,
-                    expanded10m && styles.rowCompact,
+                    expanded && styles.rowCompact,
                     isSelected && styles.rowSelected,
                   ]}
                 >
@@ -234,7 +234,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
                   </View>
 
                   <View style={styles.trackArea}>
-                    <View style={[styles.track, expanded10m && styles.trackCompact]}>
+                    <View style={[styles.track, expanded && styles.trackCompact]}>
                       <View
                         style={[
                           styles.gustTail,
@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
     color: COLORS.tertiaryLabel,
   },
   colAlt: {
-    width: 48,
+    width: 56,
   },
   colVR: {
     width: 46,

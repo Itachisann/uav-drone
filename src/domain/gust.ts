@@ -176,6 +176,102 @@ function interpolateAngleDeg(a: number | null, b: number | null, t: number): num
   return (((a + diff * t) % 360) + 360) % 360;
 }
 
+export const EXTENDED_ALTITUDE_STEPS: readonly number[] = [
+  10,
+  20, 40, 60, 80, 100, 120, 140, 160, 180,
+  200, 300, 400, 500, 600, 700, 800, 900, 1000,
+  1500, 2000, 3000, 4000, 5000,
+] as const;
+
+/**
+ * Generates an extended vertical wind & gust profile from 10 m up to 5000 m AGL:
+ * - 10 m, then every 20 m from 20 to 180 m (piecewise logarithmic interpolation between 10/80/120/180 m anchors)
+ * - Every 100 m from 200 to 1000 m (attenuated Ekman boundary-layer shear + gentle Coriolis veering)
+ * - 1500, 2000, 3000, 4000, 5000 m (free-atmosphere gentle power law)
+ */
+export function buildWindProfileExtended(
+  levels: Record<AltitudeAGL, { speedKmh: number | null; gustKmh: number | null; directionDeg: number | null }>,
+  z0: number,
+  conservative = false
+): AltitudeBandPoint[] {
+  const anchors: readonly AltitudeAGL[] = [10, 80, 120, 180];
+  const wind10 = levels[10]?.speedKmh ?? 0;
+  const gust10 = levels[10]?.gustKmh ?? wind10;
+  const wind180 = levels[180]?.speedKmh ?? wind10;
+  const dir180 = levels[180]?.directionDeg ?? levels[10]?.directionDeg ?? null;
+  const baseAlpha = effectiveAlpha(wind10, levels[80]?.speedKmh ?? wind10, 80) ?? counihanAlpha(z0);
+  const blAlpha = clamp(baseAlpha * 0.52, 0.08, 0.2);
+
+  const result: AltitudeBandPoint[] = [];
+
+  for (const z of EXTENDED_ALTITUDE_STEPS) {
+    const exact = anchors.find((a) => a === z);
+    if (exact != null) {
+      const lvl = levels[exact];
+      const spd = lvl?.speedKmh ?? 0;
+      const gst = lvl?.gustKmh ?? spd;
+      result.push({
+        altitudeM: z,
+        speedKmh: Math.round(spd * 10) / 10,
+        gustKmh: Math.round(gst * 10) / 10,
+        directionDeg: lvl?.directionDeg ?? null,
+        isNativeLevel: true,
+      });
+      continue;
+    }
+
+    let speedZ: number;
+    let dirZ: number | null;
+
+    if (z < 180) {
+      let lo: AltitudeAGL = 10;
+      let hi: AltitudeAGL = 80;
+      for (let i = 0; i < anchors.length - 1; i++) {
+        if (z > anchors[i] && z < anchors[i + 1]) {
+          lo = anchors[i];
+          hi = anchors[i + 1];
+          break;
+        }
+      }
+      const t = Math.log(z / lo) / Math.log(hi / lo);
+      const spdLo = levels[lo]?.speedKmh ?? 0;
+      const spdHi = levels[hi]?.speedKmh ?? spdLo;
+      speedZ = spdLo + (spdHi - spdLo) * t;
+      dirZ = interpolateAngleDeg(
+        levels[lo]?.directionDeg ?? null,
+        levels[hi]?.directionDeg ?? null,
+        t
+      );
+    } else if (z <= 1000) {
+      // Upper boundary layer: gentle shear + mild clockwise Ekman veering (up to +15° by 1000m)
+      speedZ = wind180 * Math.pow(z / 180, blAlpha);
+      const veer = ((z - 180) / (1000 - 180)) * 15;
+      dirZ = dir180 != null ? (((dir180 + veer) % 360) + 360) % 360 : null;
+    } else {
+      // Free atmosphere (1500 .. 5000 m): smooth geostrophic ramp
+      const wind1000 = wind180 * Math.pow(1000 / 180, blAlpha);
+      speedZ = wind1000 * Math.pow(z / 1000, 0.16);
+      const veer = 15 + ((Math.min(z, 5000) - 1000) / 4000) * 15;
+      dirZ = dir180 != null ? (((dir180 + veer) % 360) + 360) % 360 : null;
+    }
+
+    const g10 = clamp(gust10 / Math.max(wind10, 5), 1, 2.5);
+    const gz = 1 + (g10 - 1) * turbulenceAttenuation(z, z0);
+    let gustZ = Math.max(speedZ * gz, speedZ, gust10);
+    if (conservative) gustZ *= 1.1;
+
+    result.push({
+      altitudeM: z,
+      speedKmh: Math.round(speedZ * 10) / 10,
+      gustKmh: Math.round(gustZ * 10) / 10,
+      directionDeg: dirZ != null ? Math.round(dirZ) : null,
+      isNativeLevel: false,
+    });
+  }
+
+  return result;
+}
+
 /**
  * Generates a continuous vertical wind & gust profile every 10 m from 10 m to 180 m AGL
  * by piecewise logarithmic interpolation between the 4 anchor levels (10, 80, 120, 180 m).

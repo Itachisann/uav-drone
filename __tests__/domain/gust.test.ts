@@ -1,6 +1,8 @@
 import {
   buildWindProfile10m,
+  buildWindProfileExtended,
   calibrateWindWithLiveStation,
+  EXTENDED_ALTITUDE_STEPS,
   TERRAIN_Z0,
   counihanAlpha,
   effectiveAlpha,
@@ -156,5 +158,27 @@ describe('gust & wind profile math', () => {
     expect(calibrated[120].gustKmh!).toBeGreaterThan(27);
     const calmer = calibrateWindWithLiveStation(base, 5, 8);
     expect(calmer).toBe(base);
+  });
+
+  it('builds extended altitude profile 10..20..180 (step 20), 200..1000 (step 100), 1500..5000', () => {
+    const profile = buildWindProfileExtended(
+      {
+        10: { speedKmh: 10, gustKmh: 18, directionDeg: 180 },
+        80: { speedKmh: 16, gustKmh: 24, directionDeg: 190 },
+        120: { speedKmh: 19, gustKmh: 28, directionDeg: 195 },
+        180: { speedKmh: 22, gustKmh: 32, directionDeg: 200 },
+      },
+      TERRAIN_Z0.open
+    );
+
+    expect(profile.map((p) => p.altitudeM)).toEqual(EXTENDED_ALTITUDE_STEPS);
+    expect(profile).toHaveLength(24);
+    expect(profile[0].altitudeM).toBe(10);
+    expect(profile[1].altitudeM).toBe(20);
+    expect(profile[9].altitudeM).toBe(180);
+    expect(profile[10].altitudeM).toBe(200);
+    expect(profile[18].altitudeM).toBe(1000);
+    expect(profile[23].altitudeM).toBe(5000);
+    expect(profile[23].speedKmh).toBeGreaterThan(profile[18].speedKmh);
   });
 });
