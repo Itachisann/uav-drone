@@ -10,14 +10,19 @@ import {
 import * as Haptics from 'expo-haptics';
 import { WindProfileChart } from '@/components/charts/WindProfileChart';
 import { DailyForecastCard } from '@/components/forecast/DailyForecastCard';
+import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { FlyableWindowsBar } from '@/components/forecast/FlyableWindowsBar';
-import { HourlyStrip } from '@/components/forecast/HourlyStrip';
 import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
-import { formatCoords, type AltitudeAGL } from '@/domain';
+import {
+  formatCoords,
+  formatLocalIsoMinute,
+  interpolateAtEpoch,
+  type AltitudeAGL,
+} from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -31,14 +36,15 @@ export default function ForecastScreen() {
   const [selectedEpochMs, setSelectedEpochMs] = useState<number | undefined>(undefined);
 
   const {
+    nowMs,
     liveNowEpochMs,
     location,
     droneName,
     forecast,
     limits,
+    currentKp,
     currentHour,
     currentSun,
-    hourlyVerdicts,
     flyableWindows,
     isLoading,
     isRefetching,
@@ -49,22 +55,27 @@ export default function ForecastScreen() {
     return (forecast?.hourly ?? []).filter((h) => h.epochMs >= liveNowEpochMs);
   }, [forecast?.hourly, liveNowEpochMs]);
 
-  const activeEpochMs = currentHour?.epochMs ?? upcomingHourly[0]?.epochMs ?? liveNowEpochMs;
-  const selectedDate = currentHour?.time.slice(0, 10) ?? '';
+  const activeEpochMs = selectedEpochMs ?? nowMs;
+  const selectedDate = formatLocalIsoMinute(activeEpochMs).slice(0, 10);
+  const todayDate = formatLocalIsoMinute(nowMs).slice(0, 10);
 
-  const visibleHourly = useMemo(() => {
-    const todayKey = upcomingHourly[0]?.time.slice(0, 10);
-    if (!selectedDate || selectedDate === todayKey) {
-      return upcomingHourly.slice(0, 36);
-    }
-    return upcomingHourly.filter((h) => h.time.startsWith(selectedDate));
-  }, [upcomingHourly, selectedDate]);
+  const activePoint = useMemo(() => {
+    if (!forecast) return currentHour;
+    return (
+      interpolateAtEpoch(
+        activeEpochMs,
+        forecast.hourly,
+        forecast.minutely15,
+        currentSun
+      )?.point ?? currentHour
+    );
+  }, [forecast, activeEpochMs, currentSun, currentHour]);
 
   return (
     <View style={styles.root}>
       <WeatherSkyBackground
-        weatherCode={currentHour?.weatherCode ?? null}
-        isDay={currentHour?.isDay ?? true}
+        weatherCode={activePoint?.weatherCode ?? null}
+        isDay={activePoint?.isDay ?? true}
       />
 
       <ScrollView
@@ -102,15 +113,20 @@ export default function ForecastScreen() {
           </GlassCard>
         ) : (
           <>
-            <HourlyStrip
-              hourly={visibleHourly}
-              verdicts={hourlyVerdicts}
+            <DayTimelineScrubber
+              hourly={forecast.hourly}
+              minutely15={forecast.minutely15}
+              sun={currentSun}
               altitude={altitude}
+              limits={limits}
+              elevationM={forecast.elevationM}
+              kp={currentKp}
               windUnit={windUnit}
-              nowEpochMs={liveNowEpochMs}
-              selectedEpochMs={activeEpochMs}
               selectedDate={selectedDate}
-              onSelectHour={(ms) => setSelectedEpochMs(ms)}
+              selectedEpochMs={activeEpochMs}
+              nowMs={nowMs}
+              hapticsEnabled={hapticsEnabled}
+              onChangeEpochMs={(ms) => setSelectedEpochMs(ms)}
             />
 
             <DailyForecastCard
@@ -119,12 +135,14 @@ export default function ForecastScreen() {
               limits={limits}
               windUnit={windUnit}
               selectedDate={selectedDate}
-              onSelectDay={(_, middayEpochMs) => setSelectedEpochMs(middayEpochMs)}
+              onSelectDay={(dateIso, middayEpochMs) =>
+                setSelectedEpochMs(dateIso === todayDate ? nowMs : middayEpochMs)
+              }
             />
 
-            {currentHour && (
+            {activePoint && (
               <WindProfileChart
-                hour={currentHour}
+                hour={activePoint}
                 selectedAltitude={altitude}
                 limits={limits}
                 windUnit={windUnit}
@@ -143,7 +161,7 @@ export default function ForecastScreen() {
               onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
             />
 
-            {currentSun && <PhotoLightCard sun={currentSun} hour={currentHour} />}
+            {currentSun && <PhotoLightCard sun={currentSun} hour={activePoint} />}
           </>
         )}
       </ScrollView>

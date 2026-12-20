@@ -97,7 +97,8 @@ export function DailyForecastCard({
     ...summaries.map((s) => s.maxGustKmh),
     35
   );
-  const gustZoneStartPct = Math.min(96, (limits.maxGustKmh / weekMax) * 100);
+  const windLimitPct = Math.min(97, Math.max(3, (limits.maxWindKmh / weekMax) * 100));
+  const gustLimitPct = Math.min(97, Math.max(3, (limits.maxGustKmh / weekMax) * 100));
 
   const colorAt = (kmh: number): string => {
     if (kmh >= limits.maxGustKmh) return STATUS_COLORS.NO_GO.solid;
@@ -152,23 +153,38 @@ export function DailyForecastCard({
 
               <Text style={styles.minVal}>{minDisp}</Text>
 
-              {/* Clean track with shaded red danger zone instead of noisy pins */}
-              <View style={styles.barTrack}>
+              {/* Track with yellow (wind) & red (gust) vertical bar + floating dot above */}
+              <View style={styles.barTrackWrap}>
+                <View style={styles.barTrack}>
+                  <LinearGradient
+                    colors={barGradient}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={[
+                      styles.barFill,
+                      {
+                        left: `${leftPct}%`,
+                        width: `${rightPct - leftPct}%`,
+                      },
+                    ]}
+                  />
+                </View>
+
                 <View
-                  style={[styles.dangerZone, { left: `${gustZoneStartPct}%` }]}
-                />
-                <LinearGradient
-                  colors={barGradient}
-                  start={{ x: 0, y: 0.5 }}
-                  end={{ x: 1, y: 0.5 }}
-                  style={[
-                    styles.barFill,
-                    {
-                      left: `${leftPct}%`,
-                      width: `${rightPct - leftPct}%`,
-                    },
-                  ]}
-                />
+                  pointerEvents="none"
+                  style={[styles.pinContainer, { left: `${windLimitPct}%` }]}
+                >
+                  <View style={[styles.pinDot, styles.pinDotYellow]} />
+                  <View style={[styles.pinStem, styles.pinStemYellow]} />
+                </View>
+
+                <View
+                  pointerEvents="none"
+                  style={[styles.pinContainer, { left: `${gustLimitPct}%` }]}
+                >
+                  <View style={[styles.pinDot, styles.pinDotRed]} />
+                  <View style={[styles.pinStem, styles.pinStemRed]} />
+                </View>
               </View>
 
               <Text style={styles.maxVal}>{maxDisp}</Text>
@@ -194,11 +210,25 @@ export function DailyForecastCard({
           <Text style={styles.legendText}>Raffica max</Text>
         </View>
 
-        <View style={styles.legendItem}>
-          <View style={styles.dangerSwatch} />
-          <Text style={styles.legendText}>
-            Oltre soglia ({formatWind(limits.maxGustKmh, windUnit)})
-          </Text>
+        <View style={styles.legendPinsRow}>
+          <View style={styles.legendItem}>
+            <View style={styles.legendPin}>
+              <View style={[styles.legendPinDot, styles.pinDotYellow]} />
+              <View style={[styles.legendPinStem, styles.pinStemYellow]} />
+            </View>
+            <Text style={styles.legendText}>
+              Vento ({formatWind(limits.maxWindKmh, windUnit)})
+            </Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={styles.legendPin}>
+              <View style={[styles.legendPinDot, styles.pinDotRed]} />
+              <View style={[styles.legendPinStem, styles.pinStemRed]} />
+            </View>
+            <Text style={styles.legendText}>
+              Raffiche ({formatWind(limits.maxGustKmh, windUnit)})
+            </Text>
+          </View>
         </View>
       </View>
     </GlassCard>
@@ -258,22 +288,52 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },
-  barTrack: {
+  barTrackWrap: {
     flex: 1,
+    justifyContent: 'center',
+    paddingTop: 7,
+    position: 'relative',
+  },
+  barTrack: {
     height: 7,
     borderRadius: 4,
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
     overflow: 'hidden',
     position: 'relative',
   },
-  dangerZone: {
+  pinContainer: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: 0,
-    backgroundColor: 'rgba(255, 69, 58, 0.26)',
-    borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255, 255, 255, 0.6)',
+    width: 8,
+    marginLeft: -4,
+    alignItems: 'center',
+  },
+  pinDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1,
+    borderColor: 'rgba(10, 16, 28, 0.9)',
+  },
+  pinDotYellow: {
+    backgroundColor: '#FFD60A',
+  },
+  pinDotRed: {
+    backgroundColor: '#FF453A',
+  },
+  pinStem: {
+    width: 2,
+    flex: 1,
+    marginTop: -1,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
+  },
+  pinStemYellow: {
+    backgroundColor: '#FFD60A',
+  },
+  pinStemRed: {
+    backgroundColor: '#FF453A',
   },
   barFill: {
     position: 'absolute',
@@ -310,18 +370,31 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 3,
   },
+  legendPinsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
-  dangerSwatch: {
-    width: 14,
-    height: 8,
+  legendPin: {
+    width: 8,
+    height: 13,
+    alignItems: 'center',
+  },
+  legendPinDot: {
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 69, 58, 0.38)',
-    borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255, 255, 255, 0.7)',
+  },
+  legendPinStem: {
+    width: 2,
+    height: 7,
+    borderRadius: 1,
   },
   legendText: {
     fontSize: 11,

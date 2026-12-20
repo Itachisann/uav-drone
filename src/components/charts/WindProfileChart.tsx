@@ -83,7 +83,8 @@ export function WindProfileChart({
     35
   );
 
-  const gustZoneStartPct = Math.min(96, (limits.maxGustKmh / maxRef) * 100);
+  const windLimitPct = Math.min(97, Math.max(3, (limits.maxWindKmh / maxRef) * 100));
+  const gustLimitPct = Math.min(97, Math.max(3, (limits.maxGustKmh / maxRef) * 100));
 
   return (
     <Animated.View layout={SMOOTH_LAYOUT}>
@@ -165,15 +166,9 @@ export function WindProfileChart({
                     {band.altitudeM} m
                   </Text>
 
-                  {/* Track with subtle red danger zone shading on the right (no noisy pins!) */}
+                  {/* Track with yellow (wind) & red (gust) vertical bar + floating dot above */}
                   <View style={styles.trackWrap}>
                     <View style={[styles.track, expanded10m && styles.trackCompact]}>
-                      <View
-                        style={[
-                          styles.dangerZone,
-                          { left: `${gustZoneStartPct}%` },
-                        ]}
-                      />
                       <View
                         style={[
                           styles.gustFill,
@@ -186,6 +181,24 @@ export function WindProfileChart({
                           { width: `${speedPct}%`, backgroundColor: barColor },
                         ]}
                       />
+                    </View>
+
+                    {/* Yellow wind-limit line + dot above bar */}
+                    <View
+                      pointerEvents="none"
+                      style={[styles.pinContainer, { left: `${windLimitPct}%` }]}
+                    >
+                      <View style={[styles.pinDot, styles.pinDotYellow]} />
+                      <View style={[styles.pinStem, styles.pinStemYellow]} />
+                    </View>
+
+                    {/* Red gust-limit line + dot above bar */}
+                    <View
+                      pointerEvents="none"
+                      style={[styles.pinContainer, { left: `${gustLimitPct}%` }]}
+                    >
+                      <View style={[styles.pinDot, styles.pinDotRed]} />
+                      <View style={[styles.pinStem, styles.pinStemRed]} />
                     </View>
                   </View>
 
@@ -216,13 +229,25 @@ export function WindProfileChart({
           })}
         </Animated.View>
 
-        {/* Clean footer: danger zone swatch + safe altitude advice */}
+        {/* Clean footer: yellow & red dot-pin legend + safe altitude advice */}
         <View style={styles.footer}>
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={styles.dangerSwatch} />
+              <View style={styles.legendPin}>
+                <View style={[styles.legendPinDot, styles.pinDotYellow]} />
+                <View style={[styles.legendPinStem, styles.pinStemYellow]} />
+              </View>
               <Text style={styles.legendText}>
-                Zona oltre soglia raffiche ({formatWind(limits.maxGustKmh, windUnit)})
+                Limite vento ({formatWind(limits.maxWindKmh, windUnit)})
+              </Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={styles.legendPin}>
+                <View style={[styles.legendPinDot, styles.pinDotRed]} />
+                <View style={[styles.legendPinStem, styles.pinStemRed]} />
+              </View>
+              <Text style={styles.legendText}>
+                Limite raffiche ({formatWind(limits.maxGustKmh, windUnit)})
               </Text>
             </View>
           </View>
@@ -315,6 +340,8 @@ const styles = StyleSheet.create({
   trackWrap: {
     flex: 1,
     justifyContent: 'center',
+    paddingTop: 7,
+    position: 'relative',
   },
   track: {
     height: 9,
@@ -327,14 +354,39 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
   },
-  dangerZone: {
+  pinContainer: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: 0,
-    backgroundColor: 'rgba(255, 69, 58, 0.24)',
-    borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255, 255, 255, 0.55)',
+    width: 8,
+    marginLeft: -4,
+    alignItems: 'center',
+  },
+  pinDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1,
+    borderColor: 'rgba(10, 16, 28, 0.9)',
+  },
+  pinDotYellow: {
+    backgroundColor: '#FFD60A',
+  },
+  pinDotRed: {
+    backgroundColor: '#FF453A',
+  },
+  pinStem: {
+    width: 2,
+    flex: 1,
+    marginTop: -1,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
+  },
+  pinStemYellow: {
+    backgroundColor: '#FFD60A',
+  },
+  pinStemRed: {
+    backgroundColor: '#FF453A',
   },
   gustFill: {
     position: 'absolute',
@@ -386,20 +438,29 @@ const styles = StyleSheet.create({
   },
   legendRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    gap: SPACING.md,
   },
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 5,
   },
-  dangerSwatch: {
-    width: 14,
-    height: 8,
+  legendPin: {
+    width: 8,
+    height: 13,
+    alignItems: 'center',
+  },
+  legendPinDot: {
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 69, 58, 0.38)',
-    borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255, 255, 255, 0.7)',
+  },
+  legendPinStem: {
+    width: 2,
+    height: 7,
+    borderRadius: 1,
   },
   legendText: {
     fontSize: 11,

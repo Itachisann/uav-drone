@@ -13,13 +13,13 @@ import { MAX_METAR_DISTANCE_KM } from '@/api';
 import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
-import { NowcastStrip } from '@/components/dashboard/NowcastStrip';
 import { StatusHero } from '@/components/dashboard/StatusHero';
+import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
-import type { AltitudeAGL, FlightStatus } from '@/domain';
+import { formatLocalIsoMinute, type AltitudeAGL, type FlightStatus } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -30,24 +30,29 @@ export default function DashboardScreen() {
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
+  const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
   const prevStatus = useRef<FlightStatus | null>(null);
 
   const {
     nowMs,
     location,
     droneName,
+    limits,
     forecast,
     currentKp,
     metar,
     localStation,
     gnss,
     currentHour,
+    currentSun,
     verdict,
     isLoading,
     isRefetching,
     error,
     refetchAll,
   } = useFlightDashboard(altitude);
+
+  const todayIso = formatLocalIsoMinute(nowMs).slice(0, 10);
 
   useEffect(() => {
     if (!verdict || !hapticsEnabled) return;
@@ -134,11 +139,21 @@ export default function DashboardScreen() {
               gnss={gnss}
             />
 
-            {forecast && forecast.minutely15.length > 0 && (
-              <NowcastStrip
-                points={forecast.minutely15}
-                nowMs={nowMs}
+            {forecast && forecast.hourly.length > 0 && (
+              <DayTimelineScrubber
+                hourly={forecast.hourly}
+                minutely15={forecast.minutely15}
+                sun={currentSun}
+                altitude={altitude}
+                limits={limits}
+                elevationM={forecast.elevationM}
+                kp={currentKp}
                 windUnit={windUnit}
+                selectedDate={todayIso}
+                selectedEpochMs={scrubEpochMs ?? nowMs}
+                nowMs={nowMs}
+                hapticsEnabled={hapticsEnabled}
+                onChangeEpochMs={(ms) => setScrubEpochMs(ms)}
               />
             )}
 
