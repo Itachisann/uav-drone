@@ -3,7 +3,11 @@ import { NativeTabs } from '@/components/navigation/NativeTabs';
 
 export default function TabsLayout() {
   return (
-    <NativeTabs initialRouteName="home" hapticFeedbackEnabled>
+    <NativeTabs
+      initialRouteName="home"
+      hapticFeedbackEnabled
+      screenOptions={{ lazy: false }}
+    >
       <NativeTabs.Screen
         name="home"
         options={{
