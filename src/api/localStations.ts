@@ -115,14 +115,46 @@ async function fetchMeteoNetworkV3(
   token: string,
   signal?: AbortSignal
 ): Promise<LocalStationObservation[]> {
-  const raw = await fetchJson<any>(METEONETWORK_V3_URL, {
-    signal,
-    retries: 1,
-    timeoutMs: 15000,
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+  const cleanToken = token.trim().replace(/^Bearer\s+/i, '');
+  const params = new URLSearchParams({
+    lat: point.latitude.toFixed(4),
+    lon: point.longitude.toFixed(4),
+    range: String(MAX_LOCAL_STATION_KM),
   });
+  const urlWithParams = `${METEONETWORK_V3_URL}?${params.toString()}`;
+
+  let raw: any;
+  try {
+    raw = await fetchJson<any>(urlWithParams, {
+      signal,
+      retries: 0,
+      timeoutMs: 15000,
+      headers: {
+        Authorization: `Bearer ${cleanToken}`,
+      },
+    });
+  } catch (err) {
+    // Some MeteoNetwork v3 deployments expect POST for coordinate/range queries (HTTP 405 on GET)
+    if (err instanceof Error && err.message.includes('HTTP 405')) {
+      const res = await fetch(METEONETWORK_V3_URL, {
+        method: 'POST',
+        signal,
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} (${METEONETWORK_V3_URL})`);
+      }
+      raw = await res.json();
+    } else {
+      throw err;
+    }
+  }
+
   const list: any[] = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
 
   const out: LocalStationObservation[] = [];
