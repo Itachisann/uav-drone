@@ -127,7 +127,15 @@ export function MetricGrid({
       <MetricTile
         title="Satelliti GNSS"
         value={`${gnss.total}`}
-        subtitle={`${gnss.source === 'sgp4' ? 'Orbite SGP4' : 'Stima'} · maschera ${gnss.maskDeg}°`}
+        subtitle={`${
+          gnss.quality === 'EXCELLENT'
+            ? 'Segnale ottimo'
+            : gnss.quality === 'GOOD'
+              ? 'Segnale buono'
+              : gnss.quality === 'FAIR'
+                ? 'Discreto'
+                : 'Scarso'
+        } (${gnss.maskDeg}°)`}
         symbol="antenna.radiowaves.left.and.right"
         status={statusOf('satellites')}
       />
