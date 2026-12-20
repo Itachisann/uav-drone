@@ -13,7 +13,6 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import {
   convertWind,
   degreesToCompass,
-  formatWind,
   windUnitLabel,
   type AltitudeAGL,
   type FlightLimits,
@@ -31,37 +30,14 @@ interface WindCompassCardProps {
   timeLabel?: string;
 }
 
-const DIAL_SIZE = 136;
+const DIAL_SIZE = 138;
 const HALF = DIAL_SIZE / 2;
 const OUTER_R = HALF - 6;
-
-function describeRelativeWind(
-  windFromDeg: number | null,
-  headingDeg: number | null
-): { label: string; color: string } {
-  if (windFromDeg == null || headingDeg == null) {
-    return { label: 'Ruota il telefono', color: '#94A3B8' };
-  }
-  // Angle of wind origin relative to phone nose (0 = headwind, 180 = tailwind)
-  const rel = ((windFromDeg - headingDeg) % 360 + 360) % 360;
-  if (rel <= 45 || rel >= 315) {
-    return { label: 'Vento frontale', color: STATUS_COLORS.GO.solid };
-  }
-  if (rel >= 135 && rel <= 225) {
-    return { label: 'Vento in coda', color: STATUS_COLORS.CAUTION.solid };
-  }
-  if (rel > 45 && rel < 135) {
-    return { label: 'Traverso da destra', color: '#64D2FF' };
-  }
-  return { label: 'Traverso da sinistra', color: '#64D2FF' };
-}
-
 const TICKS = Array.from({ length: 36 }, (_, i) => i * 10);
 
 /**
- * Live Apple-style rotating aviation wind compass.
- * Rotates smoothly via hardware magnetometer (CoreLocation CLHeading) as you turn your iPhone,
- * showing exact wind origin, push vector, and relative headwind/tailwind/crosswind.
+ * Unified Apple Weather–style Wind + Gust + Live Rotating Compass card.
+ * Rotates smoothly via hardware magnetometer (CoreLocation CLHeading) as you turn your iPhone.
  */
 export const WindCompassCard = React.memo(function WindCompassCard({
   wind,
@@ -70,7 +46,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
   windUnit,
   timeLabel,
 }: WindCompassCardProps) {
-  const { unwrappedHeadingSV, headingDeg, isLive } = useDeviceHeading();
+  const { unwrappedHeadingSV, isLive } = useDeviceHeading();
 
   const roseStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${-unwrappedHeadingSV.get()}deg` }],
@@ -82,23 +58,32 @@ export const WindCompassCard = React.memo(function WindCompassCard({
 
   const speedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(speedKmh, windUnit)) : '—';
-  const gustStatus =
+  const gustDisp =
+    wind?.gustKmh != null ? Math.round(convertWind(gustKmh, windUnit)) : '—';
+  const unit = windUnitLabel(windUnit);
+
+  const windStatusColor =
+    speedKmh >= limits.maxWindKmh
+      ? STATUS_COLORS.NO_GO.solid
+      : speedKmh >= limits.maxWindKmh * limits.cautionRatio
+        ? STATUS_COLORS.CAUTION.solid
+        : STATUS_COLORS.GO.solid;
+
+  const gustStatusColor =
     gustKmh >= limits.maxGustKmh
       ? STATUS_COLORS.NO_GO.solid
       : gustKmh >= limits.maxGustKmh * limits.cautionRatio
         ? STATUS_COLORS.CAUTION.solid
         : STATUS_COLORS.GO.solid;
 
-  const relative = describeRelativeWind(windFromDeg, headingDeg);
-
   return (
     <GlassCard contentStyle={styles.card}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <SymbolView name="safari" size={13} tintColor={COLORS.secondaryLabel} />
+          <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.headerTitle}>
-            BUSSOLA VENTO · {altitude} m{timeLabel ? ` · ${timeLabel}` : ''}
+            VENTO · {altitude} m{timeLabel ? ` · ${timeLabel}` : ''}
           </Text>
         </View>
 
@@ -110,23 +95,67 @@ export const WindCompassCard = React.memo(function WindCompassCard({
             ]}
           />
           <Text style={styles.liveText}>
-            {isLive ? 'Live' : 'Nord fisso'}
+            {isLive ? 'Bussola live' : 'Nord fisso'}
           </Text>
         </View>
       </View>
 
-      {/* Main 2-column body */}
+      {/* Main 2-column body: crisp Wind & Gust typography on left, rotating compass on right */}
       <View style={styles.body}>
-        {/* Rotating compass dial */}
+        <View style={styles.metricsCol}>
+          {/* Vento */}
+          <View style={styles.metricBlock}>
+            <View style={styles.metricHeader}>
+              <Text style={styles.metricLabel}>VENTO</Text>
+              <View style={[styles.statusDot, { backgroundColor: windStatusColor }]} />
+            </View>
+            <View style={styles.valueRow}>
+              <Text style={styles.bigValue}>{speedDisp}</Text>
+              <Text style={styles.unitText}>{unit}</Text>
+            </View>
+            <Text style={styles.subText} numberOfLines={1}>
+              {windFromDeg != null
+                ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
+                : 'Direzione n/d'}
+            </Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          {/* Raffiche */}
+          <View style={styles.metricBlock}>
+            <View style={styles.metricHeader}>
+              <Text style={styles.metricLabel}>RAFFICHE</Text>
+              <View style={[styles.statusDot, { backgroundColor: gustStatusColor }]} />
+            </View>
+            <View style={styles.valueRow}>
+              <Text
+                style={[
+                  styles.bigValue,
+                  gustKmh >= limits.maxGustKmh * limits.cautionRatio && {
+                    color: gustStatusColor,
+                  },
+                ]}
+              >
+                {gustDisp}
+              </Text>
+              <Text style={styles.unitText}>{unit}</Text>
+            </View>
+            <Text style={styles.subText} numberOfLines={1}>
+              {wind?.gustEstimated ? 'Stima profilo verticale' : 'Valore al suolo'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Live rotating compass dial */}
         <View style={styles.dialContainer}>
-          {/* Fixed top lubber mark (where the top of the iPhone points) */}
+          {/* Fixed top lubber triangle (phone direction) */}
           <View pointerEvents="none" style={styles.lubberWrap}>
             <View style={styles.lubberTriangle} />
           </View>
 
           <Animated.View style={[styles.roseWrap, roseStyle]}>
             <Svg width={DIAL_SIZE} height={DIAL_SIZE}>
-              {/* Outer subtle ring */}
               <Circle
                 cx={HALF}
                 cy={HALF}
@@ -136,7 +165,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                 strokeWidth={1}
               />
 
-              {/* 36 degree ticks */}
               {TICKS.map((deg) => {
                 const isMajor = deg % 90 === 0;
                 const isMid = deg % 30 === 0;
@@ -165,7 +193,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                 );
               })}
 
-              {/* Cardinal letters (Italian: N, E, S, O) */}
               <SvgText
                 x={HALF}
                 y={24}
@@ -207,10 +234,8 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                 O
               </SvgText>
 
-              {/* Wind vector: origin dot at windFromDeg, arrow pointing towards windFromDeg + 180 */}
               {windFromDeg != null && (
                 <G rotation={windFromDeg} origin={`${HALF}, ${HALF}`}>
-                  {/* Shaft from origin through center toward downwind */}
                   <Line
                     x1={HALF}
                     y1={16}
@@ -220,7 +245,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                     strokeWidth={2.2}
                     strokeLinecap="round"
                   />
-                  {/* Origin dot (where wind blows FROM) */}
                   <Circle
                     cx={HALF}
                     cy={15}
@@ -229,7 +253,6 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                     stroke="#FFFFFF"
                     strokeWidth={1.2}
                   />
-                  {/* Arrowhead (where wind blows TO) */}
                   <Polygon
                     points={`${HALF},${DIAL_SIZE - 12} ${HALF - 5},${DIAL_SIZE - 23} ${HALF + 5},${DIAL_SIZE - 23}`}
                     fill="#64D2FF"
@@ -239,46 +262,10 @@ export const WindCompassCard = React.memo(function WindCompassCard({
             </Svg>
           </Animated.View>
 
-          {/* Center stationary frosted hub with wind speed */}
           <View pointerEvents="none" style={styles.centerHub}>
             <Text style={styles.hubSpeed}>{speedDisp}</Text>
-            <Text style={styles.hubUnit}>{windUnitLabel(windUnit)}</Text>
+            <Text style={styles.hubUnit}>{unit}</Text>
           </View>
-        </View>
-
-        {/* Right telemetry details */}
-        <View style={styles.infoCol}>
-          <View style={styles.infoBlock}>
-            <Text style={styles.infoLabel}>PROVENIENZA</Text>
-            <Text style={styles.infoValue}>
-              {windFromDeg != null
-                ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
-                : '—'}
-            </Text>
-          </View>
-
-          <View style={styles.infoBlock}>
-            <Text style={styles.infoLabel}>RAFFICHE</Text>
-            <Text style={[styles.infoValue, { color: gustStatus }]}>
-              {wind?.gustKmh != null ? formatWind(gustKmh, windUnit) : '—'}
-            </Text>
-          </View>
-
-          <View style={styles.infoBlock}>
-            <Text style={styles.infoLabel}>RISPETTO AL TELEFONO</Text>
-            <View style={styles.relPill}>
-              <View style={[styles.relDot, { backgroundColor: relative.color }]} />
-              <Text style={styles.relText} numberOfLines={1}>
-                {relative.label}
-              </Text>
-            </View>
-          </View>
-
-          {headingDeg != null && (
-            <Text style={styles.headingCaption}>
-              Prua iPhone: {headingDeg}° {degreesToCompass(headingDeg)}
-            </Text>
-          )}
         </View>
       </View>
     </GlassCard>
@@ -333,6 +320,56 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
   },
+  metricsCol: {
+    flex: 1,
+    gap: 8,
+  },
+  metricBlock: {
+    gap: 1,
+  },
+  metricHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  metricLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.secondaryLabel,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  valueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+  },
+  bigValue: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 32,
+  },
+  unitText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.secondaryLabel,
+  },
+  subText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: COLORS.tertiaryLabel,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.separator,
+  },
   dialContainer: {
     width: DIAL_SIZE,
     height: DIAL_SIZE,
@@ -383,50 +420,5 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
     color: COLORS.secondaryLabel,
-  },
-  infoCol: {
-    flex: 1,
-    gap: 7,
-  },
-  infoBlock: {
-    gap: 2,
-  },
-  infoLabel: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    color: COLORS.tertiaryLabel,
-  },
-  infoValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    fontVariant: ['tabular-nums'],
-  },
-  relPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    alignSelf: 'flex-start',
-  },
-  relDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  relText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  headingCaption: {
-    fontSize: 10.5,
-    fontWeight: '500',
-    color: COLORS.tertiaryLabel,
-    fontVariant: ['tabular-nums'],
   },
 });

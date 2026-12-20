@@ -3,18 +3,14 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  degreesToCompass,
   dewPointSpreadC,
   formatTemp,
   formatVisibility,
-  formatWind,
-  type AltitudeAGL,
   type CheckKey,
   type FlightStatus,
   type FlightVerdict,
   type GnssEstimate,
   type HourlyPoint,
-  type WindUnit,
 } from '@/domain';
 import { COLORS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
 
@@ -50,18 +46,14 @@ function MetricTile({ title, value, subtitle, symbol, status = 'GO' }: TileProps
 
 interface MetricGridProps {
   hour: HourlyPoint;
-  altitude: AltitudeAGL;
   verdict: FlightVerdict;
-  windUnit: WindUnit;
   kp: number | null;
   gnss: GnssEstimate;
 }
 
 export function MetricGrid({
   hour,
-  altitude,
   verdict,
-  windUnit,
   kp,
   gnss,
 }: MetricGridProps) {
@@ -76,27 +68,10 @@ export function MetricGrid({
     return worst;
   };
 
-  const wind = hour.wind[altitude];
   const spread = dewPointSpreadC(hour.temperatureC, hour.dewPointC);
 
   return (
     <View style={styles.grid}>
-      <MetricTile
-        title={`Vento ${altitude} m`}
-        value={formatWind(wind?.speedKmh ?? null, windUnit)}
-        subtitle={`Dir ${degreesToCompass(wind?.directionDeg ?? null)}${
-          wind?.directionDeg != null ? ` (${Math.round(wind.directionDeg)}°)` : ''
-        }`}
-        symbol="wind"
-        status={statusOf('wind', 'rthMargin')}
-      />
-      <MetricTile
-        title={`Raffiche ${altitude} m`}
-        value={formatWind(wind?.gustKmh ?? null, windUnit)}
-        subtitle={wind?.gustEstimated ? 'Stima profilo verticale' : 'Valore al suolo'}
-        symbol="tornado"
-        status={statusOf('gust')}
-      />
       <MetricTile
         title="Indice Kp"
         value={kp != null ? kp.toFixed(1) : '—'}

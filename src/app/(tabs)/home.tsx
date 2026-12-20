@@ -131,20 +131,18 @@ export default function DashboardScreen() {
               />
             </View>
 
-            <MetricGrid
-              hour={currentHour}
-              altitude={altitude}
-              verdict={verdict}
-              windUnit={windUnit}
-              kp={currentKp}
-              gnss={gnss}
-            />
-
             <WindCompassCard
               wind={currentHour.wind[altitude]}
               altitude={altitude}
               limits={limits}
               windUnit={windUnit}
+            />
+
+            <MetricGrid
+              hour={currentHour}
+              verdict={verdict}
+              kp={currentKp}
+              gnss={gnss}
             />
 
             {forecast && forecast.hourly.length > 0 && (
