@@ -19,6 +19,7 @@ import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import { formatLocalIsoMinute, type AltitudeAGL, type FlightStatus } from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
@@ -137,6 +138,13 @@ export default function DashboardScreen() {
               windUnit={windUnit}
               kp={currentKp}
               gnss={gnss}
+            />
+
+            <WindCompassCard
+              wind={currentHour.wind[altitude]}
+              altitude={altitude}
+              limits={limits}
+              windUnit={windUnit}
             />
 
             {forecast && forecast.hourly.length > 0 && (

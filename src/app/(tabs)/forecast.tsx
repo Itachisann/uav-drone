@@ -17,6 +17,7 @@ import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
   formatCoords,
   formatLocalIsoMinute,
@@ -154,17 +155,27 @@ export default function ForecastScreen() {
             />
 
             {activePoint && (
-              <WindProfileChart
-                hour={activePoint}
-                selectedAltitude={altitude}
-                limits={limits}
-                windUnit={windUnit}
-                droneName={droneName}
-                onSelectAltitude={(alt) => {
-                  setAltitude(alt);
-                  if (hapticsEnabled) void Haptics.selectionAsync();
-                }}
-              />
+              <>
+                <WindProfileChart
+                  hour={activePoint}
+                  selectedAltitude={altitude}
+                  limits={limits}
+                  windUnit={windUnit}
+                  droneName={droneName}
+                  onSelectAltitude={(alt) => {
+                    setAltitude(alt);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                />
+
+                <WindCompassCard
+                  wind={activePoint.wind[altitude]}
+                  altitude={altitude}
+                  limits={limits}
+                  windUnit={windUnit}
+                  timeLabel={activePoint.time.slice(11, 16)}
+                />
+              </>
             )}
 
             <FlyableWindowsBar

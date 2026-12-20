@@ -6,3 +6,4 @@ export * from './useGnss';
 export * from './useLocalStation';
 export * from './useLiveRadar';
 export * from './useFlightDashboard';
+export * from './useDeviceHeading';

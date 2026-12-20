@@ -8,6 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { GlassCard } from '@/components/ui/GlassCard';
 import {
   wmoToSymbolAndColor,
   type AltitudeAGL,
@@ -121,7 +122,7 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
     0,
     summaries.findIndex((d) => d.date === selectedDate)
   );
-  const slotWidth = barWidth > 0 ? (barWidth - PAD * 2) / count : 0;
+  const slotWidth = barWidth > 0 ? barWidth / count : 0;
 
   const translateX = useSharedValue(0);
   const initialized = React.useRef(false);
@@ -147,82 +148,82 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
   }));
 
   return (
-    <View
-      style={styles.sliderTrack}
-      onLayout={(e) => {
-        const w = Math.floor(e.nativeEvent.layout.width);
-        if (w > 40 && Math.abs(w - barWidth) > 1) setBarWidth(w);
-      }}
-    >
-      {slotWidth > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.sliderThumb, { width: slotWidth }, thumbStyle]}
-        />
-      )}
+    <GlassCard contentStyle={styles.cardPad}>
+      <View
+        style={styles.sliderTrack}
+        onLayout={(e) => {
+          const w = Math.floor(e.nativeEvent.layout.width);
+          if (w > 40 && Math.abs(w - barWidth) > 1) setBarWidth(w);
+        }}
+      >
+        {slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.sliderThumb, { width: slotWidth }, thumbStyle]}
+          />
+        )}
 
-      {summaries.map((day) => {
-        const isSelected = day.date === selectedDate;
-        const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
-        const statusColor = STATUS_COLORS[day.status].solid;
+        {summaries.map((day) => {
+          const isSelected = day.date === selectedDate;
+          const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
+          const statusColor = STATUS_COLORS[day.status].solid;
 
-        return (
-          <Pressable
-            key={day.date}
-            onPress={() => {
-              onSelectDay(day.date, day.middayEpochMs);
-              void Haptics.selectionAsync();
-            }}
-            style={styles.slot}
-          >
-            <Text style={[styles.weekday, isSelected && styles.textSelected]}>
-              {day.weekday}
-            </Text>
-            <Text style={[styles.dayNum, isSelected && styles.textSelected]}>
-              {day.dayNum}
-            </Text>
+          return (
+            <Pressable
+              key={day.date}
+              onPress={() => {
+                onSelectDay(day.date, day.middayEpochMs);
+                void Haptics.selectionAsync();
+              }}
+              style={styles.slot}
+            >
+              <Text style={[styles.weekday, isSelected && styles.textSelected]}>
+                {day.weekday}
+              </Text>
+              <Text style={[styles.dayNum, isSelected && styles.textSelected]}>
+                {day.dayNum}
+              </Text>
 
-            <View style={styles.iconBox}>
-              <SymbolView
-                name={icon.name as SFSymbol}
-                size={17}
-                tintColor={icon.color}
-              />
-              {day.maxRainPct >= 20 ? (
-                <Text style={styles.rainPct}>{day.maxRainPct}%</Text>
-              ) : (
-                <View style={styles.rainSpacer} />
-              )}
-            </View>
+              <View style={styles.iconBox}>
+                <SymbolView
+                  name={icon.name as SFSymbol}
+                  size={17}
+                  tintColor={icon.color}
+                />
+                {day.maxRainPct >= 20 ? (
+                  <Text style={styles.rainPct}>{day.maxRainPct}%</Text>
+                ) : (
+                  <View style={styles.rainSpacer} />
+                )}
+              </View>
 
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-          </Pressable>
-        );
-      })}
-    </View>
+              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+            </Pressable>
+          );
+        })}
+      </View>
+    </GlassCard>
   );
 });
 
 const styles = StyleSheet.create({
+  cardPad: {
+    padding: PAD,
+  },
   sliderTrack: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 26, 44, 0.44)',
-    borderRadius: RADIUS.lg,
-    padding: PAD,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
     position: 'relative',
   },
   sliderThumb: {
     position: 'absolute',
-    left: PAD,
-    top: PAD,
-    bottom: PAD,
+    left: 0,
+    top: 0,
+    bottom: 0,
     borderRadius: RADIUS.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.36)',
+    borderColor: 'rgba(255, 255, 255, 0.34)',
   },
   slot: {
     flex: 1,
