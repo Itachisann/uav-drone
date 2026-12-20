@@ -23,8 +23,10 @@ import {
 } from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
 import {
+  getMeteoNetworkStationCode,
   getMeteoNetworkToken,
   getSynopticToken,
+  setMeteoNetworkStationCode,
   setMeteoNetworkToken,
   setSynopticToken,
   testMeteoNetworkConnection,
@@ -69,6 +71,7 @@ export default function SettingsScreen() {
   const [synopticToken, setSynopticTokenInput] = useState('');
   const [synopticSaved, setSynopticSaved] = useState(false);
   const [mnwToken, setMnwTokenInput] = useState('');
+  const [mnwStation, setMnwStationInput] = useState('');
   const [mnwSaved, setMnwSaved] = useState(false);
 
   useEffect(() => {
@@ -85,11 +88,16 @@ export default function SettingsScreen() {
         setMnwSaved(true);
       }
     });
+    void getMeteoNetworkStationCode().then((c) => {
+      if (c) setMnwStationInput(c);
+    });
   }, []);
 
   const handleSaveMeteoNetwork = async () => {
     const trimmed = mnwToken.trim();
+    const trimmedCode = mnwStation.trim().toLowerCase();
     await setMeteoNetworkToken(trimmed);
+    await setMeteoNetworkStationCode(trimmedCode || null);
     setMnwSaved(trimmed.length > 0);
     await queryClient.invalidateQueries({ queryKey: ['local-station'] });
     if (hapticsEnabled) {
@@ -99,7 +107,11 @@ export default function SettingsScreen() {
       Alert.alert('MeteoNetwork v3', 'Token MeteoNetwork rimosso.');
       return;
     }
-    const res = await testMeteoNetworkConnection(activeLocation, trimmed);
+    const res = await testMeteoNetworkConnection(
+      activeLocation,
+      trimmed,
+      trimmedCode || null
+    );
     Alert.alert(res.ok ? 'MeteoNetwork · OK' : 'MeteoNetwork · Errore', res.message);
   };
 
@@ -289,17 +301,26 @@ export default function SettingsScreen() {
           </View>
 
           <View style={[styles.tokenBlock, styles.divider]}>
-            <Text style={styles.rowTitle}>Token MeteoNetwork v3 (opzionale, gratuito)</Text>
+            <Text style={styles.rowTitle}>MeteoNetwork v3 (opzionale, gratuito)</Text>
             <Text style={styles.rowSub}>
-              Oltre 1.500 stazioni validate WMO in tutta Italia (incl. piccoli comuni)
+              Piano STANDARD: inserisci token + codice stazione (da my.meteonetwork.it/station/...)
               {mnwSaved ? ' · Attivo' : ''}
             </Text>
+            <TextInput
+              style={styles.tokenInput}
+              value={mnwToken}
+              onChangeText={setMnwTokenInput}
+              placeholder="Incolla Bearer token MeteoNetwork..."
+              placeholderTextColor={COLORS.tertiaryLabel as string}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
             <View style={styles.tokenRow}>
               <TextInput
                 style={styles.tokenInput}
-                value={mnwToken}
-                onChangeText={setMnwTokenInput}
-                placeholder="Incolla Bearer token MeteoNetwork..."
+                value={mnwStation}
+                onChangeText={setMnwStationInput}
+                placeholder="Codice stazione (es. umb057)"
                 placeholderTextColor={COLORS.tertiaryLabel as string}
                 autoCapitalize="none"
                 autoCorrect={false}

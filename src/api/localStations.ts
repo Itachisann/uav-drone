@@ -11,6 +11,7 @@ import { fetchJson } from './http';
 
 export const SYNOPTIC_TOKEN_KEY = 'uav-drone.synoptic-token';
 export const METEONETWORK_TOKEN_KEY = 'uav-drone.meteonetwork-token';
+export const METEONETWORK_STATION_KEY = 'uav-drone.meteonetwork-station';
 export const MAX_LOCAL_STATION_KM = 25;
 
 const ITALIA_METEO_NETWORK_URL = 'https://italiameteonetwork.it/api/v1/stazioni';
@@ -63,6 +64,10 @@ export const getMeteoNetworkToken = () => getStoredToken(METEONETWORK_TOKEN_KEY)
 export const setMeteoNetworkToken = (token: string | null) =>
   setStoredToken(METEONETWORK_TOKEN_KEY, token);
 
+export const getMeteoNetworkStationCode = () => getStoredToken(METEONETWORK_STATION_KEY);
+export const setMeteoNetworkStationCode = (code: string | null) =>
+  setStoredToken(METEONETWORK_STATION_KEY, code?.toLowerCase() ?? null);
+
 async function fetchItaliaMeteoNetwork(
   point: GeoPoint,
   signal?: AbortSignal
@@ -113,49 +118,36 @@ function parseUtcTimestamp(raw: unknown): number {
 async function fetchMeteoNetworkV3(
   point: GeoPoint,
   token: string,
+  stationCode: string | null,
   signal?: AbortSignal
 ): Promise<LocalStationObservation[]> {
   const cleanToken = token.trim().replace(/^Bearer\s+/i, '');
-  const params = new URLSearchParams({
-    lat: point.latitude.toFixed(4),
-    lon: point.longitude.toFixed(4),
-    range: String(MAX_LOCAL_STATION_KM),
-  });
-  const urlWithParams = `${METEONETWORK_V3_URL}?${params.toString()}`;
+  const cleanCode = stationCode?.trim().toLowerCase() ?? '';
 
-  let raw: any;
-  try {
-    raw = await fetchJson<any>(urlWithParams, {
-      signal,
-      retries: 0,
-      timeoutMs: 15000,
-      headers: {
-        Authorization: `Bearer ${cleanToken}`,
-      },
-    });
-  } catch (err) {
-    // Some MeteoNetwork v3 deployments expect POST for coordinate/range queries (HTTP 405 on GET)
-    if (err instanceof Error && err.message.includes('HTTP 405')) {
-      const res = await fetch(METEONETWORK_V3_URL, {
-        method: 'POST',
-        signal,
-        headers: {
-          Authorization: `Bearer ${cleanToken}`,
-          Accept: 'application/json',
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: params.toString(),
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} (${METEONETWORK_V3_URL})`);
-      }
-      raw = await res.json();
-    } else {
-      throw err;
-    }
+  const url = cleanCode
+    ? `${METEONETWORK_V3_URL}/${encodeURIComponent(cleanCode)}`
+    : `${METEONETWORK_V3_URL}?lat=${point.latitude.toFixed(4)}&lon=${point.longitude.toFixed(4)}&range=${MAX_LOCAL_STATION_KM}`;
+
+  const raw = await fetchJson<any>(url, {
+    signal,
+    retries: 0,
+    timeoutMs: 15000,
+    headers: {
+      Authorization: `Bearer ${cleanToken}`,
+    },
+  });
+
+  if (raw && !Array.isArray(raw) && raw.error === true) {
+    throw new Error(raw.message || `Codice ${raw.status_code ?? 'errore'}`);
   }
 
-  const list: any[] = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+  const list: any[] = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.data)
+      ? raw.data
+      : raw && typeof raw === 'object'
+        ? [raw]
+        : [];
 
   const out: LocalStationObservation[] = [];
   for (const s of list) {
@@ -262,14 +254,15 @@ async function fetchSynoptic(
 
 export async function testMeteoNetworkConnection(
   point: GeoPoint,
-  token: string
+  token: string,
+  stationCode: string | null
 ): Promise<{ ok: boolean; message: string }> {
   const cleaned = token.trim();
   if (!cleaned) {
     return { ok: false, message: 'Inserisci un Bearer token prima di testare.' };
   }
   try {
-    const stations = await fetchMeteoNetworkV3(point, cleaned);
+    const stations = await fetchMeteoNetworkV3(point, cleaned, stationCode);
     if (stations.length === 0) {
       return {
         ok: true,
@@ -282,12 +275,20 @@ export async function testMeteoNetworkConnection(
       nearest.windKmh != null ? `, vento ${Math.round(nearest.windKmh)} km/h` : '';
     return {
       ok: true,
-      message: `Connesso! Trovate ${stations.length} stazioni MeteoNetwork entro ${MAX_LOCAL_STATION_KM} km (più vicina: ${nearest.name} a ${nearest.distanceKm} km${windText}).`,
+      message: `Connesso! Stazione ${nearest.name} a ${nearest.distanceKm} km${windText}.`,
     };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'errore di rete';
+    if (msg.includes('HTTP 405')) {
+      return {
+        ok: false,
+        message:
+          'Account STANDARD rilevato: MeteoNetwork gratuito richiede il codice stazione (es. umb057 da my.meteonetwork.it/station/...). Inseriscilo nel campo sotto e riprova.',
+      };
+    }
     return {
       ok: false,
-      message: `Errore MeteoNetwork: ${err instanceof Error ? err.message : 'errore di rete'}`,
+      message: `Errore MeteoNetwork: ${msg}`,
     };
   }
 }
@@ -364,9 +365,10 @@ export async function fetchNearestLocalStation(
   modelWind10Kmh: number | null,
   signal?: AbortSignal
 ): Promise<LocalStationObservation | null> {
-  const [synToken, mnwToken] = await Promise.all([
+  const [synToken, mnwToken, mnwStation] = await Promise.all([
     getSynopticToken(),
     getMeteoNetworkToken(),
+    getMeteoNetworkStationCode(),
   ]);
 
   const tasks: Promise<LocalStationObservation[]>[] = [
@@ -376,7 +378,7 @@ export async function fetchNearestLocalStation(
     tasks.push(fetchSynoptic(point, synToken, signal));
   }
   if (mnwToken) {
-    tasks.push(fetchMeteoNetworkV3(point, mnwToken, signal));
+    tasks.push(fetchMeteoNetworkV3(point, mnwToken, mnwStation, signal));
   }
 
   const settled = await Promise.allSettled(tasks);
