@@ -27,6 +27,7 @@ import {
   getSynopticToken,
   setMeteoNetworkToken,
   setSynopticToken,
+  testMeteoNetworkConnection,
   testSynopticConnection,
 } from '@/api';
 import { clearQueryCache, getQueryCacheSizeBytes, queryClient } from '@/lib/queryClient';
@@ -87,18 +88,19 @@ export default function SettingsScreen() {
   }, []);
 
   const handleSaveMeteoNetwork = async () => {
-    await setMeteoNetworkToken(mnwToken);
-    setMnwSaved(mnwToken.trim().length > 0);
+    const trimmed = mnwToken.trim();
+    await setMeteoNetworkToken(trimmed);
+    setMnwSaved(trimmed.length > 0);
     await queryClient.invalidateQueries({ queryKey: ['local-station'] });
     if (hapticsEnabled) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
-    Alert.alert(
-      'MeteoNetwork v3',
-      mnwToken.trim()
-        ? 'Token salvato nel Keychain iOS. Le >1.500 stazioni WMO MeteoNetwork sono ora attive.'
-        : 'Token MeteoNetwork rimosso.'
-    );
+    if (!trimmed) {
+      Alert.alert('MeteoNetwork v3', 'Token MeteoNetwork rimosso.');
+      return;
+    }
+    const res = await testMeteoNetworkConnection(activeLocation, trimmed);
+    Alert.alert(res.ok ? 'MeteoNetwork · OK' : 'MeteoNetwork · Errore', res.message);
   };
 
   const handleSaveSynoptic = async () => {

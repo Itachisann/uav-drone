@@ -101,6 +101,15 @@ async function fetchItaliaMeteoNetwork(
   return out;
 }
 
+function parseUtcTimestamp(raw: unknown): number {
+  if (typeof raw !== 'string' || !raw.trim()) return Date.now();
+  const s = raw.trim();
+  const iso = s.includes('T') ? s : s.replace(' ', 'T');
+  const withZone = /[Zz]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+  const parsed = Date.parse(withZone);
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
 async function fetchMeteoNetworkV3(
   point: GeoPoint,
   token: string,
@@ -109,7 +118,7 @@ async function fetchMeteoNetworkV3(
   const raw = await fetchJson<any>(METEONETWORK_V3_URL, {
     signal,
     retries: 1,
-    timeoutMs: 12000,
+    timeoutMs: 15000,
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -124,23 +133,30 @@ async function fetchMeteoNetworkV3(
     const dist = haversineKm(point, { latitude: lat, longitude: lon });
     if (dist > MAX_LOCAL_STATION_KM) continue;
 
-    const wind = s.wind_strength != null ? Number(s.wind_strength) : null;
-    const gust = s.wind_gust != null ? Number(s.wind_gust) : null;
-    const wdir = s.wind_direction_degree != null ? Number(s.wind_direction_degree) : null;
-    const temp = s.temperature != null ? Number(s.temperature) : null;
-    const hum = s.rh != null ? Number(s.rh) : null;
-    const press = s.smlp != null ? Number(s.smlp) : null;
-    const rainRate = s.rain_rate != null ? Number(s.rain_rate) : null;
-    const obsDate = s.observation_time_utc ?? s.observation_time_local;
-    const observedAt = obsDate ? Date.parse(String(obsDate)) : Date.now();
+    const windRaw = s.wind_speed ?? s.wind_strength;
+    const gustRaw = s.wind_gust ?? s.wind_gust_speed;
+    const wdirRaw = s.wind_direction_degree ?? s.wdir;
+    const tempRaw = s.temperature ?? s.temp;
+    const humRaw = s.humidity ?? s.rh;
+    const pressRaw = s.pressure ?? s.smlp;
+    const rainRaw = s.rain_rate;
+
+    const wind = windRaw != null ? Number(windRaw) : null;
+    const gust = gustRaw != null ? Number(gustRaw) : null;
+    const wdir = wdirRaw != null ? Number(wdirRaw) : null;
+    const temp = tempRaw != null ? Number(tempRaw) : null;
+    const hum = humRaw != null ? Number(humRaw) : null;
+    const press = pressRaw != null ? Number(pressRaw) : null;
+    const rainRate = rainRaw != null ? Number(rainRaw) : null;
+    const observedAt = parseUtcTimestamp(s.observation_time_utc ?? s.observation_time_local);
 
     out.push({
-      id: `mnw-${s.station_code ?? s.name}`,
-      name: s.name || s.place || s.station_code || 'Stazione MeteoNetwork',
+      id: `mnw-${s.station_code ?? s.station_name ?? s.name}`,
+      name: s.station_name || s.name || s.place || s.station_code || 'Stazione MeteoNetwork',
       network: 'METEONETWORK',
       distanceKm: Math.round(dist * 10) / 10,
       altitudeM: s.altitude != null ? Number(s.altitude) : null,
-      observedAt: Number.isNaN(observedAt) ? Date.now() : observedAt,
+      observedAt,
       windKmh: wind != null && !Number.isNaN(wind) ? wind : null,
       gustKmh: gust != null && !Number.isNaN(gust) ? gust : null,
       windDirDeg: wdir != null && !Number.isNaN(wdir) ? wdir : null,
@@ -210,6 +226,38 @@ async function fetchSynoptic(
   }
 
   return out;
+}
+
+export async function testMeteoNetworkConnection(
+  point: GeoPoint,
+  token: string
+): Promise<{ ok: boolean; message: string }> {
+  const cleaned = token.trim();
+  if (!cleaned) {
+    return { ok: false, message: 'Inserisci un Bearer token prima di testare.' };
+  }
+  try {
+    const stations = await fetchMeteoNetworkV3(point, cleaned);
+    if (stations.length === 0) {
+      return {
+        ok: true,
+        message: `Token valido! Nessuna stazione MeteoNetwork attiva entro ${MAX_LOCAL_STATION_KM} km da ${point.label ?? 'questa posizione'}.`,
+      };
+    }
+    stations.sort((a, b) => a.distanceKm - b.distanceKm);
+    const nearest = stations[0];
+    const windText =
+      nearest.windKmh != null ? `, vento ${Math.round(nearest.windKmh)} km/h` : '';
+    return {
+      ok: true,
+      message: `Connesso! Trovate ${stations.length} stazioni MeteoNetwork entro ${MAX_LOCAL_STATION_KM} km (più vicina: ${nearest.name} a ${nearest.distanceKm} km${windText}).`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Errore MeteoNetwork: ${err instanceof Error ? err.message : 'errore di rete'}`,
+    };
+  }
 }
 
 export async function testSynopticConnection(
