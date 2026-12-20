@@ -18,6 +18,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
+import type { DailySun } from '@/domain';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -325,14 +326,76 @@ function LightningFlash() {
 interface WeatherSkyBackgroundProps {
   weatherCode: number | null;
   isDay: boolean;
+  epochMs?: number;
+  sun?: DailySun | null;
 }
 
-export function WeatherSkyBackground({
+function computeSolarBlend(
+  isDay: boolean,
+  epochMs?: number,
+  sun?: DailySun | null
+): { dayAmount: number; twilightAmount: number } {
+  if (epochMs == null || !sun) {
+    return { dayAmount: isDay ? 1 : 0, twilightAmount: 0 };
+  }
+  const RAMP_MS = 45 * 60_000;
+  const TWILIGHT_MS = 55 * 60_000;
+
+  let dayAmount: number;
+  if (epochMs <= sun.sunrise - RAMP_MS || epochMs >= sun.sunset + RAMP_MS) {
+    dayAmount = 0;
+  } else if (epochMs >= sun.sunrise + RAMP_MS && epochMs <= sun.sunset - RAMP_MS) {
+    dayAmount = 1;
+  } else if (epochMs < sun.sunrise + RAMP_MS) {
+    dayAmount = (epochMs - (sun.sunrise - RAMP_MS)) / (2 * RAMP_MS);
+  } else {
+    dayAmount = ((sun.sunset + RAMP_MS) - epochMs) / (2 * RAMP_MS);
+  }
+  dayAmount = Math.max(0, Math.min(1, dayAmount));
+
+  const distRise = Math.abs(epochMs - sun.sunrise);
+  const distSet = Math.abs(epochMs - sun.sunset);
+  const nearest = Math.min(distRise, distSet);
+  const twilightAmount =
+    nearest < TWILIGHT_MS ? Math.cos((nearest / TWILIGHT_MS) * (Math.PI / 2)) * 0.72 : 0;
+
+  return { dayAmount, twilightAmount };
+}
+
+export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
   weatherCode,
   isDay,
+  epochMs,
+  sun,
 }: WeatherSkyBackgroundProps) {
   const kind = classifyWmo(weatherCode);
-  const colors = getSkyGradient(kind, isDay);
+  const nightColors = getSkyGradient(kind, false);
+  const dayColors = getSkyGradient(kind, true);
+
+  const { dayAmount, twilightAmount } = computeSolarBlend(isDay, epochMs, sun);
+  const dayOpacitySV = useSharedValue(dayAmount);
+  const twilightOpacitySV = useSharedValue(twilightAmount);
+
+  useEffect(() => {
+    dayOpacitySV.set(
+      withTiming(dayAmount, { duration: 240, easing: Easing.out(Easing.quad) })
+    );
+    twilightOpacitySV.set(
+      withTiming(twilightAmount, { duration: 240, easing: Easing.out(Easing.quad) })
+    );
+  }, [dayAmount, twilightAmount, dayOpacitySV, twilightOpacitySV]);
+
+  const dayLayerStyle = useAnimatedStyle(() => ({
+    opacity: dayOpacitySV.get(),
+  }));
+
+  const twilightLayerStyle = useAnimatedStyle(() => ({
+    opacity: twilightOpacitySV.get(),
+  }));
+
+  const starsLayerStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - dayOpacitySV.get() * 1.4),
+  }));
 
   // 3 parallax depth planes of ultra-thin motion-blurred rain streaks
   const rainStreaks = useMemo<StreakSpec[]>(() => {
@@ -381,7 +444,7 @@ export function WeatherSkyBackground({
   }, [kind]);
 
   const stars = useMemo(() => {
-    if (isDay || (kind !== 'clear' && kind !== 'partlyCloudy')) return [];
+    if (kind !== 'clear' && kind !== 'partlyCloudy') return [];
     return Array.from({ length: 38 }, (_, i) => ({
       id: i,
       x: ((i * 53 + 7) % 98) * (SCREEN_W / 100),
@@ -389,7 +452,7 @@ export function WeatherSkyBackground({
       size: i % 5 === 0 ? 2.4 : i % 2 === 0 ? 1.6 : 1.1,
       delay: (i * 170) % 2400,
     }));
-  }, [isDay, kind]);
+  }, [kind]);
 
   const showClouds =
     kind === 'partlyCloudy' ||
@@ -400,12 +463,37 @@ export function WeatherSkyBackground({
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* Night sky base */}
       <LinearGradient
-        colors={colors}
+        colors={nightColors}
         start={{ x: 0.15, y: 0 }}
         end={{ x: 0.85, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
+
+      {/* Smoothly crossfading Day sky */}
+      <Animated.View style={[StyleSheet.absoluteFill, dayLayerStyle]}>
+        <LinearGradient
+          colors={dayColors}
+          start={{ x: 0.15, y: 0 }}
+          end={{ x: 0.85, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+
+      {/* Gradual sunrise / sunset golden-hour glow */}
+      <Animated.View style={[StyleSheet.absoluteFill, twilightLayerStyle]}>
+        <LinearGradient
+          colors={[
+            'rgba(26, 34, 72, 0.22)',
+            'rgba(176, 78, 72, 0.52)',
+            'rgba(240, 146, 70, 0.62)',
+          ]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
 
       {/* Soft optical sun / moon radial halo */}
       {(kind === 'clear' || kind === 'partlyCloudy') && (
@@ -454,9 +542,13 @@ export function WeatherSkyBackground({
         </>
       )}
 
-      {stars.map((s) => (
-        <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
-      ))}
+      {stars.length > 0 && (
+        <Animated.View style={[StyleSheet.absoluteFill, starsLayerStyle]}>
+          {stars.map((s) => (
+            <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
+          ))}
+        </Animated.View>
+      )}
 
       {rainStreaks.map((spec) => (
         <RainStreak key={spec.id} spec={spec} />
@@ -473,7 +565,7 @@ export function WeatherSkyBackground({
       {kind === 'storm' && <LightningFlash />}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   absTop: {

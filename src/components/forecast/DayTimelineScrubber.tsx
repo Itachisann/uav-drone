@@ -56,6 +56,7 @@ interface DayTimelineScrubberProps {
   selectedEpochMs: number;
   nowMs: number;
   hapticsEnabled?: boolean;
+  onScrubEpochMs?: (epochMs: number) => void;
   onChangeEpochMs: (epochMs: number) => void;
 }
 
@@ -218,6 +219,7 @@ export function DayTimelineScrubber({
   selectedEpochMs,
   nowMs,
   hapticsEnabled = true,
+  onScrubEpochMs,
   onChangeEpochMs,
 }: DayTimelineScrubberProps) {
   const [chartWidth, setChartWidth] = useState(300);
@@ -355,13 +357,16 @@ export function DayTimelineScrubber({
   }, [svgData.windYs, svgData.gustYs, windYsSV, gustYsSV]);
 
   const handleMinuteTick = useCallback(
-    (min: number, fireHaptic: boolean) => {
+    (min: number, fireHaptic: boolean, emitLive: boolean) => {
       setLocalMinute(min);
+      if (emitLive && onScrubEpochMs) {
+        onScrubEpochMs(dayStartMs + min * 60_000);
+      }
       if (hapticsEnabled && fireHaptic) {
         void Haptics.selectionAsync();
       }
     },
-    [hapticsEnabled]
+    [dayStartMs, hapticsEnabled, onScrubEpochMs]
   );
 
   const handleCommitMinute = useCallback(
@@ -385,7 +390,7 @@ export function DayTimelineScrubber({
         progressSV.set(frac);
         const min = Math.round(frac * MINUTES_IN_DAY);
         lastMinuteSV.set(min);
-        scheduleOnRN(handleMinuteTick, min, true);
+        scheduleOnRN(handleMinuteTick, min, true, true);
       })
       .onUpdate((e) => {
         'worklet';
@@ -397,8 +402,15 @@ export function DayTimelineScrubber({
         if (min !== prev) {
           const prevQ = Math.floor(prev / 15);
           const nextQ = Math.floor(min / 15);
+          const prevStep = Math.floor(prev / 5);
+          const nextStep = Math.floor(min / 5);
           lastMinuteSV.set(min);
-          scheduleOnRN(handleMinuteTick, min, prevQ !== nextQ);
+          scheduleOnRN(
+            handleMinuteTick,
+            min,
+            prevQ !== nextQ,
+            prevStep !== nextStep
+          );
         }
       })
       .onFinalize(() => {
@@ -414,7 +426,7 @@ export function DayTimelineScrubber({
       progressSV.set(frac);
       const min = Math.round(frac * MINUTES_IN_DAY);
       lastMinuteSV.set(min);
-      scheduleOnRN(handleMinuteTick, min, true);
+      scheduleOnRN(handleMinuteTick, min, true, true);
       scheduleOnRN(handleCommitMinute, min);
     });
 

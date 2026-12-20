@@ -1,9 +1,14 @@
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import {
-  convertWind,
   wmoToSymbolAndColor,
   type AltitudeAGL,
   type FlightLimits,
@@ -29,21 +34,24 @@ interface DaySummary {
   middayEpochMs: number;
   repWeatherCode: number | null;
   maxRainPct: number;
-  maxGustKmh: number;
   status: FlightStatus;
 }
 
+const PAD = 4;
+
 /**
- * Apple Weather–style horizontal 7-day glass pill selector.
+ * Compact unified 7-day frosted slider bar with smooth sliding glass highlight
+ * and clean semantic status dots (no cluttered numbers).
  */
-export function DailyForecastCard({
+export const DailyForecastCard = React.memo(function DailyForecastCard({
   hourly,
   altitude,
   limits,
-  windUnit,
   selectedDate,
   onSelectDay,
 }: DailyForecastCardProps) {
+  const [barWidth, setBarWidth] = useState(0);
+
   const summaries = useMemo(() => {
     const byDate = new Map<string, HourlyPoint[]>();
     for (const h of hourly) {
@@ -57,6 +65,7 @@ export function DailyForecastCard({
     const out: DaySummary[] = [];
 
     for (const [date, items] of byDate.entries()) {
+      if (out.length >= 7) break;
       const d = new Date(`${date}T12:00:00Z`);
       const weekday =
         date === todayKey
@@ -100,7 +109,6 @@ export function DailyForecastCard({
         middayEpochMs: midday.epochMs,
         repWeatherCode: midday.weatherCode,
         maxRainPct: Math.round(maxRain),
-        maxGustKmh: maxGust,
         status,
       });
     }
@@ -108,16 +116,54 @@ export function DailyForecastCard({
     return out;
   }, [hourly, altitude, limits]);
 
+  const count = Math.max(1, summaries.length);
+  const selectedIndex = Math.max(
+    0,
+    summaries.findIndex((d) => d.date === selectedDate)
+  );
+  const slotWidth = barWidth > 0 ? (barWidth - PAD * 2) / count : 0;
+
+  const translateX = useSharedValue(0);
+  const initialized = React.useRef(false);
+
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = selectedIndex * slotWidth;
+    if (!initialized.current) {
+      initialized.current = true;
+      translateX.set(target);
+      return;
+    }
+    translateX.set(
+      withTiming(target, {
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+      })
+    );
+  }, [selectedIndex, slotWidth, translateX]);
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.get() }],
+  }));
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.strip}
+    <View
+      style={styles.sliderTrack}
+      onLayout={(e) => {
+        const w = Math.floor(e.nativeEvent.layout.width);
+        if (w > 40 && Math.abs(w - barWidth) > 1) setBarWidth(w);
+      }}
     >
+      {slotWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.sliderThumb, { width: slotWidth }, thumbStyle]}
+        />
+      )}
+
       {summaries.map((day) => {
         const isSelected = day.date === selectedDate;
         const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
-        const gustDisp = Math.round(convertWind(day.maxGustKmh, windUnit));
         const statusColor = STATUS_COLORS[day.status].solid;
 
         return (
@@ -127,7 +173,7 @@ export function DailyForecastCard({
               onSelectDay(day.date, day.middayEpochMs);
               void Haptics.selectionAsync();
             }}
-            style={[styles.pill, isSelected && styles.pillSelected]}
+            style={styles.slot}
           >
             <Text style={[styles.weekday, isSelected && styles.textSelected]}>
               {day.weekday}
@@ -139,7 +185,7 @@ export function DailyForecastCard({
             <View style={styles.iconBox}>
               <SymbolView
                 name={icon.name as SFSymbol}
-                size={20}
+                size={17}
                 tintColor={icon.color}
               />
               {day.maxRainPct >= 20 ? (
@@ -149,86 +195,75 @@ export function DailyForecastCard({
               )}
             </View>
 
-            <View style={styles.gustBadge}>
-              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-              <Text style={styles.gustVal}>{gustDisp}</Text>
-            </View>
+            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  strip: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  pill: {
-    width: 64,
+  sliderTrack: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
+    backgroundColor: 'rgba(16, 26, 44, 0.44)',
     borderRadius: RADIUS.lg,
-    backgroundColor: 'rgba(16, 26, 44, 0.42)',
+    padding: PAD,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    gap: 3,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    position: 'relative',
   },
-  pillSelected: {
+  sliderThumb: {
+    position: 'absolute',
+    left: PAD,
+    top: PAD,
+    bottom: PAD,
+    borderRadius: RADIUS.md,
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    borderColor: 'rgba(255, 255, 255, 0.55)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+  },
+  slot: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    gap: 2,
+    zIndex: 1,
   },
   weekday: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
     color: COLORS.secondaryLabel,
   },
   dayNum: {
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '700',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
-    marginBottom: 2,
   },
   textSelected: {
     color: '#FFFFFF',
   },
   iconBox: {
-    height: 34,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 1,
   },
   rainPct: {
-    fontSize: 9.5,
+    fontSize: 8.5,
     fontWeight: '700',
     color: '#64D2FF',
     fontVariant: ['tabular-nums'],
   },
   rainSpacer: {
-    height: 12,
-  },
-  gustBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.22)',
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: RADIUS.pill,
+    height: 10,
   },
   statusDot: {
-    width: 5.5,
-    height: 5.5,
+    width: 6,
+    height: 6,
     borderRadius: 3,
-  },
-  gustVal: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    fontVariant: ['tabular-nums'],
   },
 });

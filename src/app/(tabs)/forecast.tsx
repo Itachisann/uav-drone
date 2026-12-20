@@ -34,6 +34,7 @@ export default function ForecastScreen() {
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [selectedEpochMs, setSelectedEpochMs] = useState<number | undefined>(undefined);
+  const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
 
   const {
     nowMs,
@@ -56,6 +57,7 @@ export default function ForecastScreen() {
   }, [forecast?.hourly, liveNowEpochMs]);
 
   const activeEpochMs = selectedEpochMs ?? nowMs;
+  const liveEpochMs = scrubEpochMs ?? activeEpochMs;
   const selectedDate = formatLocalIsoMinute(activeEpochMs).slice(0, 10);
   const todayDate = formatLocalIsoMinute(nowMs).slice(0, 10);
 
@@ -63,19 +65,21 @@ export default function ForecastScreen() {
     if (!forecast) return currentHour;
     return (
       interpolateAtEpoch(
-        activeEpochMs,
+        liveEpochMs,
         forecast.hourly,
         forecast.minutely15,
         currentSun
       )?.point ?? currentHour
     );
-  }, [forecast, activeEpochMs, currentSun, currentHour]);
+  }, [forecast, liveEpochMs, currentSun, currentHour]);
 
   return (
     <View style={styles.root}>
       <WeatherSkyBackground
         weatherCode={activePoint?.weatherCode ?? null}
         isDay={activePoint?.isDay ?? true}
+        epochMs={liveEpochMs}
+        sun={currentSun}
       />
 
       <ScrollView
@@ -119,9 +123,11 @@ export default function ForecastScreen() {
               limits={limits}
               windUnit={windUnit}
               selectedDate={selectedDate}
-              onSelectDay={(dateIso, middayEpochMs) =>
-                setSelectedEpochMs(dateIso === todayDate ? nowMs : middayEpochMs)
-              }
+              onSelectDay={(dateIso, middayEpochMs) => {
+                const next = dateIso === todayDate ? nowMs : middayEpochMs;
+                setScrubEpochMs(undefined);
+                setSelectedEpochMs(next);
+              }}
             />
 
             <DayTimelineScrubber
@@ -137,7 +143,11 @@ export default function ForecastScreen() {
               selectedEpochMs={activeEpochMs}
               nowMs={nowMs}
               hapticsEnabled={hapticsEnabled}
-              onChangeEpochMs={(ms) => setSelectedEpochMs(ms)}
+              onScrubEpochMs={(ms) => setScrubEpochMs(ms)}
+              onChangeEpochMs={(ms) => {
+                setScrubEpochMs(undefined);
+                setSelectedEpochMs(ms);
+              }}
             />
 
             {activePoint && (
