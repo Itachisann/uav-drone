@@ -27,9 +27,11 @@ import {
   getSynopticToken,
   setMeteoNetworkToken,
   setSynopticToken,
+  testSynopticConnection,
 } from '@/api';
 import { clearQueryCache, getQueryCacheSizeBytes, queryClient } from '@/lib/queryClient';
 import { useSettingsStore } from '@/store/settings';
+import { useSpotsStore } from '@/store/spots';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 const WIND_UNITS: readonly WindUnit[] = ['kmh', 'ms', 'kn'];
@@ -44,6 +46,7 @@ const GNSS_LABELS = ['10° Libero', '20° Valle', '30° Urbano'];
 export default function SettingsScreen() {
   const { spec, limits, displayName } = useActiveDrone();
   const { data: catalog } = useDroneCatalog();
+  const activeLocation = useSpotsStore((s) => s.activeLocation);
 
   const windUnit = useSettingsStore((s) => s.windUnit);
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
@@ -99,18 +102,22 @@ export default function SettingsScreen() {
   };
 
   const handleSaveSynoptic = async () => {
-    await setSynopticToken(synopticToken);
-    setSynopticSaved(synopticToken.trim().length > 0);
+    const trimmed = synopticToken.trim();
+    await setSynopticToken(trimmed);
+    setSynopticSaved(trimmed.length > 0);
     await queryClient.invalidateQueries({ queryKey: ['local-station'] });
     if (hapticsEnabled) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
-    Alert.alert(
-      'Synoptic Data',
-      synopticToken.trim()
-        ? 'Token salvato nel Keychain iOS. Le stazioni DPC/ISPRA/Synoptic sono ora attive.'
-        : 'Token rimosso. Rimane attiva la rete gratuita Italia Meteo Network.'
-    );
+    if (!trimmed) {
+      Alert.alert(
+        'Synoptic Data',
+        'Token rimosso. Rimane attiva la rete gratuita Italia Meteo Network.'
+      );
+      return;
+    }
+    const res = await testSynopticConnection(activeLocation, trimmed);
+    Alert.alert(res.ok ? 'Synoptic Data · OK' : 'Synoptic Data · Errore', res.message);
   };
 
   const handleClearCache = () => {

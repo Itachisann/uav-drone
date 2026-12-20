@@ -212,6 +212,54 @@ async function fetchSynoptic(
   return out;
 }
 
+export async function testSynopticConnection(
+  point: GeoPoint,
+  token: string
+): Promise<{ ok: boolean; message: string }> {
+  const cleaned = token.trim();
+  if (!cleaned) {
+    return { ok: false, message: 'Inserisci un token prima di testare.' };
+  }
+  try {
+    const params = new URLSearchParams({
+      token: cleaned,
+      radius: `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)},25`,
+      vars: 'wind_speed,wind_gust,air_temp',
+      units: 'metric',
+      status: 'active',
+    });
+    const url = `https://api.synopticdata.com/v2/stations/latest?${params.toString()}`;
+    const raw = await fetchJson<any>(url, { retries: 0, timeoutMs: 10000 });
+    const summary = raw?.SUMMARY;
+    if (summary?.RESPONSE_CODE && summary.RESPONSE_CODE !== 1 && summary.RESPONSE_CODE !== 2) {
+      return {
+        ok: false,
+        message: `Errore Synoptic (${summary.RESPONSE_CODE}): ${summary.RESPONSE_MESSAGE ?? 'Token non valido'}`,
+      };
+    }
+    const stations: any[] = Array.isArray(raw?.STATION) ? raw.STATION : [];
+    if (stations.length === 0) {
+      return {
+        ok: true,
+        message: `Token valido! Nessuna stazione Synoptic attiva trovata entro 40 km da ${point.label ?? 'questa posizione'}.`,
+      };
+    }
+    const nearest = stations[0];
+    const windMs = nearest?.OBSERVATIONS?.wind_speed_value_1?.value;
+    const windText =
+      typeof windMs === 'number' ? `, vento ${Math.round(msToKmh(windMs))} km/h` : '';
+    return {
+      ok: true,
+      message: `Connesso! Trovate ${stations.length} stazioni Synoptic (es. ${nearest.NAME || nearest.STID}${windText}).`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Connessione fallita: ${err instanceof Error ? err.message : 'errore di rete'}`,
+    };
+  }
+}
+
 /**
  * Scores station quality (lower is better): prioritizes official/WMO networks
  * (Synoptic/DPC & MeteoNetwork) while respecting geographic distance.
