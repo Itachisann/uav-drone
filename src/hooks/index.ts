@@ -9,3 +9,4 @@ export * from './useFlightDashboard';
 export * from './useDeviceHeading';
 export * from './useAutoGpsLocation';
 export * from './useAutoTerrain';
+export * from './useTerrainRfRange';

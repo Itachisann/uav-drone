@@ -35,3 +35,32 @@ export function boundingBox(
     point.longitude + deltaDeg,
   ];
 }
+
+/**
+ * Computes destination latitude/longitude from `origin` given initial compass bearing (deg)
+ * and distance in meters along a great circle.
+ */
+export function destinationPoint(
+  origin: GeoPoint,
+  bearingDeg: number,
+  distanceM: number
+): GeoPoint {
+  const angDist = distanceM / (EARTH_RADIUS_KM * 1000);
+  const brng = toRad(bearingDeg);
+  const lat1 = toRad(origin.latitude);
+  const lon1 = toRad(origin.longitude);
+
+  const sinLat2 =
+    Math.sin(lat1) * Math.cos(angDist) +
+    Math.cos(lat1) * Math.sin(angDist) * Math.cos(brng);
+  const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+
+  const y = Math.sin(brng) * Math.sin(angDist) * Math.cos(lat1);
+  const x = Math.cos(angDist) - Math.sin(lat1) * Math.sin(lat2);
+  const lon2 = lon1 + Math.atan2(y, x);
+
+  return {
+    latitude: (lat2 * 180) / Math.PI,
+    longitude: ((((lon2 * 180) / Math.PI) + 540) % 360) - 180,
+  };
+}
