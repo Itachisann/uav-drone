@@ -193,10 +193,10 @@ export function DailyForecastCard({
         );
       })}
 
-      {/* Clean visual legend */}
-      <View style={styles.legendWrap}>
+      {/* Sleek inset frosted legend capsule */}
+      <View style={styles.legendDock}>
         <View style={styles.legendBarRow}>
-          <Text style={styles.legendText}>Vento min</Text>
+          <Text style={styles.legendText}>Min</Text>
           <LinearGradient
             colors={[
               STATUS_COLORS.GO.solid,
@@ -207,26 +207,20 @@ export function DailyForecastCard({
             end={{ x: 1, y: 0.5 }}
             style={styles.legendMiniBar}
           />
-          <Text style={styles.legendText}>Raffica max</Text>
+          <Text style={styles.legendText}>Max</Text>
         </View>
 
-        <View style={styles.legendPinsRow}>
-          <View style={styles.legendItem}>
-            <View style={styles.legendPin}>
-              <View style={[styles.legendPinDot, styles.pinDotYellow]} />
-              <View style={[styles.legendPinStem, styles.pinStemYellow]} />
-            </View>
-            <Text style={styles.legendText}>
-              Vento ({formatWind(limits.maxWindKmh, windUnit)})
+        <View style={styles.legendPillsRow}>
+          <View style={[styles.limitPill, styles.limitPillYellow]}>
+            <View style={[styles.limitDot, styles.pinDotYellow]} />
+            <Text style={styles.limitPillText}>
+              Vento {formatWind(limits.maxWindKmh, windUnit)}
             </Text>
           </View>
-          <View style={styles.legendItem}>
-            <View style={styles.legendPin}>
-              <View style={[styles.legendPinDot, styles.pinDotRed]} />
-              <View style={[styles.legendPinStem, styles.pinStemRed]} />
-            </View>
-            <Text style={styles.legendText}>
-              Raffiche ({formatWind(limits.maxGustKmh, windUnit)})
+          <View style={[styles.limitPill, styles.limitPillRed]}>
+            <View style={[styles.limitDot, styles.pinDotRed]} />
+            <Text style={styles.limitPillText}>
+              Raff. {formatWind(limits.maxGustKmh, windUnit)}
             </Text>
           </View>
         </View>
@@ -346,56 +340,64 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
-  legendWrap: {
+  legendDock: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
-    paddingTop: SPACING.sm,
-    marginTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.separator,
+    gap: SPACING.xs,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 8,
   },
   legendBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   legendMiniBar: {
-    width: 34,
+    width: 28,
     height: 5,
     borderRadius: 3,
   },
-  legendPinsRow: {
+  legendPillsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: 6,
   },
-  legendItem: {
+  limitPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  legendPin: {
-    width: 6,
-    height: 14,
-    alignItems: 'center',
-    gap: 2,
+  limitPillYellow: {
+    backgroundColor: 'rgba(255, 214, 10, 0.14)',
+    borderColor: 'rgba(255, 214, 10, 0.34)',
   },
-  legendPinDot: {
-    width: 4.5,
-    height: 4.5,
+  limitPillRed: {
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    borderColor: 'rgba(255, 69, 58, 0.34)',
+  },
+  limitDot: {
+    width: 5,
+    height: 5,
     borderRadius: 2.5,
   },
-  legendPinStem: {
-    width: 2,
-    height: 7,
-    borderRadius: 1,
+  limitPillText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontVariant: ['tabular-nums'],
   },
   legendText: {
-    fontSize: 11,
+    fontSize: 10.5,
+    fontWeight: '600',
     color: COLORS.secondaryLabel,
     fontVariant: ['tabular-nums'],
   },

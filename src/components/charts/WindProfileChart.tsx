@@ -115,6 +115,30 @@ export function WindProfileChart({
           </Pressable>
         </View>
 
+        {/* Threshold pills (clean, top-mounted before the bars) */}
+        <View style={styles.limitPillsRow}>
+          <View style={[styles.limitPill, styles.limitPillYellow]}>
+            <View style={[styles.limitDot, styles.pinDotYellow]} />
+            <Text style={styles.limitPillText}>
+              Vento {formatWind(limits.maxWindKmh, windUnit)}
+            </Text>
+          </View>
+          <View style={[styles.limitPill, styles.limitPillRed]}>
+            <View style={[styles.limitDot, styles.pinDotRed]} />
+            <Text style={styles.limitPillText}>
+              Raffiche {formatWind(limits.maxGustKmh, windUnit)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Aligned column headers: Quota · Direzione · V / R */}
+        <View style={styles.colHeaderRow}>
+          <Text style={[styles.colHeaderText, styles.colHeaderAlt]}>QUOTA</Text>
+          <View style={styles.colHeaderSpacer} />
+          <Text style={[styles.colHeaderText, styles.colHeaderDir]}>DIREZ.</Text>
+          <Text style={[styles.colHeaderText, styles.colHeaderVR]}>V / R</Text>
+        </View>
+
         {/* Smooth non-bouncing rows */}
         <Animated.View layout={SMOOTH_LAYOUT} style={styles.rows}>
           {visibleBands.map((band) => {
@@ -229,30 +253,20 @@ export function WindProfileChart({
           })}
         </Animated.View>
 
-        {/* Clean footer: yellow & red dot-pin legend + safe altitude advice */}
-        <View style={styles.footer}>
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={styles.legendPin}>
-                <View style={[styles.legendPinDot, styles.pinDotYellow]} />
-                <View style={[styles.legendPinStem, styles.pinStemYellow]} />
-              </View>
-              <Text style={styles.legendText}>
-                Limite vento ({formatWind(limits.maxWindKmh, windUnit)})
-              </Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={styles.legendPin}>
-                <View style={[styles.legendPinDot, styles.pinDotRed]} />
-                <View style={[styles.legendPinStem, styles.pinStemRed]} />
-              </View>
-              <Text style={styles.legendText}>
-                Limite raffiche ({formatWind(limits.maxGustKmh, windUnit)})
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.safeAdvice}>
+        {/* Clean inset advice pill */}
+        <View style={styles.adviceBox}>
+          <SymbolView
+            name={
+              maxSafeAlt > 0
+                ? 'checkmark.shield.fill'
+                : 'exclamationmark.triangle.fill'
+            }
+            size={14}
+            tintColor={
+              maxSafeAlt > 0 ? STATUS_COLORS.GO.solid : STATUS_COLORS.NO_GO.solid
+            }
+          />
+          <Text style={styles.safeAdvice} numberOfLines={2}>
             {maxSafeAlt >= 120
               ? `${droneName}: quota consigliata fino a 120 m`
               : maxSafeAlt > 0
@@ -302,6 +316,67 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  limitPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  limitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  limitPillYellow: {
+    backgroundColor: 'rgba(255, 214, 10, 0.14)',
+    borderColor: 'rgba(255, 214, 10, 0.34)',
+  },
+  limitPillRed: {
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    borderColor: 'rgba(255, 69, 58, 0.34)',
+  },
+  limitDot: {
+    width: 5.5,
+    height: 5.5,
+    borderRadius: 3,
+  },
+  limitPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontVariant: ['tabular-nums'],
+  },
+  colHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: 8,
+    paddingTop: 2,
+  },
+  colHeaderText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: COLORS.tertiaryLabel,
+  },
+  colHeaderAlt: {
+    width: 44,
+  },
+  colHeaderSpacer: {
+    flex: 1,
+  },
+  colHeaderDir: {
+    width: 46,
+    textAlign: 'center',
+  },
+  colHeaderVR: {
+    width: 58,
+    textAlign: 'right',
   },
   rows: {
     gap: 4,
@@ -427,45 +502,18 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.secondaryLabel,
   },
-  footer: {
-    paddingTop: SPACING.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.separator,
-    gap: 6,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: SPACING.md,
-  },
-  legendItem: {
+  adviceBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-  },
-  legendPin: {
-    width: 6,
-    height: 14,
-    alignItems: 'center',
-    gap: 2,
-  },
-  legendPinDot: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 2.5,
-  },
-  legendPinStem: {
-    width: 2,
-    height: 7,
-    borderRadius: 1,
-  },
-  legendText: {
-    fontSize: 11,
-    color: COLORS.secondaryLabel,
-    fontVariant: ['tabular-nums'],
+    gap: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    marginTop: 2,
   },
   safeAdvice: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.label,
