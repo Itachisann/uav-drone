@@ -43,6 +43,7 @@ export default function RootLayout() {
             <Stack
               screenOptions={{
                 headerShown: false,
+                headerBackButtonDisplayMode: 'minimal',
                 contentStyle: { backgroundColor: APP_BG },
               }}
             >
@@ -53,9 +54,9 @@ export default function RootLayout() {
                   presentation: 'card',
                   headerShown: true,
                   headerBackVisible: true,
+                  headerBackButtonDisplayMode: 'minimal',
                   headerShadowVisible: false,
                   title: 'Specifiche & Soglie',
-                  headerBackTitle: 'Impostazioni',
                   headerTintColor: '#FFFFFF',
                   headerTitleStyle: { color: '#FFFFFF' },
                   headerStyle: { backgroundColor: APP_BG },
@@ -84,9 +85,9 @@ export default function RootLayout() {
                   presentation: 'card',
                   headerShown: true,
                   headerBackVisible: true,
+                  headerBackButtonDisplayMode: 'minimal',
                   headerShadowVisible: false,
                   title: 'Scegli drone',
-                  headerBackTitle: 'Indietro',
                   headerTintColor: '#FFFFFF',
                   headerTitleStyle: { color: '#FFFFFF' },
                   headerStyle: { backgroundColor: APP_BG },
