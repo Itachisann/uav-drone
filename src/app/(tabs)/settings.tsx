@@ -312,33 +312,32 @@ export default function SettingsScreen() {
               bg="rgba(48, 209, 88, 0.16)"
             />
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>Terreno automatico</Text>
+              <View style={styles.titleWithBadge}>
+                <Text style={styles.rowTitle}>Terreno automatico</Text>
+                <View
+                  style={[
+                    styles.modePill,
+                    autoTerrain ? styles.modePillAuto : styles.modePillManual,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modePillText,
+                      autoTerrain && styles.modePillTextAuto,
+                    ]}
+                  >
+                    {autoTerrain ? 'Rilevato' : 'Manuale'}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.rowSub}>
-                Rileva rugosità z₀ dalla località selezionata
+                Rileva automaticamente il tipo di terreno dalla località
               </Text>
             </View>
             <Switch value={autoTerrain} onValueChange={setAutoTerrain} />
           </View>
 
           <View style={styles.subControlBlock}>
-            <View style={styles.subControlHeader}>
-              <Text style={styles.subControlLabel}>Rugosità terreno z₀</Text>
-              <View
-                style={[
-                  styles.modePill,
-                  autoTerrain ? styles.modePillAuto : styles.modePillManual,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.modePillText,
-                    autoTerrain && styles.modePillTextAuto,
-                  ]}
-                >
-                  {autoTerrain ? 'Rilevata' : 'Manuale'}
-                </Text>
-              </View>
-            </View>
             <NativeSegmentedControl
               values={TERRAIN_LABELS}
               selectedIndex={TERRAINS.indexOf(terrain)}
@@ -634,18 +633,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 14,
     paddingTop: 2,
-    gap: 8,
-  },
-  subControlHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginLeft: 41,
-  },
-  subControlLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.72)',
   },
   modePill: {
     paddingHorizontal: 8,
