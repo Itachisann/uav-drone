@@ -9,6 +9,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+} from 'react-native-reanimated';
 import MapView, {
   Marker,
   Polygon,
@@ -71,6 +77,7 @@ export default function MapScreen() {
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
 
   const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
   const [mapRegion, setMapRegion] = useState<Region>({
@@ -279,7 +286,11 @@ export default function MapScreen() {
         showsCompass
         initialRegion={mapRegion}
         onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        onPress={() => {
+          if (layersOpen) setLayersOpen(false);
+        }}
         onLongPress={(e) => {
+          if (layersOpen) setLayersOpen(false);
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
         }}
@@ -389,79 +400,200 @@ export default function MapScreen() {
         />
       )}
 
-      {/* Top right interactive layer controls */}
+      {/* Apple Maps–style Liquid Glass unified controls + expandable Layers popover */}
       <View style={styles.topControls}>
-        <Pressable
-          onPress={() => router.push('/location-search')}
-          style={styles.iconBtn}
+        {/* Unified Navigation Pill (Search · GPS · Save) */}
+        <GlassCard
+          style={styles.pillStack}
+          contentStyle={styles.pillStackContent}
         >
-          <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable onPress={() => void handleCenterGps()} style={styles.iconBtn}>
-          <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setRfEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, rfEnabled && styles.iconBtnRf]}
+          <Pressable
+            onPress={() => {
+              setLayersOpen(false);
+              router.push('/location-search');
+            }}
+            style={styles.pillBtn}
+          >
+            <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
+          </Pressable>
+          <View style={styles.pillDivider} />
+          <Pressable
+            onPress={() => {
+              setLayersOpen(false);
+              void handleCenterGps();
+            }}
+            style={styles.pillBtn}
+          >
+            <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
+          </Pressable>
+          <View style={styles.pillDivider} />
+          <Pressable
+            onPress={() => {
+              setLayersOpen(false);
+              setSpotName(activeLocation.label || '');
+              setSaveModalVisible(true);
+            }}
+            style={styles.pillBtn}
+          >
+            <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
+          </Pressable>
+        </GlassCard>
+
+        {/* Expandable Apple Maps Layers button */}
+        <GlassCard
+          interactive
+          style={styles.layersToggleCard}
+          contentStyle={styles.layersToggleContent}
         >
-          <SymbolView
-            name="antenna.radiowaves.left.and.right"
-            size={17}
-            tintColor="#FFFFFF"
-          />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setRthEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, rthEnabled && styles.iconBtnRth]}
-        >
-          <SymbolView
-            name="arrow.uturn.backward.circle.fill"
-            size={17}
-            tintColor="#FFFFFF"
-          />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setWindVectorsEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, windVectorsEnabled && styles.iconBtnActive]}
-        >
-          <SymbolView name="wind" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setRadarEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, radarEnabled && styles.iconBtnActive]}
-        >
-          <SymbolView name="cloud.rain.fill" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setHybridMap((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, hybridMap && styles.iconBtnActive]}
-        >
-          <SymbolView name="globe.europe.africa.fill" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setSpotName(activeLocation.label || '');
-            setSaveModalVisible(true);
-          }}
-          style={styles.iconBtn}
-        >
-          <SymbolView name="bookmark.fill" size={17} tintColor="#FFFFFF" />
-        </Pressable>
+          <Pressable
+            onPress={() => {
+              setLayersOpen((v) => !v);
+              if (hapticsEnabled) void Haptics.selectionAsync();
+            }}
+            style={[styles.pillBtn, layersOpen && styles.pillBtnOpen]}
+          >
+            <SymbolView
+              name={layersOpen ? 'xmark' : 'square.3.layers.3d.top.filled'}
+              size={17}
+              tintColor={layersOpen ? '#64D2FF' : '#FFFFFF'}
+            />
+          </Pressable>
+        </GlassCard>
+
+        {/* Expandable Liquid Glass Layers Menu */}
+        {layersOpen && (
+          <Animated.View
+            entering={FadeIn.duration(160)}
+            exiting={FadeOut.duration(120)}
+            layout={LinearTransition.duration(180).easing(Easing.out(Easing.cubic))}
+            style={styles.layersMenuWrap}
+          >
+            <GlassCard contentStyle={styles.layersMenu}>
+              <Text style={styles.layersHeader}>LIVELLI MAPPA</Text>
+
+              <Pressable
+                onPress={() => {
+                  setRfEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={[styles.layerRow, rfEnabled && styles.layerRowOn]}
+              >
+                <SymbolView
+                  name="antenna.radiowaves.left.and.right"
+                  size={15}
+                  tintColor={rfEnabled ? '#30D158' : COLORS.secondaryLabel}
+                />
+                <Text style={[styles.layerLabel, rfEnabled && styles.layerLabelOn]}>
+                  Radio 3D
+                </Text>
+                <View
+                  style={[
+                    styles.layerDot,
+                    { backgroundColor: rfEnabled ? '#30D158' : 'rgba(255,255,255,0.2)' },
+                  ]}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setRthEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={[styles.layerRow, rthEnabled && styles.layerRowOn]}
+              >
+                <SymbolView
+                  name="arrow.uturn.backward.circle.fill"
+                  size={15}
+                  tintColor={rthEnabled ? '#FF9F0A' : COLORS.secondaryLabel}
+                />
+                <Text style={[styles.layerLabel, rthEnabled && styles.layerLabelOn]}>
+                  Raggio RTH
+                </Text>
+                <View
+                  style={[
+                    styles.layerDot,
+                    { backgroundColor: rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.2)' },
+                  ]}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setWindVectorsEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={[styles.layerRow, windVectorsEnabled && styles.layerRowOn]}
+              >
+                <SymbolView
+                  name="wind"
+                  size={15}
+                  tintColor={windVectorsEnabled ? '#64D2FF' : COLORS.secondaryLabel}
+                />
+                <Text
+                  style={[styles.layerLabel, windVectorsEnabled && styles.layerLabelOn]}
+                >
+                  Flusso Vento
+                </Text>
+                <View
+                  style={[
+                    styles.layerDot,
+                    {
+                      backgroundColor: windVectorsEnabled
+                        ? '#64D2FF'
+                        : 'rgba(255,255,255,0.2)',
+                    },
+                  ]}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setRadarEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={[styles.layerRow, radarEnabled && styles.layerRowOn]}
+              >
+                <SymbolView
+                  name="cloud.rain.fill"
+                  size={15}
+                  tintColor={radarEnabled ? '#0A84FF' : COLORS.secondaryLabel}
+                />
+                <Text style={[styles.layerLabel, radarEnabled && styles.layerLabelOn]}>
+                  Radar Pioggia
+                </Text>
+                <View
+                  style={[
+                    styles.layerDot,
+                    { backgroundColor: radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.2)' },
+                  ]}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setHybridMap((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={[styles.layerRow, hybridMap && styles.layerRowOn]}
+              >
+                <SymbolView
+                  name="globe.europe.africa.fill"
+                  size={15}
+                  tintColor={hybridMap ? '#64D2FF' : COLORS.secondaryLabel}
+                />
+                <Text style={[styles.layerLabel, hybridMap && styles.layerLabelOn]}>
+                  Satellite
+                </Text>
+                <View
+                  style={[
+                    styles.layerDot,
+                    { backgroundColor: hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.2)' },
+                  ]}
+                />
+              </Pressable>
+            </GlassCard>
+          </Animated.View>
+        )}
       </View>
 
       {toast && (
@@ -685,31 +817,82 @@ const styles = StyleSheet.create({
   },
   topControls: {
     position: 'absolute',
-    top: 56,
+    top: 58,
     right: SPACING.md,
-    gap: 7,
+    alignItems: 'flex-end',
+    gap: 10,
   },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(15, 22, 34, 0.84)',
+  pillStack: {
+    borderRadius: 22,
+  },
+  pillStackContent: {
+    padding: 0,
+    width: 44,
+    alignItems: 'center',
+  },
+  pillBtn: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
-  iconBtnActive: {
-    backgroundColor: '#0A84FF',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+  pillBtnOpen: {
+    backgroundColor: 'rgba(100, 210, 255, 0.14)',
   },
-  iconBtnRf: {
-    backgroundColor: '#248A3D',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+  pillDivider: {
+    width: 24,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
-  iconBtnRth: {
-    backgroundColor: '#C97B08',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+  layersToggleCard: {
+    borderRadius: 22,
+  },
+  layersToggleContent: {
+    padding: 0,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  layersMenuWrap: {
+    width: 178,
+  },
+  layersMenu: {
+    padding: 8,
+    gap: 4,
+  },
+  layersHeader: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.tertiaryLabel,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  layerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    borderRadius: RADIUS.sm,
+  },
+  layerRowOn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  layerLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.secondaryLabel,
+  },
+  layerLabelOn: {
+    color: '#FFFFFF',
+  },
+  layerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   toast: {
     position: 'absolute',
