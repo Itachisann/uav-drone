@@ -402,9 +402,9 @@ export default function MapScreen() {
         />
       )}
 
-      {/* Native Callstack LiquidGlassContainerView: merges all 8 interactive LiquidGlassView buttons */}
+      {/* Top-right Liquid Glass controls: 3 separate circles (Search, Waypoint, GPS) + 1 unified pill (Layers) */}
       {isLiquidGlassSupported ? (
-        <LiquidGlassContainerView spacing={16} style={styles.topControls}>
+        <LiquidGlassContainerView spacing={6} style={styles.topControls}>
           <LiquidGlassView
             interactive
             effect="regular"
@@ -415,21 +415,7 @@ export default function MapScreen() {
               onPress={() => router.push('/location-search')}
               style={styles.glassCirclePressable}
             >
-              <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
-            <Pressable
-              onPress={() => void handleCenterGps()}
-              style={styles.glassCirclePressable}
-            >
-              <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
+              <SymbolView name="magnifyingglass" size={18} tintColor="#FFFFFF" />
             </Pressable>
           </LiquidGlassView>
 
@@ -446,7 +432,7 @@ export default function MapScreen() {
               }}
               style={styles.glassCirclePressable}
             >
-              <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
+              <SymbolView name="bookmark.fill" size={17} tintColor="#FFFFFF" />
             </Pressable>
           </LiquidGlassView>
 
@@ -455,133 +441,122 @@ export default function MapScreen() {
             effect="regular"
             colorScheme="dark"
             style={styles.glassCircleBtn}
+          >
+            <Pressable
+              onPress={() => void handleCenterGps()}
+              style={styles.glassCirclePressable}
+            >
+              <SymbolView name="location.fill" size={18} tintColor="#FFFFFF" />
+            </Pressable>
+          </LiquidGlassView>
+
+          {/* Unified Apple Maps-style Liquid Glass capsule for map layers */}
+          <LiquidGlassView
+            interactive
+            effect="regular"
+            colorScheme="dark"
+            style={styles.unifiedPillGlass}
           >
             <Pressable
               onPress={() => {
                 setRfEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
             >
               <SymbolView
                 name="antenna.radiowaves.left.and.right"
-                size={16}
-                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
             <Pressable
               onPress={() => {
                 setRthEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
             >
               <SymbolView
                 name="arrow.uturn.backward.circle.fill"
-                size={16}
-                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
             <Pressable
               onPress={() => {
                 setWindVectorsEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
             >
               <SymbolView
                 name="wind"
-                size={16}
-                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
             <Pressable
               onPress={() => {
                 setRadarEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
             >
               <SymbolView
                 name="cloud.rain.fill"
-                size={16}
-                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
             <Pressable
               onPress={() => {
                 setHybridMap((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
             >
               <SymbolView
                 name="globe.europe.africa.fill"
-                size={16}
-                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
           </LiquidGlassView>
         </LiquidGlassContainerView>
       ) : (
         <View style={styles.topControls}>
-          <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
+          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
             <Pressable
               onPress={() => router.push('/location-search')}
-              style={styles.pillBtn}
+              style={styles.glassCirclePressable}
             >
-              <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
+              <SymbolView name="magnifyingglass" size={18} tintColor="#FFFFFF" />
             </Pressable>
-            <View style={styles.pillDivider} />
-            <Pressable
-              onPress={() => void handleCenterGps()}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-            <View style={styles.pillDivider} />
+          </GlassCard>
+
+          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
             <Pressable
               onPress={() => {
                 setSpotName(activeLocation.label || '');
                 setSaveModalVisible(true);
               }}
-              style={styles.pillBtn}
+              style={styles.glassCirclePressable}
             >
-              <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
+              <SymbolView name="bookmark.fill" size={17} tintColor="#FFFFFF" />
             </Pressable>
-            <View style={styles.pillGroupDivider} />
+          </GlassCard>
+
+          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
+            <Pressable
+              onPress={() => void handleCenterGps()}
+              style={styles.glassCirclePressable}
+            >
+              <SymbolView name="location.fill" size={18} tintColor="#FFFFFF" />
+            </Pressable>
+          </GlassCard>
+
+          <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
             <Pressable
               onPress={() => {
                 setRfEnabled((v) => !v);
@@ -591,11 +566,10 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="antenna.radiowaves.left.and.right"
-                size={16}
-                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-            <View style={styles.pillDivider} />
             <Pressable
               onPress={() => {
                 setRthEnabled((v) => !v);
@@ -605,11 +579,10 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="arrow.uturn.backward.circle.fill"
-                size={16}
-                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-            <View style={styles.pillDivider} />
             <Pressable
               onPress={() => {
                 setWindVectorsEnabled((v) => !v);
@@ -619,11 +592,10 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="wind"
-                size={16}
-                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-            <View style={styles.pillDivider} />
             <Pressable
               onPress={() => {
                 setRadarEnabled((v) => !v);
@@ -633,11 +605,10 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="cloud.rain.fill"
-                size={16}
-                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
-            <View style={styles.pillDivider} />
             <Pressable
               onPress={() => {
                 setHybridMap((v) => !v);
@@ -647,8 +618,8 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="globe.europe.africa.fill"
-                size={16}
-                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                size={18}
+                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
           </GlassCard>
@@ -879,43 +850,48 @@ const styles = StyleSheet.create({
     top: 58,
     right: SPACING.md,
     alignItems: 'flex-end',
-    gap: 4,
+    gap: 10,
   },
   glassCircleBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     overflow: 'hidden',
   },
   glassCirclePressable: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  unifiedPillGlass: {
+    width: 44,
+    borderRadius: 22,
+    paddingVertical: 4,
+    alignItems: 'center',
+    overflow: 'hidden',
   },
   pillStack: {
     borderRadius: 22,
   },
+  circleFallbackContent: {
+    padding: 0,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pillStackContent: {
     padding: 0,
+    paddingVertical: 4,
     width: 44,
     alignItems: 'center',
   },
   pillBtn: {
     width: 44,
-    height: 40,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pillDivider: {
-    width: 24,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-  },
-  pillGroupDivider: {
-    width: 28,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.32)',
   },
   toast: {
     position: 'absolute',
