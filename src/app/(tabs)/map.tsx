@@ -17,6 +17,13 @@ import MapView, {
   UrlTile,
   type Region,
 } from 'react-native-maps';
+import Svg, {
+  Circle as SvgCircle,
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  Path,
+  Stop,
+} from 'react-native-svg';
 import {
   isLiquidGlassSupported,
   LiquidGlassContainerView,
@@ -41,6 +48,7 @@ import {
   type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
+import { useDeviceHeading } from '@/hooks/useDeviceHeading';
 import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
@@ -82,6 +90,11 @@ export default function MapScreen() {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
   const [compassNorthUp, setCompassNorthUp] = useState(false);
+  const [userCoords, setUserCoords] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const { headingDeg } = useDeviceHeading();
 
   const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
   const [mapRegion, setMapRegion] = useState<Region>({
@@ -166,7 +179,21 @@ export default function MapScreen() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      animateTo(pos.coords.latitude, pos.coords.longitude);
+      setUserCoords({
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+      });
+      mapRef.current?.animateCamera(
+        {
+          center: {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          },
+          heading: 0,
+          pitch: 0,
+        },
+        { duration: 450 }
+      );
       setAutoGps(true);
       await handleSelectCoord(pos.coords.latitude, pos.coords.longitude, {
         keepAutoGps: true,
@@ -296,8 +323,17 @@ export default function MapScreen() {
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
-        showsCompass
+        showsCompass={false}
         initialRegion={mapRegion}
+        onUserLocationChange={(e) => {
+          const coord = e.nativeEvent.coordinate;
+          if (coord) {
+            setUserCoords({
+              latitude: coord.latitude,
+              longitude: coord.longitude,
+            });
+          }
+        }}
         onRegionChangeComplete={(reg) => setMapRegion(reg)}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
@@ -348,6 +384,49 @@ export default function MapScreen() {
             description={liveStationPin.description}
             pinColor="#FF9F0A"
           />
+        )}
+
+        {/* Live GPS blue dot + directional heading beam showing where the iPhone points */}
+        {userCoords && (
+          <Marker
+            key={headingDeg != null ? 'gps-heading' : 'gps-dot'}
+            coordinate={userCoords}
+            flat
+            anchor={{ x: 0.5, y: 0.5 }}
+            rotation={headingDeg ?? 0}
+            tracksViewChanges={false}
+            zIndex={5}
+            pointerEvents="none"
+          >
+            <Svg width={84} height={84} viewBox="0 0 84 84">
+              <Defs>
+                <SvgLinearGradient id="gpsBeam" x1="0.5" y1="0" x2="0.5" y2="1">
+                  <Stop offset="0" stopColor="#0A84FF" stopOpacity="0" />
+                  <Stop offset="1" stopColor="#0A84FF" stopOpacity="0.62" />
+                </SvgLinearGradient>
+              </Defs>
+              {headingDeg != null && (
+                <Path
+                  d="M 42 42 L 22 6 A 40 40 0 0 1 62 6 Z"
+                  fill="url(#gpsBeam)"
+                />
+              )}
+              <SvgCircle
+                cx={42}
+                cy={42}
+                r={13}
+                fill="rgba(10, 132, 255, 0.22)"
+              />
+              <SvgCircle
+                cx={42}
+                cy={42}
+                r={7.5}
+                fill="#0A84FF"
+                stroke="#FFFFFF"
+                strokeWidth={2.5}
+              />
+            </Svg>
+          </Marker>
         )}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
