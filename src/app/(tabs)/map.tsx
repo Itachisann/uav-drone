@@ -12,8 +12,8 @@ import {
 import MapView, {
   Marker,
   Polygon,
-  Polyline,
   UrlTile,
+  type Region,
 } from 'react-native-maps';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
@@ -26,11 +26,8 @@ import {
   computeRthPolygon,
   convertWind,
   degreesToCompass,
-  destinationPoint,
   formatCoords,
-  formatHHMM,
   formatWind,
-  solarAzimuthDeg,
   windUnitLabel,
   type AltitudeAGL,
 } from '@/domain';
@@ -61,11 +58,9 @@ export default function MapScreen() {
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
 
   const {
-    nowMs,
     spec,
     verdict,
     currentHour,
-    currentSun,
     localStation,
     metar,
     limits,
@@ -74,9 +69,16 @@ export default function MapScreen() {
   const [rfEnabled, setRfEnabled] = useState(true);
   const [rthEnabled, setRthEnabled] = useState(true);
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
-  const [sunRaysEnabled, setSunRaysEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
+
+  const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
+  const [mapRegion, setMapRegion] = useState<Region>({
+    latitude: activeLocation.latitude,
+    longitude: activeLocation.longitude,
+    latitudeDelta: 0.06,
+    longitudeDelta: 0.06,
+  });
 
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
@@ -96,15 +98,14 @@ export default function MapScreen() {
   };
 
   const animateTo = (lat: number, lon: number, delta = 0.055) => {
-    mapRef.current?.animateToRegion(
-      {
-        latitude: lat,
-        longitude: lon,
-        latitudeDelta: delta,
-        longitudeDelta: delta,
-      },
-      450
-    );
+    const nextRegion: Region = {
+      latitude: lat,
+      longitude: lon,
+      latitudeDelta: delta,
+      longitudeDelta: delta,
+    };
+    setMapRegion(nextRegion);
+    mapRef.current?.animateToRegion(nextRegion, 450);
   };
 
   // Automatically fly map camera when user picks a new location from Search or Home
@@ -178,20 +179,39 @@ export default function MapScreen() {
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
   const wind = currentHour?.wind[altitude];
 
-  const windWashTint = useMemo(() => {
-    if (!wind?.speedKmh) return 'rgba(14, 108, 178, 0.26)';
+  const windColor = useMemo(() => {
+    if (!wind?.speedKmh) return '#64D2FF';
     const gst = wind.gustKmh ?? wind.speedKmh;
     if (gst >= limits.maxGustKmh || wind.speedKmh >= limits.maxWindKmh) {
-      return 'rgba(165, 42, 36, 0.24)';
+      return STATUS_COLORS.NO_GO.solid;
     }
     if (
       gst >= limits.maxGustKmh * limits.cautionRatio ||
       wind.speedKmh >= limits.maxWindKmh * limits.cautionRatio
     ) {
-      return 'rgba(175, 112, 16, 0.22)';
+      return STATUS_COLORS.CAUTION.solid;
     }
-    return 'rgba(14, 108, 178, 0.26)';
+    return '#64D2FF';
   }, [wind, limits]);
+
+  // Project activeLocation + 1200 m radius to screen pixels (animated smoothly in WindMapOverlay)
+  const windZoneScreen = useMemo(() => {
+    const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
+    const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
+
+    const relX =
+      (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
+    const relY =
+      (mapRegion.latitude + latDelta / 2 - activeLocation.latitude) / latDelta;
+
+    const centerX = relX * mapSize.width;
+    const centerY = relY * mapSize.height;
+
+    const diameterDeg = 2400 / 111_320;
+    const diameterPx = (diameterDeg / latDelta) * mapSize.height;
+
+    return { centerX, centerY, diameterPx };
+  }, [activeLocation, mapRegion, mapSize]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -209,43 +229,6 @@ export default function MapScreen() {
       flightMin
     );
   }, [rthEnabled, wind, spec, limits.maxHorizontalSpeedKmh, activeLocation]);
-
-  // Golden Hour / Solar orientation rays (Sunrise, Sunset, and Live Sun if daytime)
-  const sunRays = useMemo(() => {
-    if (!sunRaysEnabled || !currentSun) return null;
-    const rayLenM = 1400;
-    const riseAz = solarAzimuthDeg(activeLocation, currentSun.sunrise);
-    const setAz = solarAzimuthDeg(activeLocation, currentSun.sunset);
-    const riseEnd = destinationPoint(activeLocation, riseAz, rayLenM);
-    const setEnd = destinationPoint(activeLocation, setAz, rayLenM);
-
-    const isDayNow = nowMs >= currentSun.sunrise && nowMs <= currentSun.sunset;
-    const nowAz = isDayNow ? solarAzimuthDeg(activeLocation, nowMs) : null;
-    const nowEnd =
-      nowAz != null ? destinationPoint(activeLocation, nowAz, 1100) : null;
-
-    return {
-      riseLine: [
-        { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
-        { latitude: riseEnd.latitude, longitude: riseEnd.longitude },
-      ],
-      setLine: [
-        { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
-        { latitude: setEnd.latitude, longitude: setEnd.longitude },
-      ],
-      nowLine: nowEnd
-        ? [
-            {
-              latitude: activeLocation.latitude,
-              longitude: activeLocation.longitude,
-            },
-            { latitude: nowEnd.latitude, longitude: nowEnd.longitude },
-          ]
-        : null,
-      riseLabel: formatHHMM(currentSun.sunrise),
-      setLabel: formatHHMM(currentSun.sunset),
-    };
-  }, [sunRaysEnabled, currentSun, activeLocation, nowMs]);
 
   // Nearest live anemometer pin (localStation preferred, fallback to nearby METAR)
   const liveStationPin = useMemo(() => {
@@ -281,19 +264,21 @@ export default function MapScreen() {
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (width > 0 && height > 0) setMapSize({ width, height });
+      }}
+    >
       <MapView
         ref={mapRef}
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass
-        initialRegion={{
-          latitude: activeLocation.latitude,
-          longitude: activeLocation.longitude,
-          latitudeDelta: 0.06,
-          longitudeDelta: 0.06,
-        }}
+        initialRegion={mapRegion}
+        onRegionChangeComplete={(reg) => setMapRegion(reg)}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -332,31 +317,6 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Solar orientation golden rays (Sunrise, Sunset, and Live Sun) */}
-        {sunRays && (
-          <>
-            <Polyline
-              coordinates={sunRays.riseLine}
-              strokeColor="#FFD60A"
-              strokeWidth={2.2}
-              lineDashPattern={[5, 4]}
-            />
-            <Polyline
-              coordinates={sunRays.setLine}
-              strokeColor="#FF9F0A"
-              strokeWidth={2.2}
-              lineDashPattern={[5, 4]}
-            />
-            {sunRays.nowLine && (
-              <Polyline
-                coordinates={sunRays.nowLine}
-                strokeColor="#FFF4B8"
-                strokeWidth={2.8}
-              />
-            )}
-          </>
-        )}
-
         {/* Live Weather Station / Anemometer Pin */}
         {liveStationPin && (
           <Marker
@@ -370,13 +330,14 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Active waypoint — Apple Weather–style circular wind badge pin (moved ONLY via long press) */}
+        {/* Active waypoint — Apple Weather circular wind pin lifted cleanly ABOVE the GPS dot */}
         <Marker
           coordinate={{
             latitude: activeLocation.latitude,
             longitude: activeLocation.longitude,
           }}
           anchor={{ x: 0.5, y: 1 }}
+          centerOffset={{ x: 0, y: -38 }}
           tracksViewChanges={false}
         >
           <View style={styles.windPinWrap}>
@@ -395,7 +356,6 @@ export default function MapScreen() {
               </Text>
             </View>
             <View style={styles.windPinPointer} />
-            <View style={styles.windPinAnchorDot} />
           </View>
         </Marker>
 
@@ -417,12 +377,15 @@ export default function MapScreen() {
         ))}
       </MapView>
 
-      {/* Apple Weather–style continuous animated wind flow (never resets on zoom/pan!) */}
+      {/* Smoothly transitioning geographically anchored wind flow (no full-screen wash!) */}
       {windVectorsEnabled && wind?.directionDeg != null && (
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
-          tintColor={windWashTint}
+          color={windColor}
+          centerX={windZoneScreen.centerX}
+          centerY={windZoneScreen.centerY}
+          diameterPx={windZoneScreen.diameterPx}
         />
       )}
 
@@ -471,15 +434,6 @@ export default function MapScreen() {
           style={[styles.iconBtn, windVectorsEnabled && styles.iconBtnActive]}
         >
           <SymbolView name="wind" size={17} tintColor="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setSunRaysEnabled((v) => !v);
-            if (hapticsEnabled) void Haptics.selectionAsync();
-          }}
-          style={[styles.iconBtn, sunRaysEnabled && styles.iconBtnSun]}
-        >
-          <SymbolView name="sun.max.fill" size={17} tintColor="#FFFFFF" />
         </Pressable>
         <Pressable
           onPress={() => {
@@ -557,12 +511,6 @@ export default function MapScreen() {
                 </Text>
               )}
 
-              {sunRays && (
-                <Text style={styles.sunLine}>
-                  Raggi sole: Alba {sunRays.riseLabel} · Tramonto {sunRays.setLabel}
-                </Text>
-              )}
-
               {radarEnabled && (
                 <Text style={styles.radarLine}>
                   {radar
@@ -632,7 +580,7 @@ export default function MapScreen() {
           )}
 
           <Text style={styles.disclaimer}>
-            Tieni premuto sulla mappa per spostare il punto · Verde = Radio 3D · Arancio = RTH sicuro · Oro = Sole.
+            Tieni premuto sulla mappa per spostare il punto · Verde = Radio 3D · Arancio = RTH sicuro.
           </Text>
         </GlassCard>
       </View>
@@ -729,21 +677,11 @@ const styles = StyleSheet.create({
     height: 0,
     borderLeftWidth: 5,
     borderRightWidth: 5,
-    borderTopWidth: 6,
+    borderTopWidth: 7,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     borderTopColor: '#FFFFFF',
     marginTop: -1,
-  },
-  windPinAnchorDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#FFFFFF',
-    marginTop: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.4,
-    shadowRadius: 2,
   },
   topControls: {
     position: 'absolute',
@@ -771,10 +709,6 @@ const styles = StyleSheet.create({
   },
   iconBtnRth: {
     backgroundColor: '#C97B08',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-  },
-  iconBtnSun: {
-    backgroundColor: '#B58900',
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   toast: {
@@ -842,12 +776,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#FF9F0A',
-    fontVariant: ['tabular-nums'],
-  },
-  sunLine: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#FFD60A',
     fontVariant: ['tabular-nums'],
   },
   radarLine: {
