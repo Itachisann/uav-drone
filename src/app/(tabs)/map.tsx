@@ -17,18 +17,15 @@ import MapView, {
 } from 'react-native-maps';
 import {
   isLiquidGlassSupported,
-  LiquidGlassContainerView,
   LiquidGlassView,
 } from '@callstack/liquid-glass';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { MenuAction } from '@expo/ui/community/menu';
 import { WindMapOverlay } from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { NativeDropdownMenu } from '@/components/ui/NativeDropdownMenu';
 import {
   computeRthPolygon,
   convertWind,
@@ -278,63 +275,6 @@ export default function MapScreen() {
   const windSpeedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
 
-  const layerMenuActions = useMemo<MenuAction[]>(
-    () => [
-      {
-        id: 'rf',
-        title: 'Portata Radio 3D',
-        image: 'antenna.radiowaves.left.and.right',
-        state: rfEnabled ? 'on' : 'off',
-      },
-      {
-        id: 'rth',
-        title: 'Raggio RTH sicuro',
-        image: 'arrow.uturn.backward.circle',
-        state: rthEnabled ? 'on' : 'off',
-      },
-      {
-        id: 'wind',
-        title: 'Flusso Vento',
-        image: 'wind',
-        state: windVectorsEnabled ? 'on' : 'off',
-      },
-      {
-        id: 'radar',
-        title: 'Radar Pioggia live',
-        image: 'cloud.rain',
-        state: radarEnabled ? 'on' : 'off',
-      },
-      {
-        id: 'satellite',
-        title: 'Vista Satellite',
-        image: 'globe.europe.africa',
-        state: hybridMap ? 'on' : 'off',
-      },
-    ],
-    [rfEnabled, rthEnabled, windVectorsEnabled, radarEnabled, hybridMap]
-  );
-
-  const handleToggleLayer = (id: string) => {
-    if (hapticsEnabled) void Haptics.selectionAsync();
-    switch (id) {
-      case 'rf':
-        setRfEnabled((v) => !v);
-        break;
-      case 'rth':
-        setRthEnabled((v) => !v);
-        break;
-      case 'wind':
-        setWindVectorsEnabled((v) => !v);
-        break;
-      case 'radar':
-        setRadarEnabled((v) => !v);
-        break;
-      case 'satellite':
-        setHybridMap((v) => !v);
-        break;
-    }
-  };
-
   return (
     <View
       style={styles.container}
@@ -461,101 +401,125 @@ export default function MapScreen() {
         />
       )}
 
-      {/* Callstack Liquid Glass capsule + Apple native UIMenu (@expo/ui) Layers button */}
-      {isLiquidGlassSupported ? (
-        <LiquidGlassContainerView spacing={10} style={styles.topControls}>
-          {/* Capsule 1: Navigation (Search · GPS · Save) */}
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.pillGlass}
-          >
-            <Pressable
-              onPress={() => router.push('/location-search')}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-            <View style={styles.pillDivider} />
-            <Pressable
-              onPress={() => void handleCenterGps()}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-            <View style={styles.pillDivider} />
-            <Pressable
-              onPress={() => {
-                setSpotName(activeLocation.label || '');
-                setSaveModalVisible(true);
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
-            </Pressable>
-          </LiquidGlassView>
+      {/* Single unified Liquid Glass capsule with all direct controls (no submenu) */}
+      <View style={styles.topControls}>
+        {(() => {
+          const controlButtons = (
+            <>
+              <Pressable
+                onPress={() => router.push('/location-search')}
+                style={styles.pillBtn}
+              >
+                <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => void handleCenterGps()}
+                style={styles.pillBtn}
+              >
+                <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => {
+                  setSpotName(activeLocation.label || '');
+                  setSaveModalVisible(true);
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
+              </Pressable>
 
-          {/* Button 2: Apple native iOS UIMenu for Map Layers */}
-          <NativeDropdownMenu
-            title="Livelli mappa"
-            actions={layerMenuActions}
-            onSelect={handleToggleLayer}
-          >
+              <View style={styles.pillGroupDivider} />
+
+              <Pressable
+                onPress={() => {
+                  setRfEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView
+                  name="antenna.radiowaves.left.and.right"
+                  size={16}
+                  tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => {
+                  setRthEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView
+                  name="arrow.uturn.backward.circle.fill"
+                  size={16}
+                  tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => {
+                  setWindVectorsEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView
+                  name="wind"
+                  size={16}
+                  tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => {
+                  setRadarEnabled((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView
+                  name="cloud.rain.fill"
+                  size={16}
+                  tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+              <View style={styles.pillDivider} />
+              <Pressable
+                onPress={() => {
+                  setHybridMap((v) => !v);
+                  if (hapticsEnabled) void Haptics.selectionAsync();
+                }}
+                style={styles.pillBtn}
+              >
+                <SymbolView
+                  name="globe.europe.africa.fill"
+                  size={16}
+                  tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+            </>
+          );
+
+          return isLiquidGlassSupported ? (
             <LiquidGlassView
               interactive
               effect="regular"
               colorScheme="dark"
-              style={styles.layersCircleGlass}
+              style={styles.pillGlass}
             >
-              <SymbolView
-                name="square.3.layers.3d.top.filled"
-                size={18}
-                tintColor="#FFFFFF"
-              />
+              {controlButtons}
             </LiquidGlassView>
-          </NativeDropdownMenu>
-        </LiquidGlassContainerView>
-      ) : (
-        <View style={styles.topControls}>
-          <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
-            <Pressable
-              onPress={() => router.push('/location-search')}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="magnifyingglass" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-            <View style={styles.pillDivider} />
-            <Pressable onPress={() => void handleCenterGps()} style={styles.pillBtn}>
-              <SymbolView name="location.fill" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-            <View style={styles.pillDivider} />
-            <Pressable
-              onPress={() => {
-                setSpotName(activeLocation.label || '');
-                setSaveModalVisible(true);
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView name="bookmark.fill" size={16} tintColor="#FFFFFF" />
-            </Pressable>
-          </GlassCard>
-
-          <NativeDropdownMenu
-            title="Livelli mappa"
-            actions={layerMenuActions}
-            onSelect={handleToggleLayer}
-          >
-            <GlassCard style={styles.pillStack} contentStyle={styles.layersCircleContent}>
-              <SymbolView
-                name="square.3.layers.3d.top.filled"
-                size={18}
-                tintColor="#FFFFFF"
-              />
+          ) : (
+            <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
+              {controlButtons}
             </GlassCard>
-          </NativeDropdownMenu>
-        </View>
-      )}
+          );
+        })()}
+      </View>
 
       {toast && (
         <View style={styles.toast}>
@@ -789,21 +753,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
   },
-  layersCircleGlass: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  layersCircleContent: {
-    padding: 0,
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pillStack: {
     borderRadius: 22,
   },
@@ -814,14 +763,19 @@ const styles = StyleSheet.create({
   },
   pillBtn: {
     width: 44,
-    height: 42,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillDivider: {
     width: 24,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  pillGroupDivider: {
+    width: 28,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
   },
   toast: {
     position: 'absolute',
