@@ -18,7 +18,7 @@ import { formatCoords } from '@/domain';
 import { useSpotsStore } from '@/store/spots';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
 
-const MODAL_BG = '#121826';
+const MODAL_BG = COLORS.background;
 
 export default function LocationSearchModal() {
   const [query, setQuery] = useState('');

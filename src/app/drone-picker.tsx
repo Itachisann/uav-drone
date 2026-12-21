@@ -45,7 +45,7 @@ const SERIES_LABEL: Record<DroneSeries, string> = {
   OTHER: 'Altri modelli',
 };
 
-const MODAL_BG = '#121826';
+const SCREEN_BG = COLORS.background;
 
 /**
  * Native iOS formSheet modal for picking the active DJI drone.
@@ -91,8 +91,8 @@ export default function DronePickerModal() {
           headerShadowVisible: false,
           headerTintColor: '#FFFFFF',
           headerTitleStyle: { color: '#FFFFFF' },
-          headerStyle: { backgroundColor: MODAL_BG },
-          contentStyle: { backgroundColor: MODAL_BG },
+          headerStyle: { backgroundColor: SCREEN_BG },
+          contentStyle: { backgroundColor: SCREEN_BG },
           headerSearchBarOptions: {
             placement: 'stacked',
             placeholder: 'Cerca modello DJI (Mini, Air, Mavic, Lito...)',
@@ -191,7 +191,7 @@ export default function DronePickerModal() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: MODAL_BG,
+    backgroundColor: SCREEN_BG,
   },
   container: {
     padding: SPACING.lg,

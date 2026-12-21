@@ -13,11 +13,10 @@ import {
   bindOnlineManager,
   queryClient,
 } from '@/lib/queryClient';
-import { COLORS } from '@/theme';
 
-const MODAL_BG = '#121826';
+const APP_BG = '#0A0F1A';
 Appearance.setColorScheme('dark');
-SystemUI.setBackgroundColorAsync('#0A0F1A').catch(() => {});
+SystemUI.setBackgroundColorAsync(APP_BG).catch(() => {});
 
 function AppBootstrap() {
   useAutoGpsLocation();
@@ -44,16 +43,23 @@ export default function RootLayout() {
             <Stack
               screenOptions={{
                 headerShown: false,
-                contentStyle: { backgroundColor: COLORS.background as string },
+                contentStyle: { backgroundColor: APP_BG },
               }}
             >
               <Stack.Screen name="(tabs)" />
               <Stack.Screen
                 name="drone/[specId]"
                 options={{
+                  presentation: 'card',
                   headerShown: true,
+                  headerBackVisible: true,
+                  headerShadowVisible: false,
                   title: 'Specifiche & Soglie',
                   headerBackTitle: 'Impostazioni',
+                  headerTintColor: '#FFFFFF',
+                  headerTitleStyle: { color: '#FFFFFF' },
+                  headerStyle: { backgroundColor: APP_BG },
+                  contentStyle: { backgroundColor: APP_BG },
                 }}
               />
               <Stack.Screen
@@ -68,24 +74,23 @@ export default function RootLayout() {
                   title: 'Seleziona località',
                   headerTintColor: '#FFFFFF',
                   headerTitleStyle: { color: '#FFFFFF' },
-                  headerStyle: { backgroundColor: MODAL_BG },
-                  contentStyle: { backgroundColor: MODAL_BG },
+                  headerStyle: { backgroundColor: APP_BG },
+                  contentStyle: { backgroundColor: APP_BG },
                 }}
               />
               <Stack.Screen
                 name="drone-picker"
                 options={{
-                  presentation: 'formSheet',
-                  sheetAllowedDetents: [1.0],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
+                  presentation: 'card',
                   headerShown: true,
+                  headerBackVisible: true,
                   headerShadowVisible: false,
                   title: 'Scegli drone',
+                  headerBackTitle: 'Indietro',
                   headerTintColor: '#FFFFFF',
                   headerTitleStyle: { color: '#FFFFFF' },
-                  headerStyle: { backgroundColor: MODAL_BG },
-                  contentStyle: { backgroundColor: MODAL_BG },
+                  headerStyle: { backgroundColor: APP_BG },
+                  contentStyle: { backgroundColor: APP_BG },
                 }}
               />
             </Stack>

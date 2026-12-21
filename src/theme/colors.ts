@@ -28,9 +28,9 @@ function iosColor(semanticName: string, fallback: string): ColorValue {
 }
 
 export const COLORS = {
-  background: iosColor('systemGroupedBackground', '#0B0F17'),
-  secondaryBackground: iosColor('secondarySystemGroupedBackground', '#151C28'),
-  tertiaryBackground: iosColor('tertiarySystemGroupedBackground', '#1E2736'),
+  background: '#0A0F1A',
+  secondaryBackground: '#121A2B',
+  tertiaryBackground: '#1B253A',
   label: iosColor('label', '#FFFFFF'),
   secondaryLabel: iosColor('secondaryLabel', '#9BA6B8'),
   tertiaryLabel: iosColor('tertiaryLabel', '#6B778C'),

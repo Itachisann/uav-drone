@@ -66,6 +66,7 @@ export default function DroneDetailScreen() {
 
   return (
     <ScrollView
+      style={styles.screen}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.container}
     >
@@ -188,6 +189,10 @@ export default function DroneDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
   container: {
     padding: SPACING.lg,
     gap: SPACING.lg,
@@ -195,6 +200,7 @@ const styles = StyleSheet.create({
   },
   center: {
     flex: 1,
+    backgroundColor: COLORS.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: SPACING.xl,
