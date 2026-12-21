@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import { useSpotsStore } from '@/store/spots';
 
@@ -27,22 +28,27 @@ async function resolveLabel(latitude: number, longitude: number): Promise<string
 }
 
 /**
- * Watches the device GPS whenever `useAutoGps` is enabled, automatically updating
- * `activeLocation` as the user moves (every >= 250 m).
+ * Keeps `activeLocation` synced with the device GPS whenever `useAutoGps` is enabled:
+ * - refreshes immediately on app launch (once persisted state is hydrated),
+ * - refreshes again whenever the app returns to the foreground,
+ * - watches position changes as the user moves (every >= 250 m).
  */
 export function useAutoGpsLocation() {
   const useAutoGps = useSpotsStore((s) => s.useAutoGps);
   const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
+  const latestFixIdRef = useRef(0);
 
   useEffect(() => {
     if (!useAutoGps) return;
     let active = true;
-    let sub: Location.LocationSubscription | null = null;
+    let locationSub: Location.LocationSubscription | null = null;
+    let lastAppState: string = AppState.currentState ?? 'active';
 
     const applyCoords = async (coords: Location.LocationObjectCoords) => {
       if (!active) return;
+      const fixId = ++latestFixIdRef.current;
       const label = await resolveLabel(coords.latitude, coords.longitude);
-      if (!active) return;
+      if (!active || fixId !== latestFixIdRef.current) return;
       setActiveLocation(
         {
           latitude: coords.latitude,
@@ -54,22 +60,50 @@ export function useAutoGpsLocation() {
       );
     };
 
-    async function start() {
+    const ensurePermission = async (): Promise<boolean> => {
       try {
         const perm = await Location.getForegroundPermissionsAsync();
-        if (perm.status !== 'granted') {
-          const req = await Location.requestForegroundPermissionsAsync();
-          if (req.status !== 'granted') return;
-        }
-        if (!active) return;
+        if (perm.status === 'granted') return true;
+        const req = await Location.requestForegroundPermissionsAsync();
+        return req.status === 'granted';
+      } catch {
+        return false;
+      }
+    };
 
-        const initial = await Location.getCurrentPositionAsync({
+    const refreshPosition = async () => {
+      if (!active) return;
+      const granted = await ensurePermission();
+      if (!granted || !active) return;
+
+      try {
+        const fresh = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });
-        await applyCoords(initial.coords);
+        await applyCoords(fresh.coords);
+        return;
+      } catch {
+        // Fall back to recent cached fix if fresh GPS temporarily fails
+      }
 
-        if (!active) return;
-        sub = await Location.watchPositionAsync(
+      try {
+        const lastKnown = await Location.getLastKnownPositionAsync({
+          maxAge: 300_000,
+        });
+        if (lastKnown) {
+          await applyCoords(lastKnown.coords);
+        }
+      } catch {
+        // Ignore transient GPS errors
+      }
+    };
+
+    const startWatcher = async () => {
+      if (!active) return;
+      const granted = await ensurePermission();
+      if (!granted || !active) return;
+      try {
+        locationSub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.Balanced,
             distanceInterval: 250,
@@ -80,15 +114,27 @@ export function useAutoGpsLocation() {
           }
         );
       } catch {
-        // Ignore transient GPS errors
+        // Ignore transient watcher errors
       }
-    }
+    };
 
-    void start();
+    void (async () => {
+      await refreshPosition();
+      await startWatcher();
+    })();
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      const wasBackground = lastAppState !== 'active';
+      lastAppState = nextState;
+      if (wasBackground && nextState === 'active') {
+        void refreshPosition();
+      }
+    });
 
     return () => {
       active = false;
-      sub?.remove();
+      locationSub?.remove();
+      appStateSub.remove();
     };
   }, [useAutoGps, setActiveLocation]);
 }

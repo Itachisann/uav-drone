@@ -186,8 +186,8 @@ export default function LocationSearchModal() {
                 <Text style={styles.rowSubtitle}>
                   {gpsError ??
                     (useAutoGps
-                      ? 'Si aggiorna automaticamente mentre ti sposti'
-                      : 'Attiva GPS automatico in base a dove ti sposti')}
+                      ? 'Si aggiorna ad ogni avvio e mentre ti sposti'
+                      : 'Aggiorna GPS in automatico ad ogni avvio e spostamento')}
                 </Text>
               </View>
               {gpsLoading ? (

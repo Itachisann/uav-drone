@@ -55,6 +55,7 @@ export default function MapScreen() {
   const activeLocation = useSpotsStore((s) => s.activeLocation);
   const spots = useSpotsStore((s) => s.spots);
   const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
+  const setAutoGps = useSpotsStore((s) => s.setAutoGps);
   const addSpot = useSpotsStore((s) => s.addSpot);
   const removeSpot = useSpotsStore((s) => s.removeSpot);
 
@@ -124,7 +125,11 @@ export default function MapScreen() {
     lastCameraKeyRef.current = key;
   }, [activeLocation.latitude, activeLocation.longitude]);
 
-  const handleSelectCoord = async (latitude: number, longitude: number) => {
+  const handleSelectCoord = async (
+    latitude: number,
+    longitude: number,
+    opts?: { keepAutoGps?: boolean }
+  ) => {
     let label = formatCoords({ latitude, longitude }, 4);
     try {
       const rev = await Location.reverseGeocodeAsync({ latitude, longitude });
@@ -142,7 +147,7 @@ export default function MapScreen() {
     } catch {
       // Keep coordinates label
     }
-    setActiveLocation({ latitude, longitude, label });
+    setActiveLocation({ latitude, longitude, label }, opts);
     if (hapticsEnabled) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
@@ -159,7 +164,10 @@ export default function MapScreen() {
         accuracy: Location.Accuracy.Balanced,
       });
       animateTo(pos.coords.latitude, pos.coords.longitude);
-      await handleSelectCoord(pos.coords.latitude, pos.coords.longitude);
+      setAutoGps(true);
+      await handleSelectCoord(pos.coords.latitude, pos.coords.longitude, {
+        keepAutoGps: true,
+      });
     } catch {
       Alert.alert('GPS', 'Impossibile rilevare la posizione attuale.');
     }
