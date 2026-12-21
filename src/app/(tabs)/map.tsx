@@ -623,7 +623,7 @@ export default function MapScreen() {
               onPress={() => router.push('/location-search')}
               style={styles.glassCirclePressable}
             >
-              <SymbolView name="magnifyingglass" size={18} tintColor="#FFFFFF" />
+              <SymbolView name="magnifyingglass" size={21} tintColor="#FFFFFF" />
             </Pressable>
           </LiquidGlassView>
 
@@ -640,7 +640,7 @@ export default function MapScreen() {
               }}
               style={styles.glassCirclePressable}
             >
-              <SymbolView name="bookmark.fill" size={17} tintColor="#FFFFFF" />
+              <SymbolView name="bookmark.fill" size={20} tintColor="#FFFFFF" />
             </Pressable>
           </LiquidGlassView>
 
@@ -654,7 +654,7 @@ export default function MapScreen() {
               onPress={() => void handleCenterGps()}
               style={styles.glassCirclePressable}
             >
-              <SymbolView name="location.fill" size={18} tintColor="#FFFFFF" />
+              <SymbolView name="location.fill" size={21} tintColor="#FFFFFF" />
             </Pressable>
           </LiquidGlassView>
 
@@ -674,7 +674,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="antenna.radiowaves.left.and.right"
-                size={18}
+                size={20}
                 tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -687,7 +687,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="arrow.uturn.backward.circle.fill"
-                size={18}
+                size={20}
                 tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -700,7 +700,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="wind"
-                size={18}
+                size={20}
                 tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -713,7 +713,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="sun.max.fill"
-                size={18}
+                size={20}
                 tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -726,7 +726,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="cloud.rain.fill"
-                size={18}
+                size={20}
                 tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -739,7 +739,7 @@ export default function MapScreen() {
             >
               <SymbolView
                 name="globe.europe.africa.fill"
-                size={18}
+                size={20}
                 tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
               />
             </Pressable>
@@ -1254,43 +1254,43 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   glassCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     overflow: 'hidden',
   },
   glassCirclePressable: {
-    width: 44,
-    height: 44,
+    width: 50,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
   },
   unifiedPillGlass: {
-    width: 44,
-    borderRadius: 22,
-    paddingVertical: 4,
+    width: 50,
+    borderRadius: 25,
+    paddingVertical: 5,
     alignItems: 'center',
     overflow: 'hidden',
   },
   pillStack: {
-    borderRadius: 22,
+    borderRadius: 25,
   },
   circleFallbackContent: {
     padding: 0,
-    width: 44,
-    height: 44,
+    width: 50,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillStackContent: {
     padding: 0,
-    paddingVertical: 4,
-    width: 44,
+    paddingVertical: 5,
+    width: 50,
     alignItems: 'center',
   },
   pillBtn: {
-    width: 44,
-    height: 42,
+    width: 50,
+    height: 45,
     alignItems: 'center',
     justifyContent: 'center',
   },
