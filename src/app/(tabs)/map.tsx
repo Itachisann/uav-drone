@@ -26,6 +26,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { MapWindCompass } from '@/components/map/MapWindCompass';
 import { WindMapOverlay } from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -80,6 +81,7 @@ export default function MapScreen() {
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
+  const [compassNorthUp, setCompassNorthUp] = useState(false);
 
   const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
   const [mapRegion, setMapRegion] = useState<Region>({
@@ -412,6 +414,25 @@ export default function MapScreen() {
           diameterPx={windZoneScreen.diameterPx}
         />
       )}
+
+      {/* Top-left floating Liquid Glass Wind Compass (tap to toggle live heading vs North-up) */}
+      <View style={styles.topLeftCompass}>
+        <MapWindCompass
+          windFromDeg={wind?.directionDeg ?? null}
+          windColor={windColor}
+          northUp={compassNorthUp}
+          onPress={() => {
+            const next = !compassNorthUp;
+            setCompassNorthUp(next);
+            if (hapticsEnabled) void Haptics.selectionAsync();
+            showToast(
+              next
+                ? 'Bussola vento: Nord in alto (allineata alla mappa)'
+                : 'Bussola vento: rotazione live con il telefono'
+            );
+          }}
+        />
+      </View>
 
       {/* Top-right Liquid Glass controls: 3 separate circles (Search, Waypoint, GPS) + 1 unified pill (Layers) */}
       {isLiquidGlassSupported ? (
@@ -1010,6 +1031,11 @@ const styles = StyleSheet.create({
     borderTopColor: '#FFFFFF',
     marginTop: -1,
   },
+  topLeftCompass: {
+    position: 'absolute',
+    top: 58,
+    left: SPACING.md,
+  },
   topControls: {
     position: 'absolute',
     top: 58,
@@ -1060,8 +1086,8 @@ const styles = StyleSheet.create({
   },
   toast: {
     position: 'absolute',
-    top: 66,
-    left: SPACING.lg,
+    top: 158,
+    left: SPACING.md,
     right: 72,
     backgroundColor: 'rgba(15, 22, 34, 0.92)',
     paddingHorizontal: SPACING.md,
