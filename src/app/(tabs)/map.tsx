@@ -277,6 +277,8 @@ export default function MapScreen() {
 
   const windSpeedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
+  const windGustDisp =
+    wind?.gustKmh != null ? Math.round(convertWind(wind.gustKmh, windUnit)) : null;
 
   return (
     <View
@@ -345,8 +347,9 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Active waypoint — Apple Weather circular wind pin lifted cleanly ABOVE the GPS dot */}
+        {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
         <Marker
+          key={`pin-${altitude}-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${String(statusColor)}`}
           coordinate={{
             latitude: activeLocation.latitude,
             longitude: activeLocation.longitude,
@@ -363,9 +366,14 @@ export default function MapScreen() {
               ]}
             >
               <Text style={styles.windPinDir}>
-                {degreesToCompass(wind?.directionDeg ?? null)}
+                {degreesToCompass(wind?.directionDeg ?? null)} · {altitude}m
               </Text>
-              <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
+              <View style={styles.windPinRow}>
+                <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
+                {windGustDisp != null && (
+                  <Text style={styles.windPinGust}>/{windGustDisp}</Text>
+                )}
+              </View>
               <Text style={styles.windPinUnit}>
                 {windUnitLabel(windUnit).toUpperCase()}
               </Text>
@@ -645,14 +653,6 @@ export default function MapScreen() {
                   {activeLocation.label || formatCoords(activeLocation, 4)}
                 </Text>
               </View>
-
-              {wind && (
-                <Text style={styles.quickMeteo}>
-                  A {altitude} m: vento {formatWind(wind.speedKmh, windUnit)}{' '}
-                  {degreesToCompass(wind.directionDeg)} · raffiche{' '}
-                  {formatWind(wind.gustKmh, windUnit)}
-                </Text>
-              )}
 
               {rfEnabled && (
                 <Text style={styles.rfLine}>
@@ -952,9 +952,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   windPinBubble: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    minWidth: 74,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 22,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -966,15 +967,26 @@ const styles = StyleSheet.create({
   windPinDir: {
     fontSize: 9,
     fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.9)',
+    color: 'rgba(255, 255, 255, 0.92)',
     lineHeight: 11,
   },
+  windPinRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
   windPinVal: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
-    lineHeight: 20,
+    lineHeight: 19,
+  },
+  windPinGust: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 16,
   },
   windPinUnit: {
     fontSize: 7.5,
@@ -1089,12 +1101,6 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.cardTitle,
     color: COLORS.label,
     flex: 1,
-  },
-  quickMeteo: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.label,
-    fontVariant: ['tabular-nums'],
   },
   rfLine: {
     fontSize: 11,
