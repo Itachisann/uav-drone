@@ -1,9 +1,10 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import { deriveLimits, uasClassNotesIt, type FlightLimits } from '@/domain';
 import { useActiveDrone, useDroneCatalog } from '@/hooks';
 import { openOfficialSpecsUrl } from '@/lib/links';
@@ -27,13 +28,25 @@ function StepperRow({
     <View style={styles.stepperRow}>
       <Text style={styles.stepperLabel}>{label}</Text>
       <View style={styles.stepperControls}>
-        <Pressable onPress={onDecrement} style={styles.stepBtn}>
+        <LiquidGlassButton
+          onPress={onDecrement}
+          variant="secondary"
+          borderRadius={16}
+          style={styles.stepBtn}
+          contentStyle={styles.stepBtnContent}
+        >
           <Text style={styles.stepBtnText}>−</Text>
-        </Pressable>
+        </LiquidGlassButton>
         <Text style={styles.stepValue}>{valueText}</Text>
-        <Pressable onPress={onIncrement} style={styles.stepBtn}>
+        <LiquidGlassButton
+          onPress={onIncrement}
+          variant="secondary"
+          borderRadius={16}
+          style={styles.stepBtn}
+          contentStyle={styles.stepBtnContent}
+        >
           <Text style={styles.stepBtnText}>+</Text>
-        </Pressable>
+        </LiquidGlassButton>
       </View>
     </View>
   );
@@ -94,13 +107,15 @@ export default function DroneDetailScreen() {
           </Text>
         </View>
 
-        <Pressable
+        <LiquidGlassButton
           onPress={() => void openOfficialSpecsUrl(spec.sourceUrl)}
-          style={styles.officialBtn}
+          variant="primary"
+          borderRadius={RADIUS.pill}
+          contentStyle={styles.officialBtnContent}
         >
           <SymbolView name="safari" size={16} tintColor="#FFFFFF" />
           <Text style={styles.officialBtnText}>Apri specifiche ufficiali su dji.com</Text>
-        </Pressable>
+        </LiquidGlassButton>
       </GlassCard>
 
       <GlassCard>
@@ -111,16 +126,19 @@ export default function DroneDetailScreen() {
       <GlassCard>
         <View style={styles.editorHeader}>
           <Text style={styles.cardHeading}>Soglie di allerta attive</Text>
-          <Pressable
+          <LiquidGlassButton
             onPress={() => {
               resetActiveOverrides();
               if (hapticsEnabled) {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               }
             }}
+            variant="subtle"
+            borderRadius={RADIUS.pill}
+            contentStyle={styles.resetBtnContent}
           >
             <Text style={styles.resetText}>Ripristina DJI</Text>
-          </Pressable>
+          </LiquidGlassButton>
         </View>
         <Text style={styles.subtitle}>
           Valori derivati DJI: vento {derived.maxWindKmh} km/h, raffiche{' '}
@@ -233,14 +251,10 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.body,
     color: COLORS.label,
   },
-  officialBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  officialBtnContent: {
     gap: SPACING.sm,
-    backgroundColor: '#0A84FF',
-    paddingVertical: 11,
-    borderRadius: RADIUS.md,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.lg,
   },
   officialBtnText: {
     color: '#FFFFFF',
@@ -251,6 +265,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  resetBtnContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   resetText: {
     fontSize: 13,
@@ -278,10 +296,10 @@ const styles = StyleSheet.create({
   stepBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(128,128,128,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  stepBtnContent: {
+    width: 32,
+    height: 32,
   },
   stepBtnText: {
     fontSize: 18,

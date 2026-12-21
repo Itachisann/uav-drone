@@ -18,6 +18,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import { NativeSegmentedControl } from '@/components/ui/NativeSegmentedControl';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
@@ -336,9 +337,14 @@ export default function SettingsScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-              <Pressable onPress={() => void handleSaveSynoptic()} style={styles.saveBtn}>
+              <LiquidGlassButton
+                onPress={() => void handleSaveSynoptic()}
+                variant="primary"
+                borderRadius={18}
+                contentStyle={styles.saveBtn}
+              >
                 <Text style={styles.saveBtnText}>Salva</Text>
-              </Pressable>
+              </LiquidGlassButton>
             </View>
           </View>
 
@@ -552,10 +558,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   saveBtn: {
-    backgroundColor: '#0A84FF',
     paddingHorizontal: SPACING.md,
     paddingVertical: 9,
-    borderRadius: 10,
   },
   saveBtnText: {
     color: '#FFFFFF',

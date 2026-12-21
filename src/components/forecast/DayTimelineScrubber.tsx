@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
@@ -20,6 +20,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   computeVerdict,
   convertWind,
@@ -552,7 +553,7 @@ export function DayTimelineScrubber({
         </View>
 
         {showNowButton && (
-          <Pressable
+          <LiquidGlassButton
             onPress={() => {
               const nowMin = Math.round(
                 (Math.max(dayStartMs, Math.min(dayEndMs, nowMs)) - dayStartMs) / 60_000
@@ -567,10 +568,12 @@ export function DayTimelineScrubber({
               }
               if (hapticsEnabled) void Haptics.selectionAsync();
             }}
-            style={styles.nowBtn}
+            variant="subtle"
+            borderRadius={999}
+            contentStyle={styles.nowBtn}
           >
             <Text style={styles.nowBtnText}>Adesso</Text>
-          </Pressable>
+          </LiquidGlassButton>
         )}
       </View>
 
@@ -735,10 +738,8 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
   },
   nowBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderRadius: RADIUS.pill,
     paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingVertical: 4,
   },
   nowBtnText: {
     fontSize: 11,

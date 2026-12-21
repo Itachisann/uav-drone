@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   buildWindProfileExtended,
   convertWind,
@@ -107,12 +108,14 @@ export const WindProfileChart = React.memo(function WindProfileChart({
             </Text>
           </View>
 
-          <Pressable
+          <LiquidGlassButton
             onPress={() => {
               setExpanded((v) => !v);
               void Haptics.selectionAsync();
             }}
-            style={styles.toggleBtn}
+            variant="subtle"
+            borderRadius={999}
+            contentStyle={styles.toggleBtn}
           >
             <Text style={styles.toggleText}>
               {expanded ? '4 quote' : 'Fino a 5 km'}
@@ -122,7 +125,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
               size={10}
               tintColor="#FFFFFF"
             />
-          </Pressable>
+          </LiquidGlassButton>
         </View>
 
         {/* Restored frosted pill legend */}
@@ -345,13 +348,9 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryLabel,
   },
   toggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
+    paddingVertical: 5,
   },
   toggleText: {
     fontSize: 11,

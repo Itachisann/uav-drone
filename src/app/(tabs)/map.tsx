@@ -29,6 +29,7 @@ import { SymbolView } from 'expo-symbols';
 import { WindMapOverlay } from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   computeRthPolygon,
   convertWind,
@@ -687,13 +688,15 @@ export default function MapScreen() {
               )}
             </View>
 
-            <Pressable
+            <LiquidGlassButton
               onPress={() => void handleOpenDFlight()}
-              style={styles.dflightBtn}
+              variant="primary"
+              borderRadius={RADIUS.pill}
+              contentStyle={styles.dflightBtn}
             >
               <SymbolView name="shield.checkered" size={15} tintColor="#FFFFFF" />
               <Text style={styles.dflightText}>D-Flight</Text>
-            </Pressable>
+            </LiquidGlassButton>
           </View>
 
           <AnimatedAltitudeControl
@@ -709,8 +712,10 @@ export default function MapScreen() {
               contentContainerStyle={styles.spotsScroll}
             >
               {spots.map((spot) => (
-                <Pressable
+                <LiquidGlassButton
                   key={spot.id}
+                  variant="subtle"
+                  borderRadius={RADIUS.pill}
                   onPress={() => {
                     setActiveLocation({ ...spot.point, label: spot.name });
                     animateTo(spot.point.latitude, spot.point.longitude);
@@ -730,7 +735,7 @@ export default function MapScreen() {
                       ]
                     );
                   }}
-                  style={styles.spotChip}
+                  contentStyle={styles.spotChip}
                 >
                   <SymbolView
                     name="mappin.circle.fill"
@@ -738,7 +743,7 @@ export default function MapScreen() {
                     tintColor={COLORS.teal}
                   />
                   <Text style={styles.spotChipText}>{spot.name}</Text>
-                </Pressable>
+                </LiquidGlassButton>
               ))}
             </ScrollView>
           )}
@@ -1121,13 +1126,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   dflightBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0A84FF',
     paddingHorizontal: SPACING.md,
     paddingVertical: 10,
-    borderRadius: RADIUS.md,
   },
   dflightText: {
     color: '#FFFFFF',
@@ -1138,13 +1139,9 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   spotChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(128,128,128,0.18)',
     paddingHorizontal: SPACING.sm,
     paddingVertical: 6,
-    borderRadius: RADIUS.pill,
   },
   spotChipText: {
     fontSize: 12,

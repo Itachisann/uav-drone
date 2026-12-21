@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   formatCoords,
   type FlightStatus,
@@ -70,13 +71,19 @@ export function StatusHero({
       style={styles.card}
     >
       <View style={styles.topRow}>
-        <Pressable onPress={onPressLocation} style={styles.locationPill}>
+        <LiquidGlassButton
+          onPress={onPressLocation}
+          variant="subtle"
+          effect="clear"
+          borderRadius={RADIUS.pill}
+          contentStyle={styles.locationPill}
+        >
           <SymbolView name="location.fill" size={13} tintColor="#FFFFFF" />
           <Text style={styles.locationText} numberOfLines={1}>
             {location.label || formatCoords(location, 3)}
           </Text>
           <SymbolView name="chevron.down" size={11} tintColor="rgba(255,255,255,0.8)" />
-        </Pressable>
+        </LiquidGlassButton>
       </View>
 
       <View style={styles.mainRow}>
@@ -99,7 +106,13 @@ export function StatusHero({
       )}
 
       <View style={styles.footerRow}>
-        <Pressable onPress={onPressDrone} style={styles.footerBadge}>
+        <LiquidGlassButton
+          onPress={onPressDrone}
+          variant="subtle"
+          effect="clear"
+          borderRadius={RADIUS.pill}
+          contentStyle={styles.footerBadge}
+        >
           <SymbolView name="airplane" size={12} tintColor="rgba(255,255,255,0.85)" />
           <Text style={styles.footerText}>{droneName}</Text>
           <SymbolView
@@ -107,7 +120,7 @@ export function StatusHero({
             size={10}
             tintColor="rgba(255,255,255,0.7)"
           />
-        </Pressable>
+        </LiquidGlassButton>
         <Text style={styles.footerText}>
           {confLabel ?? `Quota ${verdict.altitude} m AGL`}
         </Text>
@@ -129,13 +142,9 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   locationPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.18)',
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
-    borderRadius: RADIUS.pill,
     maxWidth: '100%',
   },
   locationText: {
@@ -194,9 +203,9 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255,255,255,0.22)',
   },
   footerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   footerText: {
     color: 'rgba(255,255,255,0.85)',
