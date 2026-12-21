@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -747,47 +749,193 @@ export default function MapScreen() {
         </GlassCard>
       </View>
 
-      {/* Save spot modal */}
+      {/* Save spot modal — modern iOS 26 Liquid Glass sheet */}
       <Modal
         visible={saveModalVisible}
         transparent
         animationType="fade"
         onRequestClose={() => setSaveModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <GlassCard style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Salva spot di volo</Text>
-            <Text style={styles.modalCoords}>{formatCoords(activeLocation, 5)}</Text>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setSaveModalVisible(false)}
+          />
+          {(() => {
+            const canSave = spotName.trim().length > 0;
+            const modalBody = (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalIconBadge}>
+                    <SymbolView
+                      name="bookmark.fill"
+                      size={18}
+                      tintColor="#64D2FF"
+                    />
+                  </View>
+                  <View style={styles.modalHeaderText}>
+                    <Text style={styles.modalTitle}>Salva spot di volo</Text>
+                    <View style={styles.modalCoordsRow}>
+                      <SymbolView
+                        name="mappin.and.ellipse"
+                        size={11}
+                        tintColor="rgba(255,255,255,0.6)"
+                      />
+                      <Text style={styles.modalCoords}>
+                        {formatCoords(activeLocation, 5)}
+                        {activeLocation.elevationM != null
+                          ? ` · ${Math.round(activeLocation.elevationM)} m`
+                          : ''}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
 
-            <TextInput
-              style={styles.modalInput}
-              value={spotName}
-              onChangeText={setSpotName}
-              placeholder="Nome spot (es. Monte Cucco)"
-              placeholderTextColor={COLORS.tertiaryLabel as string}
-              autoFocus
-            />
-            <TextInput
-              style={styles.modalInput}
-              value={spotNotes}
-              onChangeText={setSpotNotes}
-              placeholder="Note opzionali (es. parcheggio, ostacoli)"
-              placeholderTextColor={COLORS.tertiaryLabel as string}
-            />
+                <View style={styles.modalInputGroup}>
+                  <View style={styles.modalInputRow}>
+                    <SymbolView
+                      name="tag.fill"
+                      size={15}
+                      tintColor="rgba(255,255,255,0.5)"
+                    />
+                    <TextInput
+                      style={styles.modalInput}
+                      value={spotName}
+                      onChangeText={setSpotName}
+                      placeholder="Nome spot (es. Monte Cucco)"
+                      placeholderTextColor="rgba(255,255,255,0.38)"
+                      keyboardAppearance="dark"
+                      clearButtonMode="while-editing"
+                      returnKeyType="next"
+                      autoFocus
+                    />
+                  </View>
+                  <View style={styles.modalInputDivider} />
+                  <View style={styles.modalInputRow}>
+                    <SymbolView
+                      name="note.text"
+                      size={15}
+                      tintColor="rgba(255,255,255,0.5)"
+                    />
+                    <TextInput
+                      style={styles.modalInput}
+                      value={spotNotes}
+                      onChangeText={setSpotNotes}
+                      placeholder="Note opzionali (parcheggio, ostacoli...)"
+                      placeholderTextColor="rgba(255,255,255,0.38)"
+                      keyboardAppearance="dark"
+                      clearButtonMode="while-editing"
+                      returnKeyType="done"
+                      onSubmitEditing={handleSaveSpot}
+                    />
+                  </View>
+                </View>
 
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setSaveModalVisible(false)}
-                style={styles.modalCancel}
+                {isLiquidGlassSupported ? (
+                  <LiquidGlassContainerView spacing={10} style={styles.modalActions}>
+                    <LiquidGlassView
+                      interactive
+                      effect="regular"
+                      colorScheme="dark"
+                      style={styles.modalBtnGlass}
+                    >
+                      <Pressable
+                        onPress={() => setSaveModalVisible(false)}
+                        style={styles.modalBtnPressable}
+                      >
+                        <Text style={styles.modalCancelText}>Annulla</Text>
+                      </Pressable>
+                    </LiquidGlassView>
+
+                    <LiquidGlassView
+                      interactive={canSave}
+                      effect="regular"
+                      colorScheme="dark"
+                      tintColor={
+                        canSave
+                          ? 'rgba(10, 132, 255, 0.72)'
+                          : 'rgba(120, 120, 128, 0.28)'
+                      }
+                      style={[
+                        styles.modalBtnGlass,
+                        !canSave && styles.modalBtnDisabled,
+                      ]}
+                    >
+                      <Pressable
+                        onPress={handleSaveSpot}
+                        disabled={!canSave}
+                        style={styles.modalBtnPressable}
+                      >
+                        <SymbolView
+                          name="checkmark"
+                          size={15}
+                          tintColor={canSave ? '#FFFFFF' : 'rgba(255,255,255,0.4)'}
+                        />
+                        <Text
+                          style={[
+                            styles.modalSaveText,
+                            !canSave && styles.modalSaveTextDisabled,
+                          ]}
+                        >
+                          Salva
+                        </Text>
+                      </Pressable>
+                    </LiquidGlassView>
+                  </LiquidGlassContainerView>
+                ) : (
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      onPress={() => setSaveModalVisible(false)}
+                      style={styles.modalCancelFallback}
+                    >
+                      <Text style={styles.modalCancelText}>Annulla</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleSaveSpot}
+                      disabled={!canSave}
+                      style={[
+                        styles.modalSaveFallback,
+                        !canSave && styles.modalBtnDisabled,
+                      ]}
+                    >
+                      <SymbolView
+                        name="checkmark"
+                        size={15}
+                        tintColor={canSave ? '#FFFFFF' : 'rgba(255,255,255,0.4)'}
+                      />
+                      <Text
+                        style={[
+                          styles.modalSaveText,
+                          !canSave && styles.modalSaveTextDisabled,
+                        ]}
+                      >
+                        Salva
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </>
+            );
+
+            return isLiquidGlassSupported ? (
+              <LiquidGlassView
+                effect="regular"
+                colorScheme="dark"
+                tintColor="rgba(18, 24, 38, 0.72)"
+                style={styles.modalGlassCard}
               >
-                <Text style={styles.modalCancelText}>Annulla</Text>
-              </Pressable>
-              <Pressable onPress={handleSaveSpot} style={styles.modalSave}>
-                <Text style={styles.modalSaveText}>Salva</Text>
-              </Pressable>
-            </View>
-          </GlassCard>
-        </View>
+                {modalBody}
+              </LiquidGlassView>
+            ) : (
+              <GlassCard style={styles.modalCard} contentStyle={styles.modalFallbackContent}>
+                {modalBody}
+              </GlassCard>
+            );
+          })()}
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1003,55 +1151,135 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(5, 8, 16, 0.58)',
     justifyContent: 'center',
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
+  },
+  modalGlassCard: {
+    width: '100%',
+    borderRadius: 28,
+    padding: 20,
+    overflow: 'hidden',
   },
   modalCard: {
     width: '100%',
+    borderRadius: 28,
+  },
+  modalFallbackContent: {
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  modalIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(100, 210, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(100, 210, 255, 0.32)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalHeaderText: {
+    flex: 1,
+    gap: 2,
   },
   modalTitle: {
-    ...TYPOGRAPHY.cardTitle,
-    color: COLORS.label,
-    marginBottom: 4,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#FFFFFF',
+  },
+  modalCoordsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   modalCoords: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.secondaryLabel,
-    marginBottom: SPACING.md,
+    fontSize: 12,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.62)',
+    fontVariant: ['tabular-nums'],
+  },
+  modalInputGroup: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    overflow: 'hidden',
+    marginBottom: 18,
+  },
+  modalInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    minHeight: 46,
+  },
+  modalInputDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    marginLeft: 39,
   },
   modalInput: {
-    backgroundColor: COLORS.tertiaryBackground,
-    color: COLORS.label,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    marginBottom: SPACING.sm,
-    ...TYPOGRAPHY.body,
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 15,
+    paddingVertical: 11,
   },
   modalActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: SPACING.md,
-    marginTop: SPACING.sm,
+    gap: 10,
   },
-  modalCancel: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+  modalBtnGlass: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    overflow: 'hidden',
+  },
+  modalBtnPressable: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalBtnDisabled: {
+    opacity: 0.55,
+  },
+  modalCancelFallback: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalCancelText: {
-    ...TYPOGRAPHY.body,
-    color: COLORS.secondaryLabel,
+    fontSize: 15,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.85)',
   },
-  modalSave: {
+  modalSaveFallback: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: '#0A84FF',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
   modalSaveText: {
-    ...TYPOGRAPHY.body,
+    fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  modalSaveTextDisabled: {
+    color: 'rgba(255, 255, 255, 0.45)',
   },
 });
