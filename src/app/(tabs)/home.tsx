@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -10,6 +10,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { MAX_METAR_DISTANCE_KM } from '@/api';
+import { FlightTimeCard } from '@/components/dashboard/FlightTimeCard';
 import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
@@ -20,7 +21,12 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
-import { formatLocalIsoMinute, type AltitudeAGL, type FlightStatus } from '@/domain';
+import {
+  estimateRealFlightTime,
+  formatLocalIsoMinute,
+  type AltitudeAGL,
+  type FlightStatus,
+} from '@/domain';
 import { useFlightDashboard } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -37,6 +43,7 @@ export default function DashboardScreen() {
   const {
     nowMs,
     location,
+    spec,
     droneName,
     limits,
     forecast,
@@ -54,6 +61,29 @@ export default function DashboardScreen() {
   } = useFlightDashboard(altitude);
 
   const todayIso = formatLocalIsoMinute(nowMs).slice(0, 10);
+
+  const tempAtAltitude =
+    currentHour?.temperatureC != null
+      ? currentHour.temperatureC - altitude * 0.0065
+      : null;
+
+  const flightTimeEstimate = useMemo(() => {
+    if (!currentHour) return null;
+    const windAtAlt = currentHour.wind[altitude];
+    const maxSpeedKmh =
+      spec?.maxHorizontalSpeedMs != null
+        ? spec.maxHorizontalSpeedMs * 3.6
+        : limits.maxHorizontalSpeedKmh ?? 55;
+    const groundElev = forecast?.elevationM ?? location.elevationM ?? 0;
+    return estimateRealFlightTime({
+      nominalFlightTimeMin: spec?.maxFlightTimeMin ?? 30,
+      tempC: tempAtAltitude,
+      windSpeedKmh: windAtAlt?.speedKmh ?? null,
+      gustKmh: windAtAlt?.gustKmh ?? null,
+      maxHorizontalSpeedKmh: maxSpeedKmh,
+      elevationMslM: groundElev + altitude,
+    });
+  }, [currentHour, altitude, tempAtAltitude, spec, limits.maxHorizontalSpeedKmh, forecast?.elevationM, location.elevationM]);
 
   useEffect(() => {
     if (!verdict || !hapticsEnabled) return;
@@ -145,6 +175,14 @@ export default function DashboardScreen() {
               gnss={gnss}
               sun={currentSun}
             />
+
+            {flightTimeEstimate && (
+              <FlightTimeCard
+                estimate={flightTimeEstimate}
+                altitude={altitude}
+                tempC={tempAtAltitude}
+              />
+            )}
 
             {forecast && forecast.hourly.length > 0 && (
               <DayTimelineScrubber

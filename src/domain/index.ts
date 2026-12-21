@@ -10,3 +10,4 @@ export * from './verdict';
 export * from './stationFilter';
 export * from './interpolate';
 export * from './rfRange';
+export * from './battery';

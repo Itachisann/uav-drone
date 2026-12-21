@@ -14,6 +14,7 @@ import {
 import MapView, {
   Marker,
   Polygon,
+  Polyline,
   UrlTile,
   type Region,
 } from 'react-native-maps';
@@ -39,11 +40,16 @@ import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
+  computeDailySun,
   computeRthPolygon,
   convertWind,
   degreesToCompass,
+  destinationPoint,
   formatCoords,
+  formatLocalIsoMinute,
   formatWind,
+  solarAzimuthDeg,
+  solarElevationDeg,
   windUnitLabel,
   type AltitudeAGL,
 } from '@/domain';
@@ -76,6 +82,7 @@ export default function MapScreen() {
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
 
   const {
+    nowMs,
     spec,
     verdict,
     currentHour,
@@ -87,6 +94,7 @@ export default function MapScreen() {
   const [rfEnabled, setRfEnabled] = useState(true);
   const [rthEnabled, setRthEnabled] = useState(true);
   const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
+  const [sunOverlayEnabled, setSunOverlayEnabled] = useState(true);
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
   const [compassNorthUp, setCompassNorthUp] = useState(false);
@@ -310,6 +318,38 @@ export default function MapScreen() {
   const windGustDisp =
     wind?.gustKmh != null ? Math.round(convertWind(wind.gustKmh, windUnit)) : null;
 
+  const solarOverlay = useMemo(() => {
+    if (!sunOverlayEnabled) return null;
+    const todayIso = formatLocalIsoMinute(nowMs).slice(0, 10);
+    const dailySun = computeDailySun(activeLocation, todayIso);
+    const currentAz = solarAzimuthDeg(activeLocation, nowMs);
+    const currentElev = solarElevationDeg(activeLocation, nowMs);
+    const sunriseAz = solarAzimuthDeg(activeLocation, dailySun.sunrise);
+    const sunsetAz = solarAzimuthDeg(activeLocation, dailySun.sunset);
+    const rayLenM = Math.max(
+      350,
+      Math.min(4500, mapRegion.latitudeDelta * 111_320 * 0.28)
+    );
+
+    const fmtTime = (ms: number) =>
+      new Date(ms).toLocaleTimeString('it-IT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+    return {
+      currentAz,
+      currentElev,
+      sunriseAz,
+      sunsetAz,
+      sunriseTime: fmtTime(dailySun.sunrise),
+      sunsetTime: fmtTime(dailySun.sunset),
+      sunEnd: destinationPoint(activeLocation, currentAz, rayLenM),
+      sunriseEnd: destinationPoint(activeLocation, sunriseAz, rayLenM * 0.82),
+      sunsetEnd: destinationPoint(activeLocation, sunsetAz, rayLenM * 0.82),
+    };
+  }, [sunOverlayEnabled, nowMs, activeLocation, mapRegion.latitudeDelta]);
+
   return (
     <View
       style={styles.container}
@@ -371,6 +411,63 @@ export default function MapScreen() {
             strokeWidth={1.8}
             lineDashPattern={[7, 5]}
           />
+        )}
+
+        {/* Solar Azimuth Overlay: Sunrise, Sunset, and Live Sun direction rays */}
+        {solarOverlay && (
+          <>
+            <Polyline
+              coordinates={[activeLocation, solarOverlay.sunriseEnd]}
+              strokeColor="rgba(255, 214, 10, 0.65)"
+              strokeWidth={1.8}
+              lineDashPattern={[6, 5]}
+            />
+            <Polyline
+              coordinates={[activeLocation, solarOverlay.sunsetEnd]}
+              strokeColor="rgba(255, 105, 50, 0.72)"
+              strokeWidth={1.8}
+              lineDashPattern={[6, 5]}
+            />
+            {solarOverlay.currentElev > 0 && (
+              <Polyline
+                coordinates={[activeLocation, solarOverlay.sunEnd]}
+                strokeColor="#FFD60A"
+                strokeWidth={3}
+              />
+            )}
+            <Marker
+              coordinate={solarOverlay.sunriseEnd}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+              pointerEvents="none"
+            >
+              <View style={[styles.sunBadge, styles.sunriseBadge]}>
+                <SymbolView name="sunrise.fill" size={12} tintColor="#FFD60A" />
+              </View>
+            </Marker>
+            <Marker
+              coordinate={solarOverlay.sunsetEnd}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+              pointerEvents="none"
+            >
+              <View style={[styles.sunBadge, styles.sunsetBadge]}>
+                <SymbolView name="sunset.fill" size={12} tintColor="#FF7A3D" />
+              </View>
+            </Marker>
+            {solarOverlay.currentElev > 0 && (
+              <Marker
+                coordinate={solarOverlay.sunEnd}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+                pointerEvents="none"
+              >
+                <View style={styles.liveSunBadge}>
+                  <SymbolView name="sun.max.fill" size={15} tintColor="#1A1200" />
+                </View>
+              </Marker>
+            )}
+          </>
         )}
 
         {/* Live Weather Station / Anemometer Pin */}
@@ -609,6 +706,19 @@ export default function MapScreen() {
             </Pressable>
             <Pressable
               onPress={() => {
+                setSunOverlayEnabled((v) => !v);
+                if (hapticsEnabled) void Haptics.selectionAsync();
+              }}
+              style={styles.pillBtn}
+            >
+              <SymbolView
+                name="sun.max.fill"
+                size={18}
+                tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => {
                 setRadarEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
@@ -709,6 +819,19 @@ export default function MapScreen() {
             </Pressable>
             <Pressable
               onPress={() => {
+                setSunOverlayEnabled((v) => !v);
+                if (hapticsEnabled) void Haptics.selectionAsync();
+              }}
+              style={styles.pillBtn}
+            >
+              <SymbolView
+                name="sun.max.fill"
+                size={18}
+                tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => {
                 setRadarEnabled((v) => !v);
                 if (hapticsEnabled) void Haptics.selectionAsync();
               }}
@@ -773,6 +896,14 @@ export default function MapScreen() {
                 <Text style={styles.rthLine}>
                   RTH sicuro: controvento {formatKm(rthEnvelope.upwindRangeM)} · a favore{' '}
                   {formatKm(rthEnvelope.downwindRangeM)}
+                </Text>
+              )}
+
+              {solarOverlay && (
+                <Text style={styles.sunLine}>
+                  {solarOverlay.currentElev > 0
+                    ? `Sole ${Math.round(solarOverlay.currentAz)}° ${degreesToCompass(solarOverlay.currentAz)} (alt. ${Math.round(solarOverlay.currentElev)}°) · Alba ${solarOverlay.sunriseTime} · Tram. ${solarOverlay.sunsetTime}`
+                    : `Sole sotto orizzonte · Alba ${solarOverlay.sunriseTime} · Tram. ${solarOverlay.sunsetTime}`}
                 </Text>
               )}
 
@@ -1223,6 +1354,41 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#FF9F0A',
     fontVariant: ['tabular-nums'],
+  },
+  sunLine: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#FFD60A',
+    fontVariant: ['tabular-nums'],
+  },
+  sunBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15, 22, 36, 0.88)',
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sunriseBadge: {
+    borderColor: '#FFD60A',
+  },
+  sunsetBadge: {
+    borderColor: '#FF7A3D',
+  },
+  liveSunBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFD60A',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#FFD60A',
+    shadowOpacity: 0.65,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
   },
   radarLine: {
     fontSize: 11,
