@@ -53,7 +53,7 @@ export default function RootLayout() {
                 options={{
                   headerShown: true,
                   title: 'Specifiche & Soglie',
-                  headerBackTitle: 'Droni',
+                  headerBackTitle: 'Impostazioni',
                 }}
               />
               <Stack.Screen

@@ -30,13 +30,6 @@ export default function TabsLayout() {
         }}
       />
       <NativeTabs.Screen
-        name="drones"
-        options={{
-          title: 'Droni',
-          tabBarIcon: () => ({ sfSymbol: 'airplane' }),
-        }}
-      />
-      <NativeTabs.Screen
         name="settings"
         options={{
           title: 'Impostazioni',

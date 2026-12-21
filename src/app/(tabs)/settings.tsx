@@ -9,6 +9,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {
+  isLiquidGlassSupported,
+  LiquidGlassContainerView,
+  LiquidGlassView,
+} from '@callstack/liquid-glass';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -121,44 +126,106 @@ export default function SettingsScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       <ScreenHeader title="Impostazioni" />
-      {/* Active Drone */}
+      {/* Unified Active Drone & Flight Thresholds */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Drone attivo & Soglie</Text>
-        <GlassCard contentStyle={styles.listContent}>
-          <Pressable
-            onPress={() => router.push('/drones')}
-            style={styles.navRow}
-          >
-            <SymbolView name="airplane.circle.fill" size={26} tintColor={COLORS.accent} />
+        <Text style={styles.sectionTitle}>Drone & Dettagli di volo</Text>
+        <GlassCard contentStyle={styles.droneCardContent}>
+          <View style={styles.droneHeader}>
+            <View style={styles.droneIconBadge}>
+              <SymbolView name="airplane" size={20} tintColor="#64D2FF" />
+            </View>
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>{displayName}</Text>
+              <View style={styles.droneTitleRow}>
+                <Text style={styles.droneName} numberOfLines={1}>
+                  {displayName}
+                </Text>
+                {spec?.uasClass && (
+                  <View style={styles.classBadge}>
+                    <Text style={styles.classBadgeText}>{spec.uasClass}</Text>
+                  </View>
+                )}
+              </View>
               <Text style={styles.rowSub}>
-                Vento max {formatWind(limits.maxWindKmh, windUnit)} · Raffiche{' '}
-                {formatWind(limits.maxGustKmh, windUnit)} · Kp max {limits.maxKp}
+                {spec ? `${spec.takeoffWeightG} g · ` : ''}
+                Vento {formatWind(limits.maxWindKmh, windUnit)} · Raffiche{' '}
+                {formatWind(limits.maxGustKmh, windUnit)} · Kp {limits.maxKp}
               </Text>
             </View>
-            <SymbolView name="chevron.right" size={14} tintColor={COLORS.tertiaryLabel} />
-          </Pressable>
+          </View>
 
-          {spec && (
-            <Pressable
-              onPress={() =>
-                router.push({
-                  pathname: '/drone/[specId]',
-                  params: { specId: spec.id },
-                })
-              }
-              style={[styles.navRow, styles.divider]}
-            >
-              <SymbolView name="slider.horizontal.3" size={20} tintColor={COLORS.teal} />
-              <View style={styles.rowText}>
-                <Text style={styles.rowTitle}>Personalizza soglie di volo</Text>
-                <Text style={styles.rowSub}>
-                  Specifiche DJI verificate al {spec.verifiedAt}
-                </Text>
-              </View>
-              <SymbolView name="chevron.right" size={14} tintColor={COLORS.tertiaryLabel} />
-            </Pressable>
+          {isLiquidGlassSupported ? (
+            <LiquidGlassContainerView spacing={10} style={styles.droneActions}>
+              <LiquidGlassView
+                interactive
+                effect="regular"
+                colorScheme="dark"
+                tintColor="rgba(10, 132, 255, 0.55)"
+                style={styles.droneBtnGlass}
+              >
+                <Pressable
+                  onPress={() => router.push('/drone-picker')}
+                  style={styles.droneBtnPressable}
+                >
+                  <SymbolView name="airplane" size={14} tintColor="#FFFFFF" />
+                  <Text style={styles.droneBtnText}>Cambia drone</Text>
+                </Pressable>
+              </LiquidGlassView>
+
+              {spec && (
+                <LiquidGlassView
+                  interactive
+                  effect="regular"
+                  colorScheme="dark"
+                  style={styles.droneBtnGlass}
+                >
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/drone/[specId]',
+                        params: { specId: spec.id },
+                      })
+                    }
+                    style={styles.droneBtnPressable}
+                  >
+                    <SymbolView
+                      name="slider.horizontal.3"
+                      size={14}
+                      tintColor="#64D2FF"
+                    />
+                    <Text style={styles.droneBtnText}>Personalizza</Text>
+                  </Pressable>
+                </LiquidGlassView>
+              )}
+            </LiquidGlassContainerView>
+          ) : (
+            <View style={styles.droneActions}>
+              <Pressable
+                onPress={() => router.push('/drone-picker')}
+                style={[styles.droneBtnFallback, styles.droneBtnPrimaryFallback]}
+              >
+                <SymbolView name="airplane" size={14} tintColor="#FFFFFF" />
+                <Text style={styles.droneBtnText}>Cambia drone</Text>
+              </Pressable>
+
+              {spec && (
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/drone/[specId]',
+                      params: { specId: spec.id },
+                    })
+                  }
+                  style={styles.droneBtnFallback}
+                >
+                  <SymbolView
+                    name="slider.horizontal.3"
+                    size={14}
+                    tintColor="#64D2FF"
+                  />
+                  <Text style={styles.droneBtnText}>Personalizza</Text>
+                </Pressable>
+              )}
+            </View>
           )}
         </GlassCard>
       </View>
@@ -332,6 +399,81 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.sectionTitle,
     color: COLORS.secondaryLabel,
     marginLeft: SPACING.xs,
+  },
+  droneCardContent: {
+    gap: 14,
+  },
+  droneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  droneIconBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(100, 210, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(100, 210, 255, 0.32)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  droneTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  droneName: {
+    ...TYPOGRAPHY.cardTitle,
+    fontSize: 17,
+    color: COLORS.label,
+    flexShrink: 1,
+  },
+  classBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(100, 210, 255, 0.18)',
+  },
+  classBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64D2FF',
+  },
+  droneActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  droneBtnGlass: {
+    flex: 1,
+    height: 42,
+    borderRadius: 21,
+    overflow: 'hidden',
+  },
+  droneBtnPressable: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  droneBtnFallback: {
+    flex: 1,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  droneBtnPrimaryFallback: {
+    backgroundColor: '#0A84FF',
+  },
+  droneBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   listContent: {
     padding: 0,
