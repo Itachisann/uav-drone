@@ -3,28 +3,11 @@ import pkg from './package.json';
 
 const isDev = process.env.APP_VARIANT === 'dev';
 
-const EAS_PROJECT_ID = '1962b54f-a6e9-482b-a976-72a827737ef5';
-
 const config: ExpoConfig = {
   name: isDev ? 'UAV Drone (Dev)' : 'UAV Drone',
   slug: 'uav-drone',
-  owner: 'vitorrr07',
   scheme: isDev ? 'uavdrone-dev' : 'uavdrone',
   version: pkg.version,
-  runtimeVersion: {
-    policy: 'appVersion',
-  },
-  updates: {
-    url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
-    requestHeaders: {
-      'expo-channel-name': isDev ? 'dev' : 'production',
-    },
-  },
-  extra: {
-    eas: {
-      projectId: EAS_PROJECT_ID,
-    },
-  },
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
