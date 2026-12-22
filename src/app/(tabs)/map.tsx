@@ -235,15 +235,10 @@ export default function MapScreen() {
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
   const wind = currentHour?.wind[altitude];
 
-  const windColor = useMemo(() => {
-    if (wind?.speedKmh == null) return windSpeedToColor(0, limits.maxWindKmh);
-    const gustEquiv =
-      wind.gustKmh != null && limits.maxGustKmh > 0
-        ? wind.gustKmh * (limits.maxWindKmh / limits.maxGustKmh)
-        : 0;
-    const effectiveKmh = Math.max(wind.speedKmh, gustEquiv);
-    return windSpeedToColor(effectiveKmh, limits.maxWindKmh);
-  }, [wind, limits.maxWindKmh, limits.maxGustKmh]);
+  const windColor = useMemo(
+    () => windSpeedToColor(wind?.speedKmh ?? 0),
+    [wind?.speedKmh]
+  );
 
   // Project activeLocation + 1200 m radius to screen pixels (animated smoothly in WindMapOverlay)
   const windZoneScreen = useMemo(() => {
@@ -579,7 +574,6 @@ export default function MapScreen() {
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
-          maxWindKmh={limits.maxWindKmh}
           color={windColor}
           centerX={windZoneScreen.centerX}
           centerY={windZoneScreen.centerY}

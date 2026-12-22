@@ -15,8 +15,6 @@ interface WindMapOverlayProps {
   windFromDeg: number;
   /** Wind speed in km/h (controls particle color, length, and drift speed) */
   windSpeedKmh: number;
-  /** Optional drone max wind limit in km/h used to scale color intensity (default 38) */
-  maxWindKmh?: number;
   /** Optional explicit color override; when omitted, derived continuously from windSpeedKmh */
   color?: string;
   /** Screen-space X center of the active flight spot (px) */
@@ -27,27 +25,25 @@ interface WindMapOverlayProps {
   diameterPx: number;
 }
 
-// Continuous wind-strength ramp: calm sky-blue -> green -> yellow -> orange -> red
-const WIND_COLOR_STOPS: readonly { t: number; rgb: readonly [number, number, number] }[] = [
-  { t: 0.0, rgb: [56, 189, 248] },   // #38BDF8 calm
-  { t: 0.32, rgb: [48, 209, 88] },   // #30D158 light/good
-  { t: 0.62, rgb: [255, 214, 10] },  // #FFD60A moderate/caution
-  { t: 0.84, rgb: [255, 159, 10] },  // #FF9F0A strong
-  { t: 1.0, rgb: [255, 69, 58] },    // #FF453A over limit
+// Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (45+)
+const WIND_COLOR_STOPS: readonly {
+  kmh: number;
+  rgb: readonly [number, number, number];
+}[] = [
+  { kmh: 0, rgb: [48, 209, 88] },    // #30D158 green (calm / light)
+  { kmh: 15, rgb: [48, 209, 88] },   // #30D158 green (11 km/h = pure green)
+  { kmh: 25, rgb: [255, 214, 10] },  // #FFD60A yellow (moderate)
+  { kmh: 35, rgb: [255, 159, 10] },  // #FF9F0A orange (strong)
+  { kmh: 46, rgb: [255, 69, 58] },   // #FF453A red (very strong)
 ];
 
-export function windSpeedToColor(
-  windSpeedKmh: number,
-  maxWindKmh = 38
-): string {
-  const denom = Math.max(15, maxWindKmh);
-  const ratio = Math.max(0, Math.min(1, windSpeedKmh / denom));
-
+export function windSpeedToColor(windSpeedKmh: number): string {
+  const speed = Math.max(0, windSpeedKmh);
   for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
     const a = WIND_COLOR_STOPS[i];
     const b = WIND_COLOR_STOPS[i + 1];
-    if (ratio <= b.t) {
-      const local = (ratio - a.t) / Math.max(0.0001, b.t - a.t);
+    if (speed <= b.kmh) {
+      const local = (speed - a.kmh) / Math.max(0.0001, b.kmh - a.kmh);
       const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
       const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
       const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
@@ -166,7 +162,6 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
   windSpeedKmh,
-  maxWindKmh = 38,
   color,
   centerX,
   centerY,
@@ -178,7 +173,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   const baseDuration =
     Math.round(4600 / (1 + Math.pow(clampedKmh / 14, 1.25)) / 50) * 50;
   const lengthScale = 0.75 + Math.min(0.65, clampedKmh / 55);
-  const resolvedColor = color ?? windSpeedToColor(windSpeedKmh, maxWindKmh);
+  const resolvedColor = color ?? windSpeedToColor(windSpeedKmh);
 
   const targetScale = Math.max(0.12, Math.min(1.65, diameterPx / BASE_SIZE));
   const targetOpacity = diameterPx < 24 ? 0 : 1;
