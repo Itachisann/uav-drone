@@ -326,10 +326,7 @@ export default function MapScreen() {
     const currentElev = solarElevationDeg(activeLocation, nowMs);
     const sunriseAz = solarAzimuthDeg(activeLocation, dailySun.sunrise);
     const sunsetAz = solarAzimuthDeg(activeLocation, dailySun.sunset);
-    const rayLenM = Math.max(
-      350,
-      Math.min(4500, mapRegion.latitudeDelta * 111_320 * 0.28)
-    );
+    const rayLenM = 1500;
 
     const fmtTime = (ms: number) =>
       new Date(ms).toLocaleTimeString('it-IT', {
@@ -345,10 +342,10 @@ export default function MapScreen() {
       sunriseTime: fmtTime(dailySun.sunrise),
       sunsetTime: fmtTime(dailySun.sunset),
       sunEnd: destinationPoint(activeLocation, currentAz, rayLenM),
-      sunriseEnd: destinationPoint(activeLocation, sunriseAz, rayLenM * 0.82),
-      sunsetEnd: destinationPoint(activeLocation, sunsetAz, rayLenM * 0.82),
+      sunriseEnd: destinationPoint(activeLocation, sunriseAz, rayLenM),
+      sunsetEnd: destinationPoint(activeLocation, sunsetAz, rayLenM),
     };
-  }, [sunOverlayEnabled, nowMs, activeLocation, mapRegion.latitudeDelta]);
+  }, [sunOverlayEnabled, nowMs, activeLocation]);
 
   return (
     <View
