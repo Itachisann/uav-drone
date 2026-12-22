@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import MapView, {
   Marker,
   Polygon,
@@ -29,7 +30,9 @@ import Svg, {
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   isLiquidGlassSupported,
   LiquidGlassContainerView,
@@ -107,12 +110,57 @@ export default function MapScreen() {
   const [hybridMap, setHybridMap] = useState(false);
   const [compassNorthUp, setCompassNorthUp] = useState(false);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const sheetDragY = useSharedValue(0);
 
   const toggleLayersMenu = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setLayersMenuOpen((v) => !v);
     if (hapticsEnabled) void Haptics.selectionAsync();
   };
+
+  const setSheetExpandedAnimated = useCallback(
+    (next: boolean) => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setSheetExpanded((prev) => {
+        if (prev !== next && hapticsEnabled) {
+          void Haptics.selectionAsync();
+        }
+        return next;
+      });
+    },
+    [hapticsEnabled]
+  );
+
+  const sheetPanGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-10, 10])
+        .failOffsetX([-20, 20])
+        .onUpdate((e) => {
+          'worklet';
+          const clamped = Math.max(-22, Math.min(22, e.translationY * 0.25));
+          sheetDragY.set(clamped);
+        })
+        .onEnd((e) => {
+          'worklet';
+          sheetDragY.set(withSpring(0, { damping: 20, stiffness: 260 }));
+          if (e.translationY < -24 || e.velocityY < -350) {
+            scheduleOnRN(setSheetExpandedAnimated, true);
+          } else if (e.translationY > 24 || e.velocityY > 350) {
+            scheduleOnRN(setSheetExpandedAnimated, false);
+          }
+        })
+        .onFinalize(() => {
+          'worklet';
+          sheetDragY.set(withSpring(0, { damping: 20, stiffness: 260 }));
+        }),
+    [sheetDragY, setSheetExpandedAnimated]
+  );
+
+  const sheetAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetDragY.get() }],
+  }));
   const [userCoords, setUserCoords] = useState<{
     latitude: number;
     longitude: number;
@@ -861,180 +909,221 @@ export default function MapScreen() {
         </View>
       )}
 
-      {/* Bottom floating telemetry card — structured iOS 26 layout */}
-      <View style={styles.bottomSheet}>
-        <GlassCard contentStyle={styles.sheetContent}>
-          {/* Row 1: Spot header + Flight verdict pill + D-Flight action */}
-          <View style={styles.sheetHeader}>
-            <View style={styles.sheetHeaderLeft}>
-              <View style={styles.titleRow}>
-                <View style={[styles.dot, { backgroundColor: statusColor }]} />
-                <Text style={styles.spotTitle} numberOfLines={1}>
-                  {activeLocation.label || formatCoords(activeLocation, 4)}
+      {/* Bottom floating telemetry card — Apple Maps iOS 26 collapsible sheet */}
+      <GestureDetector gesture={sheetPanGesture}>
+        <Animated.View style={[styles.bottomSheet, sheetAnimStyle]}>
+          <GlassCard
+            style={!sheetExpanded ? styles.sheetCardCollapsed : undefined}
+            contentStyle={[
+              styles.sheetContent,
+              !sheetExpanded && styles.sheetContentCollapsed,
+            ]}
+          >
+            {/* Top Apple Maps-style grabber handle (tap or swipe up/down) */}
+            <Pressable
+              onPress={() => setSheetExpandedAnimated(!sheetExpanded)}
+              style={styles.sheetGrabberWrap}
+              hitSlop={10}
+              accessibilityLabel={
+                sheetExpanded ? 'Comprimi scheda info' : 'Espandi scheda info'
+              }
+            >
+              <View style={styles.sheetGrabber} />
+            </Pressable>
+
+            {/* Row 1: Spot header + Flight verdict/altitude + D-Flight action */}
+            <View style={styles.sheetHeader}>
+              <Pressable
+                onPress={() => setSheetExpandedAnimated(!sheetExpanded)}
+                style={styles.sheetHeaderLeft}
+              >
+                <View style={styles.titleRow}>
+                  <View style={[styles.dot, { backgroundColor: statusColor }]} />
+                  <Text style={styles.spotTitle} numberOfLines={1}>
+                    {activeLocation.label || formatCoords(activeLocation, 4)}
+                  </Text>
+                  {!sheetExpanded && (
+                    <View style={styles.altPill}>
+                      <Text style={styles.altPillText}>{altitude}m</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={styles.spotSubtitle} numberOfLines={1}>
+                  {verdict
+                    ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ' · Tocca o scorri su'}`
+                    : formatCoords(activeLocation, 4)}
                 </Text>
-              </View>
-              <Text style={styles.spotSubtitle} numberOfLines={1}>
-                {verdict
-                  ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'} · ${formatCoords(activeLocation, 3)}`
-                  : formatCoords(activeLocation, 4)}
-              </Text>
+              </Pressable>
+
+              <LiquidGlassButton
+                onPress={() => void handleOpenDFlight()}
+                variant="primary"
+                borderRadius={RADIUS.pill}
+                contentStyle={styles.dflightBtn}
+              >
+                <SymbolView name="shield.checkered" size={14} tintColor="#FFFFFF" />
+                <Text style={styles.dflightText}>D-Flight</Text>
+              </LiquidGlassButton>
             </View>
 
-            <LiquidGlassButton
-              onPress={() => void handleOpenDFlight()}
-              variant="primary"
-              borderRadius={RADIUS.pill}
-              contentStyle={styles.dflightBtn}
-            >
-              <SymbolView name="shield.checkered" size={14} tintColor="#FFFFFF" />
-              <Text style={styles.dflightText}>D-Flight</Text>
-            </LiquidGlassButton>
-          </View>
+            {sheetExpanded && (
+              <>
+                {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
+                {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
+                  <View style={styles.telemetryGrid}>
+                    {rfEnabled && (
+                      <View style={styles.telemetryTile}>
+                        <View style={styles.tileHeader}>
+                          <SymbolView
+                            name="antenna.radiowaves.left.and.right"
+                            size={12}
+                            tintColor="#30D158"
+                          />
+                          <Text style={styles.tileLabel}>RADIO 3D</Text>
+                        </View>
+                        <Text style={styles.tileValue} numberOfLines={1}>
+                          {rfLoading && !rfCoverage
+                            ? 'Calcolo...'
+                            : rfCoverage
+                              ? `${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}`
+                              : 'N/D'}
+                        </Text>
+                        <Text style={styles.tileSub} numberOfLines={1}>
+                          {rfCoverage
+                            ? rfCoverage.blockedDirectionsCount > 0
+                              ? `${rfCoverage.blockedDirectionsCount} rilievi`
+                              : 'Orizzonte libero'
+                            : 'Stima LOS'}
+                        </Text>
+                      </View>
+                    )}
 
-          {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
-          {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
-            <View style={styles.telemetryGrid}>
-              {rfEnabled && (
-                <View style={styles.telemetryTile}>
-                  <View style={styles.tileHeader}>
-                    <SymbolView
-                      name="antenna.radiowaves.left.and.right"
-                      size={12}
-                      tintColor="#30D158"
-                    />
-                    <Text style={styles.tileLabel}>RADIO 3D</Text>
+                    {rthEnvelope && (
+                      <View style={styles.telemetryTile}>
+                        <View style={styles.tileHeader}>
+                          <SymbolView
+                            name="arrow.uturn.backward.circle.fill"
+                            size={12}
+                            tintColor="#FF9F0A"
+                          />
+                          <Text style={styles.tileLabel}>RTH SICURO</Text>
+                        </View>
+                        <Text style={styles.tileValue} numberOfLines={1}>
+                          {formatKm(rthEnvelope.upwindRangeM)} /{' '}
+                          {formatKm(rthEnvelope.downwindRangeM)}
+                        </Text>
+                        <Text style={styles.tileSub} numberOfLines={1}>
+                          Contro / a favore
+                        </Text>
+                      </View>
+                    )}
+
+                    {solarOverlay && (
+                      <View style={styles.telemetryTile}>
+                        <View style={styles.tileHeader}>
+                          <SymbolView
+                            name="sun.max.fill"
+                            size={12}
+                            tintColor="#FFD60A"
+                          />
+                          <Text style={styles.tileLabel}>SOLE</Text>
+                        </View>
+                        <Text style={styles.tileValue} numberOfLines={1}>
+                          {solarOverlay.currentElev > 0
+                            ? `${Math.round(solarOverlay.currentAz)}° ${degreesToCompass(solarOverlay.currentAz)} · ${Math.round(solarOverlay.currentElev)}°`
+                            : 'Sotto orizzonte'}
+                        </Text>
+                        <Text style={styles.tileSub} numberOfLines={1}>
+                          {solarOverlay.sunriseTime} – {solarOverlay.sunsetTime}
+                        </Text>
+                      </View>
+                    )}
+
+                    {radarEnabled && (
+                      <View style={styles.telemetryTile}>
+                        <View style={styles.tileHeader}>
+                          <SymbolView
+                            name="cloud.rain.fill"
+                            size={12}
+                            tintColor="#64D2FF"
+                          />
+                          <Text style={styles.tileLabel}>RADAR LIVE</Text>
+                        </View>
+                        <Text style={styles.tileValue} numberOfLines={1}>
+                          {radar
+                            ? new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'Carico...'}
+                        </Text>
+                        <Text style={styles.tileSub} numberOfLines={1}>
+                          Precipitazioni
+                        </Text>
+                      </View>
+                    )}
                   </View>
-                  <Text style={styles.tileValue} numberOfLines={1}>
-                    {rfLoading && !rfCoverage
-                      ? 'Calcolo...'
-                      : rfCoverage
-                        ? `${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}`
-                        : 'N/D'}
-                  </Text>
-                  <Text style={styles.tileSub} numberOfLines={1}>
-                    {rfCoverage
-                      ? rfCoverage.blockedDirectionsCount > 0
-                        ? `${rfCoverage.blockedDirectionsCount} rilievi`
-                        : 'Orizzonte libero'
-                      : 'Stima LOS'}
-                  </Text>
-                </View>
-              )}
+                )}
 
-              {rthEnvelope && (
-                <View style={styles.telemetryTile}>
-                  <View style={styles.tileHeader}>
-                    <SymbolView
-                      name="arrow.uturn.backward.circle.fill"
-                      size={12}
-                      tintColor="#FF9F0A"
-                    />
-                    <Text style={styles.tileLabel}>RTH SICURO</Text>
-                  </View>
-                  <Text style={styles.tileValue} numberOfLines={1}>
-                    {formatKm(rthEnvelope.upwindRangeM)} / {formatKm(rthEnvelope.downwindRangeM)}
-                  </Text>
-                  <Text style={styles.tileSub} numberOfLines={1}>
-                    Contro / a favore
-                  </Text>
-                </View>
-              )}
+                {/* Row 3: Altitude selector */}
+                <AnimatedAltitudeControl
+                  value={altitude}
+                  onChange={setAltitude}
+                  hapticsEnabled={hapticsEnabled}
+                />
 
-              {solarOverlay && (
-                <View style={styles.telemetryTile}>
-                  <View style={styles.tileHeader}>
-                    <SymbolView name="sun.max.fill" size={12} tintColor="#FFD60A" />
-                    <Text style={styles.tileLabel}>SOLE</Text>
-                  </View>
-                  <Text style={styles.tileValue} numberOfLines={1}>
-                    {solarOverlay.currentElev > 0
-                      ? `${Math.round(solarOverlay.currentAz)}° ${degreesToCompass(solarOverlay.currentAz)} · ${Math.round(solarOverlay.currentElev)}°`
-                      : 'Sotto orizzonte'}
-                  </Text>
-                  <Text style={styles.tileSub} numberOfLines={1}>
-                    {solarOverlay.sunriseTime} – {solarOverlay.sunsetTime}
-                  </Text>
-                </View>
-              )}
+                {/* Row 4: Saved spots quick chips */}
+                {spots.length > 0 && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.spotsScroll}
+                  >
+                    {spots.map((spot) => (
+                      <LiquidGlassButton
+                        key={spot.id}
+                        variant="subtle"
+                        borderRadius={RADIUS.pill}
+                        onPress={() => {
+                          setActiveLocation({ ...spot.point, label: spot.name });
+                          animateTo(spot.point.latitude, spot.point.longitude);
+                          if (hapticsEnabled) void Haptics.selectionAsync();
+                        }}
+                        onLongPress={() => {
+                          Alert.alert(
+                            'Elimina spot',
+                            `Vuoi rimuovere "${spot.name}" dagli spot salvati?`,
+                            [
+                              { text: 'Annulla', style: 'cancel' },
+                              {
+                                text: 'Elimina',
+                                style: 'destructive',
+                                onPress: () => removeSpot(spot.id),
+                              },
+                            ]
+                          );
+                        }}
+                        contentStyle={styles.spotChip}
+                      >
+                        <SymbolView
+                          name="mappin.circle.fill"
+                          size={14}
+                          tintColor={COLORS.teal}
+                        />
+                        <Text style={styles.spotChipText}>{spot.name}</Text>
+                      </LiquidGlassButton>
+                    ))}
+                  </ScrollView>
+                )}
 
-              {radarEnabled && (
-                <View style={styles.telemetryTile}>
-                  <View style={styles.tileHeader}>
-                    <SymbolView name="cloud.rain.fill" size={12} tintColor="#64D2FF" />
-                    <Text style={styles.tileLabel}>RADAR LIVE</Text>
-                  </View>
-                  <Text style={styles.tileValue} numberOfLines={1}>
-                    {radar
-                      ? new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : 'Carico...'}
-                  </Text>
-                  <Text style={styles.tileSub} numberOfLines={1}>
-                    Precipitazioni
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-
-          {/* Row 3: Altitude selector */}
-          <AnimatedAltitudeControl
-            value={altitude}
-            onChange={setAltitude}
-            hapticsEnabled={hapticsEnabled}
-          />
-
-          {/* Row 4: Saved spots quick chips */}
-          {spots.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.spotsScroll}
-            >
-              {spots.map((spot) => (
-                <LiquidGlassButton
-                  key={spot.id}
-                  variant="subtle"
-                  borderRadius={RADIUS.pill}
-                  onPress={() => {
-                    setActiveLocation({ ...spot.point, label: spot.name });
-                    animateTo(spot.point.latitude, spot.point.longitude);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  onLongPress={() => {
-                    Alert.alert(
-                      'Elimina spot',
-                      `Vuoi rimuovere "${spot.name}" dagli spot salvati?`,
-                      [
-                        { text: 'Annulla', style: 'cancel' },
-                        {
-                          text: 'Elimina',
-                          style: 'destructive',
-                          onPress: () => removeSpot(spot.id),
-                        },
-                      ]
-                    );
-                  }}
-                  contentStyle={styles.spotChip}
-                >
-                  <SymbolView
-                    name="mappin.circle.fill"
-                    size={14}
-                    tintColor={COLORS.teal}
-                  />
-                  <Text style={styles.spotChipText}>{spot.name}</Text>
-                </LiquidGlassButton>
-              ))}
-            </ScrollView>
-          )}
-
-          <Text style={styles.disclaimer}>
-            Tieni premuto sulla mappa per spostare il punto di volo
-          </Text>
-        </GlassCard>
-      </View>
+                <Text style={styles.disclaimer}>
+                  Tieni premuto sulla mappa per spostare il punto di volo
+                </Text>
+              </>
+            )}
+          </GlassCard>
+        </Animated.View>
+      </GestureDetector>
 
       {/* Save spot modal — modern iOS 26 Liquid Glass sheet */}
       <Modal
@@ -1372,9 +1461,42 @@ const styles = StyleSheet.create({
     right: SPACING.md,
     bottom: 98,
   },
+  sheetCardCollapsed: {
+    borderRadius: 28,
+  },
   sheetContent: {
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingTop: 8,
+    paddingBottom: SPACING.md,
     gap: 10,
+  },
+  sheetContentCollapsed: {
+    paddingTop: 7,
+    paddingBottom: 11,
+    gap: 6,
+  },
+  sheetGrabberWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 2,
+  },
+  sheetGrabber: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+  },
+  altPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  altPillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.label,
+    fontVariant: ['tabular-nums'],
   },
   sheetHeader: {
     flexDirection: 'row',
