@@ -1003,11 +1003,6 @@ export default function MapScreen() {
                       <Text style={styles.spotTitle} numberOfLines={1}>
                         {activeLocation.label || formatCoords(activeLocation, 4)}
                       </Text>
-                      {!sheetExpanded && (
-                        <View style={styles.altPill}>
-                          <Text style={styles.altPillText}>{altitude}m</Text>
-                        </View>
-                      )}
                     </View>
                     <Text style={styles.spotSubtitle} numberOfLines={1}>
                       {verdict
@@ -1850,18 +1845,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     gap: 7,
-  },
-  altPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  altPillText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: COLORS.label,
-    fontVariant: ['tabular-nums'],
   },
   sheetHeader: {
     flexDirection: 'row',
