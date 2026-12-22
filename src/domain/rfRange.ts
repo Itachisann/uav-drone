@@ -23,12 +23,31 @@ export interface RfCoveragePolygon {
   blockedDirectionsCount: number;
 }
 
-export const RF_AZIMUTH_COUNT = 24; // every 15 degrees
-export const RF_RINGS_M = [450, 950, 1650, 2500] as const;
+export const RF_AZIMUTH_COUNT = 72; // every 5 degrees (3x angular resolution)
+export const RF_RINGS_M = [
+  150, 300, 500, 750, 1000, 1300, 1600, 1900, 2200, 2500,
+] as const;
+
+// 2.4 GHz wavelength (m) and effective Earth radius (k = 4/3 RF refractivity)
+const RF_WAVELENGTH_M = 0.125;
+const EFFECTIVE_EARTH_RADIUS_M = (4 / 3) * 6_371_000;
+const OBSTACLE_BUFFER_M = 2.5;
 
 /**
- * Builds the 97-point radial DEM sampling grid (1 center + 24 rays x 4 rings)
- * so the entire 360° terrain viewshed fits in a SINGLE Open-Meteo Elevation request.
+ * 60% 1st Fresnel zone clearance + Earth curvature bulge + low-obstacle buffer
+ * at intermediate distance `d1` along a link of total length `totalD`.
+ */
+function rfClearanceMarginM(d1: number, totalD: number): number {
+  const d2 = Math.max(0, totalD - d1);
+  if (totalD <= 0 || d1 <= 0 || d2 <= 0) return OBSTACLE_BUFFER_M;
+  const fresnel1 = Math.sqrt((RF_WAVELENGTH_M * d1 * d2) / totalD);
+  const earthBulge = (d1 * d2) / (2 * EFFECTIVE_EARTH_RADIUS_M);
+  return 0.6 * fresnel1 + earthBulge + OBSTACLE_BUFFER_M;
+}
+
+/**
+ * Builds the 721-point high-resolution radial DEM sampling grid
+ * (1 center + 72 rays every 5° x 10 rings from 150 m to 2500 m).
  */
 export function buildRfSamplingGrid(
   center: GeoPoint,
@@ -56,14 +75,14 @@ export function buildRfSamplingGrid(
 }
 
 /**
- * Computes a terrain-aware 3D Line-of-Sight (LOS) radio coverage polygon from
- * sampled DEM elevations (meters MSL) along each azimuth ray.
+ * Computes a high-resolution terrain-aware 3D Line-of-Sight (LOS) radio coverage
+ * polygon from sampled DEM elevations (meters MSL) along 72 azimuth rays.
  *
  * Accounts for:
  * - Pilot controller height (+1.6 m above takeoff terrain)
- * - Drone flight altitude AGL above takeoff point
- * - Intermediate hill/ridge occlusion + 1st Fresnel zone clearance margin (~8 m at 2.4/5.8 GHz)
- * - Rising mountains exceeding the drone's flight altitude
+ * - True drone flight altitude AGL above takeoff point (down to 5 m)
+ * - 60% 1st Fresnel zone clearance at 2.4 GHz + Earth curvature (k = 4/3)
+ * - Exact linear interpolation where terrain or ridge shadow clips the RF ray
  */
 export function computeTerrainRfPolygon(
   grid: RfGridSpec,
@@ -72,8 +91,7 @@ export function computeTerrainRfPolygon(
 ): RfCoveragePolygon {
   const centerElevM = elevationsM[0] ?? grid.center.elevationM ?? 0;
   const pilotMsl = centerElevM + 1.6;
-  const droneMsl = centerElevM + Math.max(20, flightAltitudeAglM);
-  const fresnelMarginM = 8;
+  const droneMsl = centerElevM + Math.max(5, flightAltitudeAglM);
   const ringCount = grid.ringsM.length;
 
   const polygon: LatLng[] = [];
@@ -95,37 +113,57 @@ export function computeTerrainRfPolygon(
     for (let k = 0; k < ringCount; k++) {
       const distK = grid.ringsM[k];
       const elevK = rayElevs[k];
+      const prevDist = k === 0 ? 50 : grid.ringsM[k - 1];
+      const prevElev = k === 0 ? centerElevM : rayElevs[k - 1];
 
       // 1. Mountain / hill itself rises above the drone's flight altitude
-      if (elevK + fresnelMarginM > droneMsl) {
-        const prevDist = k === 0 ? 120 : grid.ringsM[k - 1];
-        const prevElev = k === 0 ? centerElevM : rayElevs[k - 1];
+      const terrainClearance = OBSTACLE_BUFFER_M + 2;
+      if (elevK + terrainClearance > droneMsl) {
         const denom = Math.max(1, elevK - prevElev);
         const frac = Math.max(
           0,
-          Math.min(1, (droneMsl - fresnelMarginM - prevElev) / denom)
+          Math.min(1, (droneMsl - terrainClearance - prevElev) / denom)
         );
-        maxReachM = Math.max(180, prevDist + (distK - prevDist) * frac);
+        maxReachM = Math.max(80, prevDist + (distK - prevDist) * frac);
         blocked = true;
         break;
       }
 
       // 2. Check intermediate ridge occlusion along straight RF line from pilot to drone at distK
-      let occluded = false;
+      let worstClearanceM = Infinity;
+      let blockingRidgeDist = prevDist;
+      let blockingRidgeElev = prevElev;
       for (let j = 0; j < k; j++) {
         const distJ = grid.ringsM[j];
         const elevJ = rayElevs[j];
         const rayHeightAtJ =
           pilotMsl + (droneMsl - pilotMsl) * (distJ / distK);
-        if (elevJ + fresnelMarginM > rayHeightAtJ) {
-          // Signal blocked behind ridge j
-          maxReachM = Math.max(200, distJ * 1.08);
-          occluded = true;
-          blocked = true;
-          break;
+        const margin = rfClearanceMarginM(distJ, distK);
+        const clearance = rayHeightAtJ - (elevJ + margin);
+        if (clearance < worstClearanceM) {
+          worstClearanceM = clearance;
+          blockingRidgeDist = distJ;
+          blockingRidgeElev = elevJ + margin;
         }
       }
-      if (occluded) break;
+
+      if (worstClearanceM < 0) {
+        // Solve exact distance where the ray skimming over the blocking ridge reaches droneMsl:
+        // pilotMsl + (droneMsl - pilotMsl) * (dJ / d) = blockingRidgeElev
+        const ridgeRise = blockingRidgeElev - pilotMsl;
+        const droneRise = droneMsl - pilotMsl;
+        if (ridgeRise > 0.1 && droneRise > 0.1) {
+          const exactDist = (blockingRidgeDist * droneRise) / ridgeRise;
+          maxReachM = Math.max(
+            80,
+            Math.min(distK, Math.max(prevDist, exactDist))
+          );
+        } else {
+          maxReachM = Math.max(80, blockingRidgeDist);
+        }
+        blocked = true;
+        break;
+      }
     }
 
     if (blocked) blockedDirectionsCount++;
