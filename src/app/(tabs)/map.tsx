@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -105,6 +106,13 @@ export default function MapScreen() {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [hybridMap, setHybridMap] = useState(false);
   const [compassNorthUp, setCompassNorthUp] = useState(false);
+  const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+
+  const toggleLayersMenu = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setLayersMenuOpen((v) => !v);
+    if (hapticsEnabled) void Haptics.selectionAsync();
+  };
   const [userCoords, setUserCoords] = useState<{
     latitude: number;
     longitude: number;
@@ -672,255 +680,180 @@ export default function MapScreen() {
         />
       </View>
 
-      {/* Top-right Liquid Glass controls: 3 separate circles (Search, Waypoint, GPS) + 1 unified pill (Layers) */}
-      {isLiquidGlassSupported ? (
-        <LiquidGlassContainerView spacing={6} style={styles.topControls}>
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
+      {/* Top-right Liquid Glass controls: 1 unified pill (Search, GPS, Bookmark) + 1 expandable icon-only Layers menu */}
+      {(() => {
+        const iconSize = isLiquidGlassSupported ? 20 : 18;
+        const primaryActions = (
+          <>
             <Pressable
               onPress={() => router.push('/location-search')}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
+              accessibilityLabel="Cerca località"
             >
-              <SymbolView name="magnifyingglass" size={21} tintColor="#FFFFFF" />
+              <SymbolView name="magnifyingglass" size={iconSize} tintColor="#FFFFFF" />
             </Pressable>
-          </LiquidGlassView>
-
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
+            <Pressable
+              onPress={() => void handleCenterGps()}
+              style={styles.pillBtn}
+              accessibilityLabel="Centra su posizione GPS"
+            >
+              <SymbolView name="location.fill" size={iconSize} tintColor="#FFFFFF" />
+            </Pressable>
             <Pressable
               onPress={() => {
                 setSpotName(activeLocation.label || '');
                 setSaveModalVisible(true);
               }}
-              style={styles.glassCirclePressable}
+              style={styles.pillBtn}
+              accessibilityLabel="Salva spot di volo"
             >
-              <SymbolView name="bookmark.fill" size={20} tintColor="#FFFFFF" />
+              <SymbolView name="bookmark.fill" size={iconSize - 1} tintColor="#FFFFFF" />
             </Pressable>
-          </LiquidGlassView>
+          </>
+        );
 
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.glassCircleBtn}
-          >
+        const layerButtons = (
+          <>
             <Pressable
-              onPress={() => void handleCenterGps()}
-              style={styles.glassCirclePressable}
+              onPress={toggleLayersMenu}
+              style={layersMenuOpen ? styles.pillBtn : styles.glassCirclePressable}
+              accessibilityLabel={layersMenuOpen ? 'Chiudi livelli mappa' : 'Apri livelli mappa'}
             >
-              <SymbolView name="location.fill" size={21} tintColor="#FFFFFF" />
+              <SymbolView
+                name={layersMenuOpen ? 'xmark' : 'square.3.layers.3d.top.filled'}
+                size={layersMenuOpen ? 16 : iconSize}
+                tintColor={layersMenuOpen ? 'rgba(255,255,255,0.75)' : '#FFFFFF'}
+              />
             </Pressable>
-          </LiquidGlassView>
 
-          {/* Unified Apple Maps-style Liquid Glass capsule for map layers */}
-          <LiquidGlassView
-            interactive
-            effect="regular"
-            colorScheme="dark"
-            style={styles.unifiedPillGlass}
-          >
-            <Pressable
-              onPress={() => {
-                setRfEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="antenna.radiowaves.left.and.right"
-                size={20}
-                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setRthEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="arrow.uturn.backward.circle.fill"
-                size={20}
-                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setWindVectorsEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="wind"
-                size={20}
-                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setSunOverlayEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="sun.max.fill"
-                size={20}
-                tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setRadarEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="cloud.rain.fill"
-                size={20}
-                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setHybridMap((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="globe.europe.africa.fill"
-                size={20}
-                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-          </LiquidGlassView>
-        </LiquidGlassContainerView>
-      ) : (
-        <View style={styles.topControls}>
-          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
-            <Pressable
-              onPress={() => router.push('/location-search')}
-              style={styles.glassCirclePressable}
-            >
-              <SymbolView name="magnifyingglass" size={18} tintColor="#FFFFFF" />
-            </Pressable>
-          </GlassCard>
+            {layersMenuOpen && (
+              <>
+                <View style={styles.pillDivider} />
+                <Pressable
+                  onPress={() => {
+                    setHybridMap((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Mappa satellitare"
+                >
+                  <SymbolView
+                    name="map.fill"
+                    size={iconSize}
+                    tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setRfEnabled((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Portata radio 3D"
+                >
+                  <SymbolView
+                    name="antenna.radiowaves.left.and.right"
+                    size={iconSize}
+                    tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setRthEnabled((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Area RTH sicuro"
+                >
+                  <SymbolView
+                    name="arrow.uturn.backward.circle.fill"
+                    size={iconSize}
+                    tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setWindVectorsEnabled((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Scie di vento"
+                >
+                  <SymbolView
+                    name="wind"
+                    size={iconSize}
+                    tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setSunOverlayEnabled((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Direzione sole"
+                >
+                  <SymbolView
+                    name="sun.max.fill"
+                    size={iconSize}
+                    tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setRadarEnabled((v) => !v);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={styles.pillBtn}
+                  accessibilityLabel="Radar pioggia live"
+                >
+                  <SymbolView
+                    name="cloud.rain.fill"
+                    size={iconSize}
+                    tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
+                  />
+                </Pressable>
+              </>
+            )}
+          </>
+        );
 
-          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
-            <Pressable
-              onPress={() => {
-                setSpotName(activeLocation.label || '');
-                setSaveModalVisible(true);
-              }}
-              style={styles.glassCirclePressable}
+        return isLiquidGlassSupported ? (
+          <LiquidGlassContainerView spacing={8} style={styles.topControls}>
+            <LiquidGlassView
+              interactive
+              effect="regular"
+              colorScheme="dark"
+              style={styles.unifiedPillGlass}
             >
-              <SymbolView name="bookmark.fill" size={17} tintColor="#FFFFFF" />
-            </Pressable>
-          </GlassCard>
+              {primaryActions}
+            </LiquidGlassView>
 
-          <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
-            <Pressable
-              onPress={() => void handleCenterGps()}
-              style={styles.glassCirclePressable}
+            <LiquidGlassView
+              interactive
+              effect="regular"
+              colorScheme="dark"
+              style={layersMenuOpen ? styles.unifiedPillGlass : styles.glassCircleBtn}
             >
-              <SymbolView name="location.fill" size={18} tintColor="#FFFFFF" />
-            </Pressable>
-          </GlassCard>
-
-          <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
-            <Pressable
-              onPress={() => {
-                setRfEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
+              {layerButtons}
+            </LiquidGlassView>
+          </LiquidGlassContainerView>
+        ) : (
+          <View style={styles.topControls}>
+            <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
+              {primaryActions}
+            </GlassCard>
+            <GlassCard
+              style={styles.pillStack}
+              contentStyle={
+                layersMenuOpen ? styles.pillStackContent : styles.circleFallbackContent
+              }
             >
-              <SymbolView
-                name="antenna.radiowaves.left.and.right"
-                size={18}
-                tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setRthEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="arrow.uturn.backward.circle.fill"
-                size={18}
-                tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setWindVectorsEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="wind"
-                size={18}
-                tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setSunOverlayEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="sun.max.fill"
-                size={18}
-                tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setRadarEnabled((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="cloud.rain.fill"
-                size={18}
-                tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setHybridMap((v) => !v);
-                if (hapticsEnabled) void Haptics.selectionAsync();
-              }}
-              style={styles.pillBtn}
-            >
-              <SymbolView
-                name="globe.europe.africa.fill"
-                size={18}
-                tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-              />
-            </Pressable>
-          </GlassCard>
-        </View>
-      )}
+              {layerButtons}
+            </GlassCard>
+          </View>
+        );
+      })()}
 
       {toast && (
         <View style={styles.toast}>
@@ -928,57 +861,23 @@ export default function MapScreen() {
         </View>
       )}
 
-      {/* Bottom floating telemetry card */}
+      {/* Bottom floating telemetry card — structured iOS 26 layout */}
       <View style={styles.bottomSheet}>
         <GlassCard contentStyle={styles.sheetContent}>
-          <View style={styles.sheetTop}>
-            <View style={styles.sheetInfo}>
+          {/* Row 1: Spot header + Flight verdict pill + D-Flight action */}
+          <View style={styles.sheetHeader}>
+            <View style={styles.sheetHeaderLeft}>
               <View style={styles.titleRow}>
                 <View style={[styles.dot, { backgroundColor: statusColor }]} />
                 <Text style={styles.spotTitle} numberOfLines={1}>
                   {activeLocation.label || formatCoords(activeLocation, 4)}
                 </Text>
               </View>
-
-              {rfEnabled && (
-                <Text style={styles.rfLine}>
-                  {rfLoading && !rfCoverage
-                    ? 'Calcolo portata radio 3D...'
-                    : rfCoverage
-                      ? `Radio 3D: ${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}${
-                          rfCoverage.blockedDirectionsCount > 0
-                            ? ` (${rfCoverage.blockedDirectionsCount} rilievi)`
-                            : ' (libero)'
-                        }`
-                      : 'Radio 3D n/d'}
-                </Text>
-              )}
-
-              {rthEnvelope && (
-                <Text style={styles.rthLine}>
-                  RTH sicuro: controvento {formatKm(rthEnvelope.upwindRangeM)} · a favore{' '}
-                  {formatKm(rthEnvelope.downwindRangeM)}
-                </Text>
-              )}
-
-              {solarOverlay && (
-                <Text style={styles.sunLine}>
-                  {solarOverlay.currentElev > 0
-                    ? `Sole ${Math.round(solarOverlay.currentAz)}° ${degreesToCompass(solarOverlay.currentAz)} (alt. ${Math.round(solarOverlay.currentElev)}°) · Alba ${solarOverlay.sunriseTime} · Tram. ${solarOverlay.sunsetTime}`
-                    : `Sole sotto orizzonte · Alba ${solarOverlay.sunriseTime} · Tram. ${solarOverlay.sunsetTime}`}
-                </Text>
-              )}
-
-              {radarEnabled && (
-                <Text style={styles.radarLine}>
-                  {radar
-                    ? `Radar pioggia live · ${new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}`
-                    : 'Carico radar pioggia live...'}
-                </Text>
-              )}
+              <Text style={styles.spotSubtitle} numberOfLines={1}>
+                {verdict
+                  ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'} · ${formatCoords(activeLocation, 3)}`
+                  : formatCoords(activeLocation, 4)}
+              </Text>
             </View>
 
             <LiquidGlassButton
@@ -987,17 +886,107 @@ export default function MapScreen() {
               borderRadius={RADIUS.pill}
               contentStyle={styles.dflightBtn}
             >
-              <SymbolView name="shield.checkered" size={15} tintColor="#FFFFFF" />
+              <SymbolView name="shield.checkered" size={14} tintColor="#FFFFFF" />
               <Text style={styles.dflightText}>D-Flight</Text>
             </LiquidGlassButton>
           </View>
 
+          {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
+          {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
+            <View style={styles.telemetryGrid}>
+              {rfEnabled && (
+                <View style={styles.telemetryTile}>
+                  <View style={styles.tileHeader}>
+                    <SymbolView
+                      name="antenna.radiowaves.left.and.right"
+                      size={12}
+                      tintColor="#30D158"
+                    />
+                    <Text style={styles.tileLabel}>RADIO 3D</Text>
+                  </View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {rfLoading && !rfCoverage
+                      ? 'Calcolo...'
+                      : rfCoverage
+                        ? `${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}`
+                        : 'N/D'}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    {rfCoverage
+                      ? rfCoverage.blockedDirectionsCount > 0
+                        ? `${rfCoverage.blockedDirectionsCount} rilievi`
+                        : 'Orizzonte libero'
+                      : 'Stima LOS'}
+                  </Text>
+                </View>
+              )}
+
+              {rthEnvelope && (
+                <View style={styles.telemetryTile}>
+                  <View style={styles.tileHeader}>
+                    <SymbolView
+                      name="arrow.uturn.backward.circle.fill"
+                      size={12}
+                      tintColor="#FF9F0A"
+                    />
+                    <Text style={styles.tileLabel}>RTH SICURO</Text>
+                  </View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {formatKm(rthEnvelope.upwindRangeM)} / {formatKm(rthEnvelope.downwindRangeM)}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    Contro / a favore
+                  </Text>
+                </View>
+              )}
+
+              {solarOverlay && (
+                <View style={styles.telemetryTile}>
+                  <View style={styles.tileHeader}>
+                    <SymbolView name="sun.max.fill" size={12} tintColor="#FFD60A" />
+                    <Text style={styles.tileLabel}>SOLE</Text>
+                  </View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {solarOverlay.currentElev > 0
+                      ? `${Math.round(solarOverlay.currentAz)}° ${degreesToCompass(solarOverlay.currentAz)} · ${Math.round(solarOverlay.currentElev)}°`
+                      : 'Sotto orizzonte'}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    {solarOverlay.sunriseTime} – {solarOverlay.sunsetTime}
+                  </Text>
+                </View>
+              )}
+
+              {radarEnabled && (
+                <View style={styles.telemetryTile}>
+                  <View style={styles.tileHeader}>
+                    <SymbolView name="cloud.rain.fill" size={12} tintColor="#64D2FF" />
+                    <Text style={styles.tileLabel}>RADAR LIVE</Text>
+                  </View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {radar
+                      ? new Date(radar.updatedAtMs).toLocaleTimeString('it-IT', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Carico...'}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    Precipitazioni
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* Row 3: Altitude selector */}
           <AnimatedAltitudeControl
             value={altitude}
             onChange={setAltitude}
             hapticsEnabled={hapticsEnabled}
           />
 
+          {/* Row 4: Saved spots quick chips */}
           {spots.length > 0 && (
             <ScrollView
               horizontal
@@ -1042,7 +1031,7 @@ export default function MapScreen() {
           )}
 
           <Text style={styles.disclaimer}>
-            Tieni premuto sulla mappa per spostare il punto · Verde = Radio 3D · Arancio = RTH sicuro.
+            Tieni premuto sulla mappa per spostare il punto di volo
           </Text>
         </GlassCard>
       </View>
@@ -1356,6 +1345,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pillDivider: {
+    width: 24,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    marginVertical: 2,
+  },
   toast: {
     position: 'absolute',
     top: 158,
@@ -1379,21 +1374,21 @@ const styles = StyleSheet.create({
   },
   sheetContent: {
     padding: SPACING.md,
-    gap: 7,
+    gap: 10,
   },
-  sheetTop: {
+  sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  sheetInfo: {
+  sheetHeaderLeft: {
     flex: 1,
     gap: 2,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
   },
   dot: {
     width: 9,
@@ -1405,22 +1400,50 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     flex: 1,
   },
-  rfLine: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#30D158',
+  spotSubtitle: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: COLORS.secondaryLabel,
+    paddingLeft: 16,
     fontVariant: ['tabular-nums'],
   },
-  rthLine: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#FF9F0A',
+  telemetryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  telemetryTile: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.11)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  tileHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  tileLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: COLORS.secondaryLabel,
+  },
+  tileValue: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
-  sunLine: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#FFD60A',
+  tileSub: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: COLORS.tertiaryLabel,
     fontVariant: ['tabular-nums'],
   },
   sunBadge: {
@@ -1451,12 +1474,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.65,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 0 },
-  },
-  radarLine: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64D2FF',
-    fontVariant: ['tabular-nums'],
   },
   dflightBtn: {
     gap: 6,
