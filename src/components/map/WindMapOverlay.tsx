@@ -13,9 +13,11 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 interface WindMapOverlayProps {
   /** Meteorological direction wind blows FROM (degrees, 0 = N, 90 = E) */
   windFromDeg: number;
-  /** Wind speed in km/h (controls particle drift speed) */
+  /** Wind speed in km/h (controls particle color, length, and drift speed) */
   windSpeedKmh: number;
-  /** Semantic accent color for the wind streaks */
+  /** Optional drone max wind limit in km/h used to scale color intensity (default 38) */
+  maxWindKmh?: number;
+  /** Optional explicit color override; when omitted, derived continuously from windSpeedKmh */
   color?: string;
   /** Screen-space X center of the active flight spot (px) */
   centerX: number;
@@ -23,6 +25,37 @@ interface WindMapOverlayProps {
   centerY: number;
   /** Screen-space diameter of the local wind zone (px), smoothly animated on zoom */
   diameterPx: number;
+}
+
+// Continuous wind-strength ramp: calm sky-blue -> green -> yellow -> orange -> red
+const WIND_COLOR_STOPS: readonly { t: number; rgb: readonly [number, number, number] }[] = [
+  { t: 0.0, rgb: [56, 189, 248] },   // #38BDF8 calm
+  { t: 0.32, rgb: [48, 209, 88] },   // #30D158 light/good
+  { t: 0.62, rgb: [255, 214, 10] },  // #FFD60A moderate/caution
+  { t: 0.84, rgb: [255, 159, 10] },  // #FF9F0A strong
+  { t: 1.0, rgb: [255, 69, 58] },    // #FF453A over limit
+];
+
+export function windSpeedToColor(
+  windSpeedKmh: number,
+  maxWindKmh = 38
+): string {
+  const denom = Math.max(15, maxWindKmh);
+  const ratio = Math.max(0, Math.min(1, windSpeedKmh / denom));
+
+  for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
+    const a = WIND_COLOR_STOPS[i];
+    const b = WIND_COLOR_STOPS[i + 1];
+    if (ratio <= b.t) {
+      const local = (ratio - a.t) / Math.max(0.0001, b.t - a.t);
+      const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
+      const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
+      const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
+      return `rgb(${r},${g},${bl})`;
+    }
+  }
+  const last = WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
+  return `rgb(${last[0]},${last[1]},${last[2]})`;
 }
 
 interface NeedleSpec {
@@ -47,10 +80,10 @@ const STATIC_NEEDLES: readonly NeedleSpec[] = Array.from(
     laneFrac: (i + 0.5) / NEEDLE_COUNT,
     startFrac: 0.22 + ((i * 0.61803398875) % 0.72),
     length: 30 + (i % 4) * 8,
-    thickness: i % 3 === 0 ? 2.1 : 1.5,
+    thickness: i % 3 === 0 ? 2.6 : 1.9,
     durationFactor: 0.85 + (i % 4) * 0.1,
     delayFrac: (i * 0.173) % 1,
-    opacity: i % 3 === 0 ? 0.9 : 0.65,
+    opacity: i % 3 === 0 ? 0.95 : 0.75,
   })
 );
 
@@ -58,10 +91,12 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
   spec,
   color,
   baseDuration,
+  lengthScale,
 }: {
   spec: NeedleSpec;
   color: string;
   baseDuration: number;
+  lengthScale: number;
 }) {
   const progress = useSharedValue(0);
 
@@ -82,6 +117,7 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
 
   const startY = spec.startFrac * BASE_SIZE;
   const travel = BASE_SIZE * 0.62;
+  const streakLen = Math.round(spec.length * lengthScale);
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.get();
@@ -99,11 +135,12 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
     <Animated.View
       style={[styles.particle, { left: spec.laneFrac * BASE_SIZE }, animStyle]}
     >
-      <Svg width={Math.ceil(spec.thickness + 2)} height={spec.length}>
+      <Svg width={Math.ceil(spec.thickness + 2)} height={streakLen}>
         <Defs>
           <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
-            <Stop offset="0.38" stopColor={color} stopOpacity="0.85" />
+            <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.65" />
+            <Stop offset="0.16" stopColor={color} stopOpacity="1" />
+            <Stop offset="0.68" stopColor={color} stopOpacity="0.55" />
             <Stop offset="1" stopColor={color} stopOpacity="0" />
           </LinearGradient>
         </Defs>
@@ -111,7 +148,7 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
           x={1}
           y={0}
           width={spec.thickness}
-          height={spec.length}
+          height={streakLen}
           rx={spec.thickness / 2}
           fill={`url(#${gradId})`}
         />
@@ -124,19 +161,24 @@ const WindStreakParticle = React.memo(function WindStreakParticle({
  * Geographically anchored animated wind flow zone around the active flight spot.
  * Uses a fixed 320×320 particle canvas scaled & translated smoothly via Reanimated
  * so zooming/panning glides smoothly with ZERO particle resets and NO full-screen color wash.
+ * Streak color, length, and drift speed scale continuously with wind speed.
  */
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
   windSpeedKmh,
-  color = '#64D2FF',
+  maxWindKmh = 38,
+  color,
   centerX,
   centerY,
   diameterPx,
 }: WindMapOverlayProps) {
   const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
-  const speedBucket =
-    windSpeedKmh >= 35 ? 3 : windSpeedKmh >= 22 ? 2 : windSpeedKmh >= 12 ? 1 : 0;
-  const baseDuration = [2900, 2200, 1650, 1200][speedBucket];
+  const clampedKmh = Math.max(2, Math.min(60, windSpeedKmh));
+  // Smooth continuous drift duration: ~4.2s at 2 km/h -> ~2.1s at 16 km/h -> ~1.1s at 35 km/h -> ~0.64s at 60 km/h
+  const baseDuration =
+    Math.round(4600 / (1 + Math.pow(clampedKmh / 14, 1.25)) / 50) * 50;
+  const lengthScale = 0.75 + Math.min(0.65, clampedKmh / 55);
+  const resolvedColor = color ?? windSpeedToColor(windSpeedKmh, maxWindKmh);
 
   const targetScale = Math.max(0.12, Math.min(1.65, diameterPx / BASE_SIZE));
   const targetOpacity = diameterPx < 24 ? 0 : 1;
@@ -185,8 +227,9 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
             <WindStreakParticle
               key={spec.id}
               spec={spec}
-              color={color}
+              color={resolvedColor}
               baseDuration={baseDuration}
+              lengthScale={lengthScale}
             />
           ))}
         </Animated.View>

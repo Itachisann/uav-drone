@@ -35,7 +35,10 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { MapWindCompass } from '@/components/map/MapWindCompass';
-import { WindMapOverlay } from '@/components/map/WindMapOverlay';
+import {
+  WindMapOverlay,
+  windSpeedToColor,
+} from '@/components/map/WindMapOverlay';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
@@ -233,19 +236,14 @@ export default function MapScreen() {
   const wind = currentHour?.wind[altitude];
 
   const windColor = useMemo(() => {
-    if (!wind?.speedKmh) return '#64D2FF';
-    const gst = wind.gustKmh ?? wind.speedKmh;
-    if (gst >= limits.maxGustKmh || wind.speedKmh >= limits.maxWindKmh) {
-      return STATUS_COLORS.NO_GO.solid;
-    }
-    if (
-      gst >= limits.maxGustKmh * limits.cautionRatio ||
-      wind.speedKmh >= limits.maxWindKmh * limits.cautionRatio
-    ) {
-      return STATUS_COLORS.CAUTION.solid;
-    }
-    return '#64D2FF';
-  }, [wind, limits]);
+    if (wind?.speedKmh == null) return windSpeedToColor(0, limits.maxWindKmh);
+    const gustEquiv =
+      wind.gustKmh != null && limits.maxGustKmh > 0
+        ? wind.gustKmh * (limits.maxWindKmh / limits.maxGustKmh)
+        : 0;
+    const effectiveKmh = Math.max(wind.speedKmh, gustEquiv);
+    return windSpeedToColor(effectiveKmh, limits.maxWindKmh);
+  }, [wind, limits.maxWindKmh, limits.maxGustKmh]);
 
   // Project activeLocation + 1200 m radius to screen pixels (animated smoothly in WindMapOverlay)
   const windZoneScreen = useMemo(() => {
@@ -581,6 +579,7 @@ export default function MapScreen() {
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
+          maxWindKmh={limits.maxWindKmh}
           color={windColor}
           centerX={windZoneScreen.centerX}
           centerY={windZoneScreen.centerY}
