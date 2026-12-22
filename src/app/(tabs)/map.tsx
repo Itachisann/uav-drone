@@ -185,7 +185,7 @@ export default function MapScreen() {
     return {
       height: p * bodyHeightSV.get(),
       opacity: Math.max(0, Math.min(1, (p - 0.12) / 0.88)),
-      marginTop: p * 10,
+      marginTop: p * 7,
     };
   });
 
@@ -1155,10 +1155,6 @@ export default function MapScreen() {
                         ))}
                       </ScrollView>
                     )}
-
-                    <Text style={styles.disclaimer}>
-                      Tieni premuto sulla mappa per spostare il punto di volo
-                    </Text>
                   </View>
                 </Animated.View>
               </View>
@@ -1513,8 +1509,8 @@ const styles = StyleSheet.create({
   },
   bottomSheet: {
     position: 'absolute',
-    left: SPACING.md,
-    right: SPACING.md,
+    left: 22,
+    right: 22,
     bottom: 98,
     overflow: 'hidden',
   },
@@ -1526,14 +1522,14 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   sheetContent: {
-    paddingHorizontal: SPACING.md,
-    paddingTop: 7,
-    paddingBottom: 12,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
   sheetGrabberWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 3,
+    paddingVertical: 2,
     marginBottom: 4,
   },
   sheetGrabber: {
@@ -1550,7 +1546,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    gap: 10,
+    gap: 7,
   },
   altPill: {
     paddingHorizontal: 7,
@@ -1571,7 +1567,7 @@ const styles = StyleSheet.create({
   },
   sheetHeaderLeft: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   titleRow: {
     flexDirection: 'row',
@@ -1589,7 +1585,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   spotSubtitle: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '500',
     color: COLORS.secondaryLabel,
     paddingLeft: 16,
@@ -1598,38 +1594,38 @@ const styles = StyleSheet.create({
   telemetryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   telemetryTile: {
     flexGrow: 1,
     flexBasis: '46%',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.11)',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 2,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 11,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    gap: 1,
   },
   tileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   tileLabel: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    letterSpacing: 0.35,
     color: COLORS.secondaryLabel,
   },
   tileValue: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '700',
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
   tileSub: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '500',
     color: COLORS.tertiaryLabel,
     fontVariant: ['tabular-nums'],
