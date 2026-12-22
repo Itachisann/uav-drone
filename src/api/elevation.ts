@@ -97,7 +97,7 @@ export async function fetchElevationsM(
   try {
     const out: number[] = [];
     for (let i = 0; i < chunks.length; i++) {
-      if (i > 0) await sleep(350, signal);
+      if (i > 0) await sleep(80, signal);
       const elevs = await fetchOpenMeteoChunk(chunks[i], signal);
       out.push(...elevs);
     }
