@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -115,9 +114,8 @@ export default function MapScreen() {
   const sheetStartProgressSV = useSharedValue(0);
   const bodyHeightSV = useSharedValue(230);
 
-  const toggleLayersMenu = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setLayersMenuOpen((v) => !v);
+  const openLayersSheet = () => {
+    setLayersMenuOpen(true);
     if (hapticsEnabled) void Haptics.selectionAsync();
   };
 
@@ -759,7 +757,7 @@ export default function MapScreen() {
         />
       </View>
 
-      {/* Top-right Liquid Glass controls: 1 unified pill (Search, GPS, Bookmark) + 1 expandable icon-only Layers menu */}
+      {/* Top-right Liquid Glass controls: 1 unified pill (Search, GPS, Bookmark) + 1 map layers sheet trigger */}
       {(() => {
         const iconSize = isLiquidGlassSupported ? 20 : 18;
         const primaryActions = (
@@ -791,110 +789,14 @@ export default function MapScreen() {
           </>
         );
 
-        const layerButtons = (
-          <>
-            <Pressable
-              onPress={toggleLayersMenu}
-              style={layersMenuOpen ? styles.pillBtn : styles.glassCirclePressable}
-              accessibilityLabel={layersMenuOpen ? 'Chiudi livelli mappa' : 'Apri livelli mappa'}
-            >
-              <SymbolView
-                name={layersMenuOpen ? 'xmark' : 'square.3.layers.3d.top.filled'}
-                size={layersMenuOpen ? 16 : iconSize}
-                tintColor={layersMenuOpen ? 'rgba(255,255,255,0.75)' : '#FFFFFF'}
-              />
-            </Pressable>
-
-            {layersMenuOpen && (
-              <>
-                <View style={styles.pillDivider} />
-                <Pressable
-                  onPress={() => {
-                    setHybridMap((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Mappa satellitare"
-                >
-                  <SymbolView
-                    name="map.fill"
-                    size={iconSize}
-                    tintColor={hybridMap ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setRfEnabled((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Portata radio 3D"
-                >
-                  <SymbolView
-                    name="antenna.radiowaves.left.and.right"
-                    size={iconSize}
-                    tintColor={rfEnabled ? '#30D158' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setRthEnabled((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Area RTH sicuro"
-                >
-                  <SymbolView
-                    name="arrow.uturn.backward.circle.fill"
-                    size={iconSize}
-                    tintColor={rthEnabled ? '#FF9F0A' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setWindVectorsEnabled((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Scie di vento"
-                >
-                  <SymbolView
-                    name="wind"
-                    size={iconSize}
-                    tintColor={windVectorsEnabled ? '#64D2FF' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setSunOverlayEnabled((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Direzione sole"
-                >
-                  <SymbolView
-                    name="sun.max.fill"
-                    size={iconSize}
-                    tintColor={sunOverlayEnabled ? '#FFD60A' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setRadarEnabled((v) => !v);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                  style={styles.pillBtn}
-                  accessibilityLabel="Radar pioggia live"
-                >
-                  <SymbolView
-                    name="cloud.rain.fill"
-                    size={iconSize}
-                    tintColor={radarEnabled ? '#0A84FF' : 'rgba(255,255,255,0.55)'}
-                  />
-                </Pressable>
-              </>
-            )}
-          </>
+        const layersTrigger = (
+          <Pressable
+            onPress={openLayersSheet}
+            style={styles.glassCirclePressable}
+            accessibilityLabel="Apri livelli mappa"
+          >
+            <SymbolView name="map.fill" size={iconSize} tintColor="#FFFFFF" />
+          </Pressable>
         );
 
         return isLiquidGlassSupported ? (
@@ -912,9 +814,9 @@ export default function MapScreen() {
               interactive
               effect="regular"
               colorScheme="dark"
-              style={layersMenuOpen ? styles.unifiedPillGlass : styles.glassCircleBtn}
+              style={styles.glassCircleBtn}
             >
-              {layerButtons}
+              {layersTrigger}
             </LiquidGlassView>
           </LiquidGlassContainerView>
         ) : (
@@ -922,13 +824,8 @@ export default function MapScreen() {
             <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
               {primaryActions}
             </GlassCard>
-            <GlassCard
-              style={styles.pillStack}
-              contentStyle={
-                layersMenuOpen ? styles.pillStackContent : styles.circleFallbackContent
-              }
-            >
-              {layerButtons}
+            <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
+              {layersTrigger}
             </GlassCard>
           </View>
         );
@@ -1176,6 +1073,235 @@ export default function MapScreen() {
           })()}
         </Animated.View>
       </GestureDetector>
+
+      {/* Apple Maps iOS 26-style floating Liquid Glass "Livelli mappa" sheet */}
+      <Modal
+        visible={layersMenuOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setLayersMenuOpen(false)}
+      >
+        <View style={styles.layersModalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setLayersMenuOpen(false)}
+          />
+
+          {(() => {
+            const layerItems = [
+              {
+                key: 'rf',
+                label: 'Portata radio 3D',
+                sub: 'Copertura segnale e rilievi',
+                icon: 'antenna.radiowaves.left.and.right' as const,
+                color: '#30D158',
+                active: rfEnabled,
+                onToggle: () => setRfEnabled((v) => !v),
+              },
+              {
+                key: 'rth',
+                label: 'Area RTH sicuro',
+                sub: 'Rientro controvento e a favore',
+                icon: 'arrow.uturn.backward.circle.fill' as const,
+                color: '#FF9F0A',
+                active: rthEnabled,
+                onToggle: () => setRthEnabled((v) => !v),
+              },
+              {
+                key: 'wind',
+                label: 'Scie di vento',
+                sub: 'Flusso e intensità del vento',
+                icon: 'wind' as const,
+                color: '#64D2FF',
+                active: windVectorsEnabled,
+                onToggle: () => setWindVectorsEnabled((v) => !v),
+              },
+              {
+                key: 'sun',
+                label: 'Direzione sole',
+                sub: 'Azimut live, alba e tramonto',
+                icon: 'sun.max.fill' as const,
+                color: '#FFD60A',
+                active: sunOverlayEnabled,
+                onToggle: () => setSunOverlayEnabled((v) => !v),
+              },
+              {
+                key: 'radar',
+                label: 'Radar pioggia live',
+                sub: 'Precipitazioni in tempo reale',
+                icon: 'cloud.rain.fill' as const,
+                color: '#0A84FF',
+                active: radarEnabled,
+                onToggle: () => setRadarEnabled((v) => !v),
+              },
+            ];
+
+            const sheetInner = (
+              <View style={styles.layersSheetInner}>
+                {/* Header: bold title + circular Liquid Glass close button */}
+                <View style={styles.layersHeader}>
+                  <Text style={styles.layersTitle}>Modalità mappa</Text>
+                  {isLiquidGlassSupported ? (
+                    <LiquidGlassView
+                      interactive
+                      effect="regular"
+                      colorScheme="dark"
+                      style={styles.layersCloseCircle}
+                    >
+                      <Pressable
+                        onPress={() => setLayersMenuOpen(false)}
+                        style={styles.layersClosePressable}
+                        accessibilityLabel="Chiudi livelli mappa"
+                      >
+                        <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
+                      </Pressable>
+                    </LiquidGlassView>
+                  ) : (
+                    <Pressable
+                      onPress={() => setLayersMenuOpen(false)}
+                      style={[styles.layersCloseCircle, styles.layersCloseFallback]}
+                    >
+                      <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
+                    </Pressable>
+                  )}
+                </View>
+
+                {/* Map style segmented pill selector (Standard vs Satellite) */}
+                <View style={styles.mapModeRow}>
+                  <Pressable
+                    onPress={() => {
+                      setHybridMap(false);
+                      if (hapticsEnabled) void Haptics.selectionAsync();
+                    }}
+                    style={[
+                      styles.mapModeCard,
+                      !hybridMap && styles.mapModeCardActive,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.mapModeIconWrap,
+                        !hybridMap && styles.mapModeIconWrapActive,
+                      ]}
+                    >
+                      <SymbolView
+                        name="map.fill"
+                        size={24}
+                        tintColor={!hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.mapModeLabel,
+                        !hybridMap && styles.mapModeLabelActive,
+                      ]}
+                    >
+                      Esplora
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      setHybridMap(true);
+                      if (hapticsEnabled) void Haptics.selectionAsync();
+                    }}
+                    style={[
+                      styles.mapModeCard,
+                      hybridMap && styles.mapModeCardActive,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.mapModeIconWrap,
+                        hybridMap && styles.mapModeIconWrapActive,
+                      ]}
+                    >
+                      <SymbolView
+                        name="globe.europe.africa.fill"
+                        size={24}
+                        tintColor={hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.mapModeLabel,
+                        hybridMap && styles.mapModeLabelActive,
+                      ]}
+                    >
+                      Satellite
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Grouped flight layers section (Apple Maps iOS 26 style) */}
+                <Text style={styles.layersSectionTitle}>Livelli di volo</Text>
+                <View style={styles.layersListCard}>
+                  {layerItems.map((item, idx) => (
+                    <React.Fragment key={item.key}>
+                      {idx > 0 && <View style={styles.layersRowDivider} />}
+                      <Pressable
+                        onPress={() => {
+                          item.onToggle();
+                          if (hapticsEnabled) void Haptics.selectionAsync();
+                        }}
+                        style={styles.layersRow}
+                      >
+                        <View
+                          style={[
+                            styles.layersBadge,
+                            {
+                              backgroundColor: item.active
+                                ? item.color
+                                : 'rgba(255, 255, 255, 0.12)',
+                            },
+                          ]}
+                        >
+                          <SymbolView
+                            name={item.icon}
+                            size={15}
+                            tintColor={
+                              item.active ? '#FFFFFF' : 'rgba(255, 255, 255, 0.55)'
+                            }
+                          />
+                        </View>
+                        <View style={styles.layersRowText}>
+                          <Text style={styles.layersRowTitle}>{item.label}</Text>
+                          <Text style={styles.layersRowSub}>{item.sub}</Text>
+                        </View>
+                        {item.active && (
+                          <SymbolView
+                            name="checkmark"
+                            size={15}
+                            tintColor="#0A84FF"
+                            weight="semibold"
+                          />
+                        )}
+                      </Pressable>
+                    </React.Fragment>
+                  ))}
+                </View>
+              </View>
+            );
+
+            return isLiquidGlassSupported ? (
+              <LiquidGlassView
+                effect="regular"
+                colorScheme="dark"
+                style={styles.layersSheetGlass}
+              >
+                {sheetInner}
+              </LiquidGlassView>
+            ) : (
+              <GlassCard
+                style={styles.layersSheetGlass}
+                contentStyle={styles.sheetFallbackInner}
+              >
+                {sheetInner}
+              </GlassCard>
+            );
+          })()}
+        </View>
+      </Modal>
 
       {/* Save spot modal — modern iOS 26 Liquid Glass sheet */}
       <Modal
@@ -1818,5 +1944,136 @@ const styles = StyleSheet.create({
   },
   modalSaveTextDisabled: {
     color: 'rgba(255, 255, 255, 0.45)',
+  },
+  layersModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 14,
+    paddingBottom: 26,
+    backgroundColor: 'rgba(4, 8, 16, 0.36)',
+  },
+  layersSheetGlass: {
+    width: '100%',
+    borderRadius: 34,
+    overflow: 'hidden',
+  },
+  layersSheetInner: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 20,
+  },
+  layersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  layersTitle: {
+    fontSize: 21,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    color: '#FFFFFF',
+  },
+  layersCloseCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+  },
+  layersClosePressable: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  layersCloseFallback: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapModeRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 18,
+  },
+  mapModeCard: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 2,
+    borderColor: 'transparent',
+    gap: 6,
+  },
+  mapModeCardActive: {
+    backgroundColor: 'rgba(10, 132, 255, 0.16)',
+    borderColor: '#0A84FF',
+  },
+  mapModeIconWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapModeIconWrapActive: {
+    backgroundColor: '#0A84FF',
+  },
+  mapModeLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.7)',
+  },
+  mapModeLabelActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  layersSectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    marginBottom: 8,
+    paddingLeft: 2,
+  },
+  layersListCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  layersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12,
+  },
+  layersRowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    marginLeft: 58,
+  },
+  layersBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  layersRowText: {
+    flex: 1,
+    gap: 1,
+  },
+  layersRowTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  layersRowSub: {
+    fontSize: 11.5,
+    color: 'rgba(255, 255, 255, 0.58)',
   },
 });
