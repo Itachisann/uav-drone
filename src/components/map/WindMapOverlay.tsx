@@ -75,11 +75,11 @@ const STATIC_NEEDLES: readonly NeedleSpec[] = Array.from(
     id: i,
     laneFrac: (i + 0.5) / NEEDLE_COUNT,
     startFrac: 0.22 + ((i * 0.61803398875) % 0.72),
-    length: 30 + (i % 4) * 8,
-    thickness: i % 3 === 0 ? 2.6 : 1.9,
+    length: 40 + (i % 4) * 10,
+    thickness: i % 3 === 0 ? 3.5 : 2.6,
     durationFactor: 0.85 + (i % 4) * 0.1,
     delayFrac: (i * 0.173) % 1,
-    opacity: i % 3 === 0 ? 0.95 : 0.75,
+    opacity: i % 3 === 0 ? 0.98 : 0.82,
   })
 );
 

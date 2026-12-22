@@ -518,7 +518,7 @@ export default function MapScreen() {
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
         <Marker
-          key={`pin-${altitude}-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${String(statusColor)}`}
+          key={`pin-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${windColor}-${degreesToCompass(wind?.directionDeg ?? null)}`}
           coordinate={{
             latitude: activeLocation.latitude,
             longitude: activeLocation.longitude,
@@ -531,11 +531,11 @@ export default function MapScreen() {
             <View
               style={[
                 styles.windPinBubble,
-                { borderColor: '#FFFFFF', backgroundColor: statusColor as string },
+                { borderColor: '#FFFFFF', backgroundColor: windColor },
               ]}
             >
               <Text style={styles.windPinDir}>
-                {degreesToCompass(wind?.directionDeg ?? null)} · {altitude}m
+                {degreesToCompass(wind?.directionDeg ?? null)}
               </Text>
               <View style={styles.windPinRow}>
                 <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
@@ -585,7 +585,7 @@ export default function MapScreen() {
       <View style={styles.topLeftCompass}>
         <MapWindCompass
           windFromDeg={wind?.directionDeg ?? null}
-          windColor={windColor}
+          windColor="#64D2FF"
           northUp={compassNorthUp}
           onPress={() => {
             const next = !compassNorthUp;
