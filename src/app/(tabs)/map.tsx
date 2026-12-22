@@ -23,13 +23,6 @@ import MapView, {
   UrlTile,
   type Region,
 } from 'react-native-maps';
-import Svg, {
-  Circle as SvgCircle,
-  Defs,
-  LinearGradient as SvgLinearGradient,
-  Path,
-  Stop,
-} from 'react-native-svg';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -68,7 +61,6 @@ import {
   type AltitudeAGL,
 } from '@/domain';
 import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
-import { useDeviceHeading } from '@/hooks/useDeviceHeading';
 import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
@@ -298,64 +290,6 @@ export default function MapScreen() {
   const sheetRadiusAnimStyle = useAnimatedStyle(() => ({
     borderRadius: 28 - expandProgressSV.get() * 4,
   }));
-  const [userCoords, setUserCoords] = useState<{
-    latitude: number;
-    longitude: number;
-  } | null>(null);
-  const { headingDeg, unwrappedHeadingSV } = useDeviceHeading();
-  const mapHeadingSV = useSharedValue(0);
-
-  useEffect(() => {
-    let active = true;
-    let sub: Location.LocationSubscription | null = null;
-
-    async function startWatch() {
-      try {
-        const perm = await Location.getForegroundPermissionsAsync();
-        if (perm.status !== 'granted' || !active) return;
-
-        const last = await Location.getLastKnownPositionAsync();
-        if (active && last) {
-          setUserCoords((prev) =>
-            prev ?? {
-              latitude: last.coords.latitude,
-              longitude: last.coords.longitude,
-            }
-          );
-        }
-
-        sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.Balanced,
-            distanceInterval: 3,
-            timeInterval: 2000,
-          },
-          (pos) => {
-            if (!active) return;
-            setUserCoords({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-            });
-          }
-        );
-      } catch {
-        // Ignore GPS errors gracefully
-      }
-    }
-
-    void startWatch();
-
-    return () => {
-      active = false;
-      sub?.remove();
-    };
-  }, []);
-
-  const gpsBeamAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { rotate: `${unwrappedHeadingSV.get() - mapHeadingSV.get()}deg` },
-    ],
-  }));
 
   const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
   const [mapRegion, setMapRegion] = useState<Region>({
@@ -439,10 +373,6 @@ export default function MapScreen() {
       }
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
-      });
-      setUserCoords({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
       });
       mapRef.current?.animateCamera(
         {
@@ -602,20 +532,10 @@ export default function MapScreen() {
         ref={mapRef}
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
-        showsUserLocation={false}
+        showsUserLocation
         showsCompass={false}
         initialRegion={mapRegion}
-        onRegionChangeComplete={(reg) => {
-          setMapRegion(reg);
-          mapRef.current
-            ?.getCamera()
-            .then((cam) => {
-              if (typeof cam.heading === 'number') {
-                mapHeadingSV.set(cam.heading);
-              }
-            })
-            .catch(() => undefined);
-        }}
+        onRegionChangeComplete={(reg) => setMapRegion(reg)}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -722,61 +642,6 @@ export default function MapScreen() {
             description={liveStationPin.description}
             pinColor="#FF9F0A"
           />
-        )}
-
-        {/* Live GPS blue dot + directional heading beam showing where the iPhone points */}
-        {userCoords && (
-          <Marker
-            coordinate={userCoords}
-            anchor={{ x: 0.5, y: 0.5 }}
-            centerOffset={{ x: 0, y: 0 }}
-            zIndex={1}
-            pointerEvents="none"
-          >
-            <View style={{ width: 92, height: 92, alignItems: 'center', justifyContent: 'center' }}>
-              {headingDeg != null && (
-                <Animated.View
-                  style={[
-                    {
-                      position: 'absolute',
-                      width: 92,
-                      height: 92,
-                    },
-                    gpsBeamAnimStyle,
-                  ]}
-                >
-                  <Svg width={92} height={92} viewBox="0 0 92 92">
-                    <Defs>
-                      <SvgLinearGradient id="gpsBeam" x1="0.5" y1="0" x2="0.5" y2="1">
-                        <Stop offset="0" stopColor="#0A84FF" stopOpacity="0.06" />
-                        <Stop offset="1" stopColor="#0A84FF" stopOpacity="0.78" />
-                      </SvgLinearGradient>
-                    </Defs>
-                    <Path
-                      d="M 46 46 L 20 4 A 44 44 0 0 1 72 4 Z"
-                      fill="url(#gpsBeam)"
-                    />
-                  </Svg>
-                </Animated.View>
-              )}
-              <Svg width={32} height={32} viewBox="0 0 32 32">
-                <SvgCircle
-                  cx={16}
-                  cy={16}
-                  r={14}
-                  fill="rgba(10, 132, 255, 0.24)"
-                />
-                <SvgCircle
-                  cx={16}
-                  cy={16}
-                  r={8}
-                  fill="#0A84FF"
-                  stroke="#FFFFFF"
-                  strokeWidth={2.5}
-                />
-              </Svg>
-            </View>
-          </Marker>
         )}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
