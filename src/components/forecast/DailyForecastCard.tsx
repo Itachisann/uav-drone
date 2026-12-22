@@ -8,16 +8,16 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   wmoToSymbolAndColor,
   type AltitudeAGL,
   type FlightLimits,
-  type FlightStatus,
   type HourlyPoint,
   type WindUnit,
 } from '@/domain';
-import { COLORS, RADIUS, STATUS_COLORS } from '@/theme';
+import { COLORS, RADIUS } from '@/theme';
 
 interface DailyForecastCardProps {
   hourly: readonly HourlyPoint[];
@@ -28,9 +28,9 @@ interface DailyForecastCardProps {
   onSelectDay: (dateIso: string, middayEpochMs: number) => void;
 }
 
-interface StatusSegment {
-  status: FlightStatus;
-  count: number;
+interface GradientStop {
+  offset: number;
+  color: string;
 }
 
 interface DaySummary {
@@ -40,43 +40,114 @@ interface DaySummary {
   middayEpochMs: number;
   repWeatherCode: number | null;
   maxRainPct: number;
-  segments: StatusSegment[];
+  gradientStops: GradientStop[];
 }
 
 const PAD = 4;
 
-function classifyHourStatus(
+// Semantic flight colors: GO (#30D158) -> CAUTION (#FFD60A) -> NO_GO (#FF453A)
+const RGB_GO: readonly [number, number, number] = [48, 209, 88];
+const RGB_CAUTION: readonly [number, number, number] = [255, 214, 10];
+const RGB_NO_GO: readonly [number, number, number] = [255, 69, 58];
+
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number
+): string {
+  const c = Math.max(0, Math.min(1, t));
+  const r = Math.round(a[0] + (b[0] - a[0]) * c);
+  const g = Math.round(a[1] + (b[1] - a[1]) * c);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * c);
+  return `rgb(${r},${g},${bl})`;
+}
+
+function severityToColor(severity: number): string {
+  const s = Math.max(0, Math.min(1, severity));
+  if (s <= 0.5) {
+    return lerpRgb(RGB_GO, RGB_CAUTION, s * 2);
+  }
+  return lerpRgb(RGB_CAUTION, RGB_NO_GO, (s - 0.5) * 2);
+}
+
+function computeHourSeverity(
   h: HourlyPoint,
   altitude: AltitudeAGL,
   limits: FlightLimits
-): FlightStatus {
+): number {
   const w = h.wind[altitude];
   const speed = w?.speedKmh ?? 0;
   const gust = w?.gustKmh ?? 0;
   const rainPct = h.precipitationProbabilityPct ?? 0;
   const rainMm = h.precipitationMm ?? 0;
 
-  if (
-    gust >= limits.maxGustKmh ||
-    speed >= limits.maxWindKmh ||
-    rainMm >= 2.0
-  ) {
-    return 'NO_GO';
+  const windRatio = limits.maxWindKmh > 0 ? speed / limits.maxWindKmh : 0;
+  const gustRatio = limits.maxGustKmh > 0 ? gust / limits.maxGustKmh : 0;
+  const peakRatio = Math.max(windRatio, gustRatio);
+
+  const cautionStart = Math.max(0.1, limits.cautionRatio * 0.8);
+  const cautionMid = Math.max(cautionStart + 0.05, limits.cautionRatio);
+
+  let windSev = 0;
+  if (peakRatio >= 1) {
+    windSev = 1;
+  } else if (peakRatio >= cautionMid) {
+    windSev = 0.5 + ((peakRatio - cautionMid) / (1 - cautionMid)) * 0.5;
+  } else if (peakRatio > cautionStart) {
+    windSev = ((peakRatio - cautionStart) / (cautionMid - cautionStart)) * 0.5;
   }
-  if (
-    gust >= limits.maxGustKmh * limits.cautionRatio ||
-    speed >= limits.maxWindKmh * limits.cautionRatio ||
-    rainPct >= 50 ||
-    rainMm >= 0.5
-  ) {
-    return 'CAUTION';
+
+  let rainSev = 0;
+  if (rainMm >= 2.0) {
+    rainSev = 1;
+  } else if (rainMm >= 0.5) {
+    rainSev = 0.5 + ((rainMm - 0.5) / 1.5) * 0.5;
+  } else if (rainPct >= 50) {
+    rainSev = 0.5 + Math.min(0.4, ((rainPct - 50) / 50) * 0.4);
+  } else if (rainPct >= 30) {
+    rainSev = ((rainPct - 30) / 20) * 0.5;
   }
-  return 'GO';
+
+  return Math.max(windSev, rainSev);
+}
+
+function buildDayGradientStops(
+  items: readonly HourlyPoint[],
+  altitude: AltitudeAGL,
+  limits: FlightLimits
+): GradientStop[] {
+  if (items.length === 0) {
+    return [
+      { offset: 0, color: severityToColor(0) },
+      { offset: 1, color: severityToColor(0) },
+    ];
+  }
+  if (items.length === 1) {
+    const c = severityToColor(computeHourSeverity(items[0], altitude, limits));
+    return [
+      { offset: 0, color: c },
+      { offset: 1, color: c },
+    ];
+  }
+
+  const raw = items.map((h) => computeHourSeverity(h, altitude, limits));
+  // Light neighbor smoothing so color transitions across hours look silky & gradual
+  const smoothed = raw.map((val, i) => {
+    if (i === 0) return val * 0.75 + raw[1] * 0.25;
+    if (i === raw.length - 1) return val * 0.75 + raw[i - 1] * 0.25;
+    return raw[i - 1] * 0.2 + val * 0.6 + raw[i + 1] * 0.2;
+  });
+
+  const lastIdx = smoothed.length - 1;
+  return smoothed.map((sev, i) => ({
+    offset: i / lastIdx,
+    color: severityToColor(sev),
+  }));
 }
 
 /**
  * Compact unified 7-day frosted slider bar with smooth sliding glass highlight
- * and 24h proportional GO/CAUTION/NO_GO flight status bars.
+ * and 24h gradual GO/CAUTION/NO_GO flight status gradient bars.
  */
 export const DailyForecastCard = React.memo(function DailyForecastCard({
   hourly,
@@ -122,17 +193,7 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
         }
       }
 
-      // Build proportional 24h chronological status segments across all hours of the day
-      const segments: StatusSegment[] = [];
-      for (const h of items) {
-        const st = classifyHourStatus(h, altitude, limits);
-        const last = segments[segments.length - 1];
-        if (last && last.status === st) {
-          last.count += 1;
-        } else {
-          segments.push({ status: st, count: 1 });
-        }
-      }
+      const gradientStops = buildDayGradientStops(items, altitude, limits);
 
       out.push({
         date,
@@ -141,7 +202,7 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
         middayEpochMs: midday.epochMs,
         repWeatherCode: midday.weatherCode,
         maxRainPct: Math.round(maxRain),
-        segments,
+        gradientStops,
       });
     }
 
@@ -197,6 +258,7 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
         {summaries.map((day) => {
           const isSelected = day.date === selectedDate;
           const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
+          const gradId = `day-status-${day.date}`;
 
           return (
             <Pressable
@@ -228,15 +290,34 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
               </View>
 
               <View style={styles.statusBar}>
-                {day.segments.map((seg, idx) => (
-                  <View
-                    key={`${day.date}-${idx}`}
-                    style={{
-                      flex: seg.count,
-                      backgroundColor: STATUS_COLORS[seg.status].solid,
-                    }}
+                <Svg width="100%" height={5}>
+                  <Defs>
+                    <LinearGradient
+                      id={gradId}
+                      x1="0%"
+                      y1="0%"
+                      x2="100%"
+                      y2="0%"
+                    >
+                      {day.gradientStops.map((stop, idx) => (
+                        <Stop
+                          key={idx}
+                          offset={`${(stop.offset * 100).toFixed(1)}%`}
+                          stopColor={stop.color}
+                        />
+                      ))}
+                    </LinearGradient>
+                  </Defs>
+                  <Rect
+                    x="0"
+                    y="0"
+                    width="100%"
+                    height="5"
+                    rx="2.5"
+                    ry="2.5"
+                    fill={`url(#${gradId})`}
                   />
-                ))}
+                </Svg>
               </View>
             </Pressable>
           );
@@ -308,7 +389,6 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 2.5,
     overflow: 'hidden',
-    flexDirection: 'row',
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     marginTop: 2,
   },
