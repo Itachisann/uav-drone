@@ -46,7 +46,6 @@ import {
   WindMapOverlay,
   windSpeedToColor,
 } from '@/components/map/WindMapOverlay';
-import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
@@ -109,13 +108,19 @@ export default function MapScreen() {
   const [hybridMap, setHybridMap] = useState(false);
   const [compassNorthUp, setCompassNorthUp] = useState(false);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+  const [altitudeSheetOpen, setAltitudeSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const expandProgressSV = useSharedValue(0);
   const sheetStartProgressSV = useSharedValue(0);
-  const bodyHeightSV = useSharedValue(230);
+  const bodyHeightSV = useSharedValue(180);
 
   const openLayersSheet = () => {
     setLayersMenuOpen(true);
+    if (hapticsEnabled) void Haptics.selectionAsync();
+  };
+
+  const openAltitudeSheet = () => {
+    setAltitudeSheetOpen(true);
     if (hapticsEnabled) void Haptics.selectionAsync();
   };
 
@@ -793,9 +798,26 @@ export default function MapScreen() {
           <Pressable
             onPress={openLayersSheet}
             style={styles.glassCirclePressable}
-            accessibilityLabel="Apri livelli mappa"
+            accessibilityLabel="Visualizzazione mappa"
           >
-            <SymbolView name="map.fill" size={iconSize} tintColor="#FFFFFF" />
+            <SymbolView
+              name="square.3.layers.3d.top.filled"
+              size={iconSize}
+              tintColor="#FFFFFF"
+            />
+          </Pressable>
+        );
+
+        const altitudeTrigger = (
+          <Pressable
+            onPress={openAltitudeSheet}
+            style={styles.glassCirclePressable}
+            accessibilityLabel={`Seleziona quota di volo, attuale ${altitude} metri`}
+          >
+            <View style={styles.altBtnStack}>
+              <Text style={styles.altBtnValue}>{altitude}</Text>
+              <Text style={styles.altBtnUnit}>m</Text>
+            </View>
           </Pressable>
         );
 
@@ -818,6 +840,15 @@ export default function MapScreen() {
             >
               {layersTrigger}
             </LiquidGlassView>
+
+            <LiquidGlassView
+              interactive
+              effect="regular"
+              colorScheme="dark"
+              style={styles.glassCircleBtn}
+            >
+              {altitudeTrigger}
+            </LiquidGlassView>
           </LiquidGlassContainerView>
         ) : (
           <View style={styles.topControls}>
@@ -826,6 +857,9 @@ export default function MapScreen() {
             </GlassCard>
             <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
               {layersTrigger}
+            </GlassCard>
+            <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
+              {altitudeTrigger}
             </GlassCard>
           </View>
         );
@@ -1002,14 +1036,7 @@ export default function MapScreen() {
                       </View>
                     )}
 
-                    {/* Row 3: Altitude selector */}
-                    <AnimatedAltitudeControl
-                      value={altitude}
-                      onChange={setAltitude}
-                      hapticsEnabled={hapticsEnabled}
-                    />
-
-                    {/* Row 4: Saved spots quick chips */}
+                    {/* Row 3: Saved spots quick chips */}
                     {spots.length > 0 && (
                       <ScrollView
                         horizontal
@@ -1140,7 +1167,7 @@ export default function MapScreen() {
               <View style={styles.layersSheetInner}>
                 {/* Header: bold title + circular Liquid Glass close button */}
                 <View style={styles.layersHeader}>
-                  <Text style={styles.layersTitle}>Modalità mappa</Text>
+                  <Text style={styles.layersTitle}>Visualizzazione</Text>
                   {isLiquidGlassSupported ? (
                     <LiquidGlassView
                       interactive
@@ -1297,6 +1324,161 @@ export default function MapScreen() {
                 contentStyle={styles.sheetFallbackInner}
               >
                 {sheetInner}
+              </GlassCard>
+            );
+          })()}
+        </View>
+      </Modal>
+
+      {/* Apple Maps iOS 26-style floating Liquid Glass "Quota di volo" sheet */}
+      <Modal
+        visible={altitudeSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAltitudeSheetOpen(false)}
+      >
+        <View style={styles.layersModalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setAltitudeSheetOpen(false)}
+          />
+
+          {(() => {
+            const altitudeOptions: readonly {
+              value: AltitudeAGL;
+              title: string;
+              sub: string;
+            }[] = [
+              { value: 10, title: '10 m AGL', sub: 'Decollo e volo basso' },
+              { value: 80, title: '80 m AGL', sub: 'Quota standard crociera' },
+              { value: 120, title: '120 m AGL', sub: 'Limite massimo Open' },
+              { value: 180, title: '180 m AGL', sub: 'Quota alta / rilievi' },
+            ];
+
+            const altSheetInner = (
+              <View style={styles.layersSheetInner}>
+                <View style={styles.layersHeader}>
+                  <Text style={styles.layersTitle}>Quota di volo</Text>
+                  {isLiquidGlassSupported ? (
+                    <LiquidGlassView
+                      interactive
+                      effect="regular"
+                      colorScheme="dark"
+                      style={styles.layersCloseCircle}
+                    >
+                      <Pressable
+                        onPress={() => setAltitudeSheetOpen(false)}
+                        style={styles.layersClosePressable}
+                        accessibilityLabel="Chiudi selezione quota"
+                      >
+                        <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
+                      </Pressable>
+                    </LiquidGlassView>
+                  ) : (
+                    <Pressable
+                      onPress={() => setAltitudeSheetOpen(false)}
+                      style={[styles.layersCloseCircle, styles.layersCloseFallback]}
+                    >
+                      <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={styles.layersListCard}>
+                  {altitudeOptions.map((opt, idx) => {
+                    const isSelected = altitude === opt.value;
+                    const level = currentHour?.wind[opt.value];
+                    const spd =
+                      level?.speedKmh != null
+                        ? Math.round(convertWind(level.speedKmh, windUnit))
+                        : null;
+                    const gst =
+                      level?.gustKmh != null
+                        ? Math.round(convertWind(level.gustKmh, windUnit))
+                        : null;
+                    const levelColor = windSpeedToColor(level?.speedKmh ?? 0);
+
+                    return (
+                      <React.Fragment key={opt.value}>
+                        {idx > 0 && <View style={styles.layersRowDivider} />}
+                        <Pressable
+                          onPress={() => {
+                            setAltitude(opt.value);
+                            setAltitudeSheetOpen(false);
+                            if (hapticsEnabled) void Haptics.selectionAsync();
+                          }}
+                          style={styles.layersRow}
+                        >
+                          <View
+                            style={[
+                              styles.layersBadge,
+                              {
+                                backgroundColor: isSelected
+                                  ? '#0A84FF'
+                                  : 'rgba(255, 255, 255, 0.12)',
+                              },
+                            ]}
+                          >
+                            <SymbolView
+                              name="arrow.up.and.down"
+                              size={14}
+                              tintColor={
+                                isSelected ? '#FFFFFF' : 'rgba(255, 255, 255, 0.65)'
+                              }
+                            />
+                          </View>
+
+                          <View style={styles.layersRowText}>
+                            <Text style={styles.layersRowTitle}>{opt.title}</Text>
+                            <Text style={styles.layersRowSub}>{opt.sub}</Text>
+                          </View>
+
+                          {spd != null && (
+                            <View style={styles.altRowWindBadge}>
+                              <View
+                                style={[
+                                  styles.altRowWindDot,
+                                  { backgroundColor: levelColor },
+                                ]}
+                              />
+                              <Text style={styles.altRowWindText}>
+                                {spd}
+                                {gst != null ? `/${gst}` : ''}{' '}
+                                {windUnitLabel(windUnit)}
+                              </Text>
+                            </View>
+                          )}
+
+                          {isSelected && (
+                            <SymbolView
+                              name="checkmark"
+                              size={15}
+                              tintColor="#0A84FF"
+                              weight="semibold"
+                            />
+                          )}
+                        </Pressable>
+                      </React.Fragment>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+
+            return isLiquidGlassSupported ? (
+              <LiquidGlassView
+                effect="regular"
+                colorScheme="dark"
+                style={styles.layersSheetGlass}
+              >
+                {altSheetInner}
+              </LiquidGlassView>
+            ) : (
+              <GlassCard
+                style={styles.layersSheetGlass}
+                contentStyle={styles.sheetFallbackInner}
+              >
+                {altSheetInner}
               </GlassCard>
             );
           })()}
@@ -2075,5 +2257,42 @@ const styles = StyleSheet.create({
   layersRowSub: {
     fontSize: 11.5,
     color: 'rgba(255, 255, 255, 0.58)',
+  },
+  altBtnStack: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  altBtnValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  altBtnUnit: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.72)',
+    lineHeight: 11,
+  },
+  altRowWindBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  altRowWindDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  altRowWindText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontVariant: ['tabular-nums'],
   },
 });
