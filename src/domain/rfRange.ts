@@ -23,9 +23,9 @@ export interface RfCoveragePolygon {
   blockedDirectionsCount: number;
 }
 
-export const RF_AZIMUTH_COUNT = 72; // every 5 degrees (3x angular resolution)
+export const RF_AZIMUTH_COUNT = 36; // every 10 degrees
 export const RF_RINGS_M = [
-  150, 300, 500, 750, 1000, 1300, 1600, 1900, 2200, 2500,
+  200, 450, 750, 1100, 1450, 1800, 2150, 2500,
 ] as const;
 
 // 2.4 GHz wavelength (m) and effective Earth radius (k = 4/3 RF refractivity)
@@ -46,8 +46,8 @@ function rfClearanceMarginM(d1: number, totalD: number): number {
 }
 
 /**
- * Builds the 721-point high-resolution radial DEM sampling grid
- * (1 center + 72 rays every 5° x 10 rings from 150 m to 2500 m).
+ * Builds the 289-point high-resolution radial DEM sampling grid
+ * (1 center + 36 rays every 10° x 8 rings from 200 m to 2500 m — 3 chunks of <=100 pts).
  */
 export function buildRfSamplingGrid(
   center: GeoPoint,

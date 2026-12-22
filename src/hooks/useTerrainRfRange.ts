@@ -16,7 +16,7 @@ interface CachedTerrainGrid {
 }
 
 /**
- * Computes a high-resolution (72 rays x 10 rings = 721 DEM points) 3D terrain-aware
+ * Computes a high-resolution (36 rays x 8 rings = 289 DEM points) 3D terrain-aware
  * Line-of-Sight radio coverage polygon around `point` at `altitude` AGL.
  * Elevation data is cached per coordinate (~11 m) so switching altitude updates instantaneously.
  */
@@ -29,7 +29,7 @@ export function useTerrainRfRange(
   const lonKey = point.longitude.toFixed(4);
 
   const query = useQuery<CachedTerrainGrid>({
-    queryKey: ['terrain-rf-dem-v2', latKey, lonKey],
+    queryKey: ['terrain-rf-dem-v3', latKey, lonKey],
     queryFn: async ({ signal }) => {
       const grid = buildRfSamplingGrid(point, 2500);
       const elevations = await fetchElevationsM(grid.samplePoints, signal);
