@@ -114,20 +114,47 @@ export default function MapScreen() {
 
   useEffect(() => {
     let active = true;
-    Location.getLastKnownPositionAsync()
-      .then((pos) => {
-        if (active && pos) {
+    let sub: Location.LocationSubscription | null = null;
+
+    async function startWatch() {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted' || !active) return;
+
+        const last = await Location.getLastKnownPositionAsync();
+        if (active && last) {
           setUserCoords((prev) =>
             prev ?? {
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
+              latitude: last.coords.latitude,
+              longitude: last.coords.longitude,
             }
           );
         }
-      })
-      .catch(() => undefined);
+
+        sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            distanceInterval: 3,
+            timeInterval: 2000,
+          },
+          (pos) => {
+            if (!active) return;
+            setUserCoords({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            });
+          }
+        );
+      } catch {
+        // Ignore GPS errors gracefully
+      }
+    }
+
+    void startWatch();
+
     return () => {
       active = false;
+      sub?.remove();
     };
   }, []);
 
@@ -382,18 +409,9 @@ export default function MapScreen() {
         ref={mapRef}
         style={styles.map}
         mapType={hybridMap ? 'hybrid' : 'standard'}
-        showsUserLocation
+        showsUserLocation={false}
         showsCompass={false}
         initialRegion={mapRegion}
-        onUserLocationChange={(e) => {
-          const coord = e.nativeEvent.coordinate;
-          if (coord) {
-            setUserCoords({
-              latitude: coord.latitude,
-              longitude: coord.longitude,
-            });
-          }
-        }}
         onRegionChangeComplete={(reg) => {
           setMapRegion(reg);
           mapRef.current
@@ -518,8 +536,9 @@ export default function MapScreen() {
           <Marker
             coordinate={userCoords}
             anchor={{ x: 0.5, y: 0.5 }}
+            centerOffset={{ x: 0, y: 0 }}
             tracksViewChanges={false}
-            zIndex={5}
+            zIndex={1}
             pointerEvents="none"
           >
             <View style={{ width: 92, height: 92, alignItems: 'center', justifyContent: 'center' }}>
@@ -576,7 +595,8 @@ export default function MapScreen() {
             longitude: activeLocation.longitude,
           }}
           anchor={{ x: 0.5, y: 1 }}
-          centerOffset={{ x: 0, y: -38 }}
+          centerOffset={{ x: 0, y: -42 }}
+          zIndex={10}
           tracksViewChanges={false}
         >
           <View style={styles.windPinWrap}>
