@@ -11,7 +11,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import MapView, {
   Marker,
   Polygon,
@@ -30,6 +34,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import {
@@ -71,6 +76,104 @@ import { COLORS, RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
 
 function formatKm(meters: number): string {
   return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+}
+
+function DraggableGlassSheet({
+  visible,
+  title,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const dragY = useSharedValue(0);
+
+  useEffect(() => {
+    if (visible) {
+      dragY.set(0);
+    }
+  }, [visible, dragY]);
+
+  const dismissPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([6, 1000])
+        .failOffsetX([-24, 24])
+        .onUpdate((e) => {
+          'worklet';
+          if (e.translationY >= 0) {
+            dragY.set(e.translationY);
+          } else {
+            dragY.set(e.translationY * 0.14);
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (e.translationY > 70 || e.velocityY > 480) {
+            dragY.set(withTiming(460, { duration: 170 }));
+            scheduleOnRN(onClose);
+          } else {
+            dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
+          }
+        })
+        .onFinalize(() => {
+          'worklet';
+          if (dragY.get() < 70) {
+            dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
+          }
+        }),
+    [dragY, onClose]
+  );
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: dragY.get() }],
+  }));
+
+  const body = (
+    <View style={styles.layersSheetInner}>
+      <View style={styles.modalGrabberWrap}>
+        <View style={styles.sheetGrabber} />
+      </View>
+      <Text style={styles.layersTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <GestureHandlerRootView style={styles.layersModalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <GestureDetector gesture={dismissPan}>
+          <Animated.View style={[styles.layersSheetWrap, sheetStyle]}>
+            {isLiquidGlassSupported ? (
+              <LiquidGlassView
+                effect="regular"
+                colorScheme="dark"
+                style={styles.layersSheetGlass}
+              >
+                {body}
+              </LiquidGlassView>
+            ) : (
+              <GlassCard
+                style={styles.layersSheetGlass}
+                contentStyle={styles.sheetFallbackInner}
+              >
+                {body}
+              </GlassCard>
+            )}
+          </Animated.View>
+        </GestureDetector>
+      </GestureHandlerRootView>
+    </Modal>
+  );
 }
 
 export default function MapScreen() {
@@ -908,7 +1011,7 @@ export default function MapScreen() {
                     </View>
                     <Text style={styles.spotSubtitle} numberOfLines={1}>
                       {verdict
-                        ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ' · Tocca o scorri su'}`
+                        ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ''}`
                         : formatCoords(activeLocation, 4)}
                     </Text>
                   </Pressable>
@@ -1101,389 +1204,281 @@ export default function MapScreen() {
         </Animated.View>
       </GestureDetector>
 
-      {/* Apple Maps iOS 26-style floating Liquid Glass "Livelli mappa" sheet */}
-      <Modal
+      {/* Apple Maps iOS 26-style draggable Liquid Glass "Visualizzazione" sheet */}
+      <DraggableGlassSheet
         visible={layersMenuOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setLayersMenuOpen(false)}
+        title="Visualizzazione"
+        onClose={() => setLayersMenuOpen(false)}
       >
-        <View style={styles.layersModalOverlay}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setLayersMenuOpen(false)}
-          />
+        {(() => {
+          const layerItems = [
+            {
+              key: 'rf',
+              label: 'Portata radio 3D',
+              sub: 'Copertura segnale e rilievi',
+              icon: 'antenna.radiowaves.left.and.right' as const,
+              color: '#30D158',
+              active: rfEnabled,
+              onToggle: () => setRfEnabled((v) => !v),
+            },
+            {
+              key: 'rth',
+              label: 'Area RTH sicuro',
+              sub: 'Rientro controvento e a favore',
+              icon: 'arrow.uturn.backward.circle.fill' as const,
+              color: '#FF9F0A',
+              active: rthEnabled,
+              onToggle: () => setRthEnabled((v) => !v),
+            },
+            {
+              key: 'wind',
+              label: 'Scie di vento',
+              sub: 'Flusso e intensità del vento',
+              icon: 'wind' as const,
+              color: '#64D2FF',
+              active: windVectorsEnabled,
+              onToggle: () => setWindVectorsEnabled((v) => !v),
+            },
+            {
+              key: 'sun',
+              label: 'Direzione sole',
+              sub: 'Azimut live, alba e tramonto',
+              icon: 'sun.max.fill' as const,
+              color: '#FFD60A',
+              active: sunOverlayEnabled,
+              onToggle: () => setSunOverlayEnabled((v) => !v),
+            },
+            {
+              key: 'radar',
+              label: 'Radar pioggia live',
+              sub: 'Precipitazioni in tempo reale',
+              icon: 'cloud.rain.fill' as const,
+              color: '#0A84FF',
+              active: radarEnabled,
+              onToggle: () => setRadarEnabled((v) => !v),
+            },
+          ];
 
-          {(() => {
-            const layerItems = [
-              {
-                key: 'rf',
-                label: 'Portata radio 3D',
-                sub: 'Copertura segnale e rilievi',
-                icon: 'antenna.radiowaves.left.and.right' as const,
-                color: '#30D158',
-                active: rfEnabled,
-                onToggle: () => setRfEnabled((v) => !v),
-              },
-              {
-                key: 'rth',
-                label: 'Area RTH sicuro',
-                sub: 'Rientro controvento e a favore',
-                icon: 'arrow.uturn.backward.circle.fill' as const,
-                color: '#FF9F0A',
-                active: rthEnabled,
-                onToggle: () => setRthEnabled((v) => !v),
-              },
-              {
-                key: 'wind',
-                label: 'Scie di vento',
-                sub: 'Flusso e intensità del vento',
-                icon: 'wind' as const,
-                color: '#64D2FF',
-                active: windVectorsEnabled,
-                onToggle: () => setWindVectorsEnabled((v) => !v),
-              },
-              {
-                key: 'sun',
-                label: 'Direzione sole',
-                sub: 'Azimut live, alba e tramonto',
-                icon: 'sun.max.fill' as const,
-                color: '#FFD60A',
-                active: sunOverlayEnabled,
-                onToggle: () => setSunOverlayEnabled((v) => !v),
-              },
-              {
-                key: 'radar',
-                label: 'Radar pioggia live',
-                sub: 'Precipitazioni in tempo reale',
-                icon: 'cloud.rain.fill' as const,
-                color: '#0A84FF',
-                active: radarEnabled,
-                onToggle: () => setRadarEnabled((v) => !v),
-              },
-            ];
-
-            const sheetInner = (
-              <View style={styles.layersSheetInner}>
-                {/* Header: bold title + circular Liquid Glass close button */}
-                <View style={styles.layersHeader}>
-                  <Text style={styles.layersTitle}>Visualizzazione</Text>
-                  {isLiquidGlassSupported ? (
-                    <LiquidGlassView
-                      interactive
-                      effect="regular"
-                      colorScheme="dark"
-                      style={styles.layersCloseCircle}
-                    >
-                      <Pressable
-                        onPress={() => setLayersMenuOpen(false)}
-                        style={styles.layersClosePressable}
-                        accessibilityLabel="Chiudi livelli mappa"
-                      >
-                        <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
-                      </Pressable>
-                    </LiquidGlassView>
-                  ) : (
-                    <Pressable
-                      onPress={() => setLayersMenuOpen(false)}
-                      style={[styles.layersCloseCircle, styles.layersCloseFallback]}
-                    >
-                      <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
-                    </Pressable>
-                  )}
-                </View>
-
-                {/* Map style segmented pill selector (Standard vs Satellite) */}
-                <View style={styles.mapModeRow}>
-                  <Pressable
-                    onPress={() => {
-                      setHybridMap(false);
-                      if (hapticsEnabled) void Haptics.selectionAsync();
-                    }}
+          return (
+            <>
+              {/* Map style segmented pill selector (Standard vs Satellite) */}
+              <View style={styles.mapModeRow}>
+                <Pressable
+                  onPress={() => {
+                    setHybridMap(false);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={[
+                    styles.mapModeCard,
+                    !hybridMap && styles.mapModeCardActive,
+                  ]}
+                >
+                  <View
                     style={[
-                      styles.mapModeCard,
-                      !hybridMap && styles.mapModeCardActive,
+                      styles.mapModeIconWrap,
+                      !hybridMap && styles.mapModeIconWrapActive,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.mapModeIconWrap,
-                        !hybridMap && styles.mapModeIconWrapActive,
-                      ]}
-                    >
-                      <SymbolView
-                        name="map.fill"
-                        size={24}
-                        tintColor={!hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
-                      />
-                    </View>
-                    <Text
-                      style={[
-                        styles.mapModeLabel,
-                        !hybridMap && styles.mapModeLabelActive,
-                      ]}
-                    >
-                      Esplora
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => {
-                      setHybridMap(true);
-                      if (hapticsEnabled) void Haptics.selectionAsync();
-                    }}
+                    <SymbolView
+                      name="map.fill"
+                      size={24}
+                      tintColor={!hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                    />
+                  </View>
+                  <Text
                     style={[
-                      styles.mapModeCard,
-                      hybridMap && styles.mapModeCardActive,
+                      styles.mapModeLabel,
+                      !hybridMap && styles.mapModeLabelActive,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.mapModeIconWrap,
-                        hybridMap && styles.mapModeIconWrapActive,
-                      ]}
-                    >
-                      <SymbolView
-                        name="globe.europe.africa.fill"
-                        size={24}
-                        tintColor={hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
-                      />
-                    </View>
-                    <Text
-                      style={[
-                        styles.mapModeLabel,
-                        hybridMap && styles.mapModeLabelActive,
-                      ]}
-                    >
-                      Satellite
-                    </Text>
-                  </Pressable>
-                </View>
+                    Esplora
+                  </Text>
+                </Pressable>
 
-                {/* Grouped flight layers section (Apple Maps iOS 26 style) */}
-                <Text style={styles.layersSectionTitle}>Livelli di volo</Text>
-                <View style={styles.layersListCard}>
-                  {layerItems.map((item, idx) => (
-                    <React.Fragment key={item.key}>
-                      {idx > 0 && <View style={styles.layersRowDivider} />}
-                      <Pressable
-                        onPress={() => {
-                          item.onToggle();
-                          if (hapticsEnabled) void Haptics.selectionAsync();
-                        }}
-                        style={styles.layersRow}
-                      >
-                        <View
-                          style={[
-                            styles.layersBadge,
-                            {
-                              backgroundColor: item.active
-                                ? item.color
-                                : 'rgba(255, 255, 255, 0.12)',
-                            },
-                          ]}
-                        >
-                          <SymbolView
-                            name={item.icon}
-                            size={15}
-                            tintColor={
-                              item.active ? '#FFFFFF' : 'rgba(255, 255, 255, 0.55)'
-                            }
-                          />
-                        </View>
-                        <View style={styles.layersRowText}>
-                          <Text style={styles.layersRowTitle}>{item.label}</Text>
-                          <Text style={styles.layersRowSub}>{item.sub}</Text>
-                        </View>
-                        {item.active && (
-                          <SymbolView
-                            name="checkmark"
-                            size={15}
-                            tintColor="#0A84FF"
-                            weight="semibold"
-                          />
-                        )}
-                      </Pressable>
-                    </React.Fragment>
-                  ))}
-                </View>
+                <Pressable
+                  onPress={() => {
+                    setHybridMap(true);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={[
+                    styles.mapModeCard,
+                    hybridMap && styles.mapModeCardActive,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.mapModeIconWrap,
+                      hybridMap && styles.mapModeIconWrapActive,
+                    ]}
+                  >
+                    <SymbolView
+                      name="globe.europe.africa.fill"
+                      size={24}
+                      tintColor={hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.mapModeLabel,
+                      hybridMap && styles.mapModeLabelActive,
+                    ]}
+                  >
+                    Satellite
+                  </Text>
+                </Pressable>
               </View>
-            );
 
-            return isLiquidGlassSupported ? (
-              <LiquidGlassView
-                effect="regular"
-                colorScheme="dark"
-                style={styles.layersSheetGlass}
-              >
-                {sheetInner}
-              </LiquidGlassView>
-            ) : (
-              <GlassCard
-                style={styles.layersSheetGlass}
-                contentStyle={styles.sheetFallbackInner}
-              >
-                {sheetInner}
-              </GlassCard>
-            );
-          })()}
-        </View>
-      </Modal>
-
-      {/* Apple Maps iOS 26-style floating Liquid Glass "Quota di volo" sheet */}
-      <Modal
-        visible={altitudeSheetOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAltitudeSheetOpen(false)}
-      >
-        <View style={styles.layersModalOverlay}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setAltitudeSheetOpen(false)}
-          />
-
-          {(() => {
-            const altitudeOptions: readonly {
-              value: AltitudeAGL;
-              title: string;
-              sub: string;
-            }[] = [
-              { value: 10, title: '10 m AGL', sub: 'Decollo e volo basso' },
-              { value: 80, title: '80 m AGL', sub: 'Quota standard crociera' },
-              { value: 120, title: '120 m AGL', sub: 'Limite massimo Open' },
-              { value: 180, title: '180 m AGL', sub: 'Quota alta / rilievi' },
-            ];
-
-            const altSheetInner = (
-              <View style={styles.layersSheetInner}>
-                <View style={styles.layersHeader}>
-                  <Text style={styles.layersTitle}>Quota di volo</Text>
-                  {isLiquidGlassSupported ? (
-                    <LiquidGlassView
-                      interactive
-                      effect="regular"
-                      colorScheme="dark"
-                      style={styles.layersCloseCircle}
-                    >
-                      <Pressable
-                        onPress={() => setAltitudeSheetOpen(false)}
-                        style={styles.layersClosePressable}
-                        accessibilityLabel="Chiudi selezione quota"
-                      >
-                        <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
-                      </Pressable>
-                    </LiquidGlassView>
-                  ) : (
+              {/* Grouped flight layers section (Apple Maps iOS 26 style) */}
+              <Text style={styles.layersSectionTitle}>Livelli di volo</Text>
+              <View style={styles.layersListCard}>
+                {layerItems.map((item, idx) => (
+                  <React.Fragment key={item.key}>
+                    {idx > 0 && <View style={styles.layersRowDivider} />}
                     <Pressable
-                      onPress={() => setAltitudeSheetOpen(false)}
-                      style={[styles.layersCloseCircle, styles.layersCloseFallback]}
+                      onPress={() => {
+                        item.onToggle();
+                        if (hapticsEnabled) void Haptics.selectionAsync();
+                      }}
+                      style={styles.layersRow}
                     >
-                      <SymbolView name="xmark" size={16} tintColor="#FFFFFF" />
+                      <View
+                        style={[
+                          styles.layersBadge,
+                          {
+                            backgroundColor: item.active
+                              ? item.color
+                              : 'rgba(255, 255, 255, 0.12)',
+                          },
+                        ]}
+                      >
+                        <SymbolView
+                          name={item.icon}
+                          size={15}
+                          tintColor={
+                            item.active ? '#FFFFFF' : 'rgba(255, 255, 255, 0.55)'
+                          }
+                        />
+                      </View>
+                      <View style={styles.layersRowText}>
+                        <Text style={styles.layersRowTitle}>{item.label}</Text>
+                        <Text style={styles.layersRowSub}>{item.sub}</Text>
+                      </View>
+                      {item.active && (
+                        <SymbolView
+                          name="checkmark"
+                          size={15}
+                          tintColor="#0A84FF"
+                          weight="semibold"
+                        />
+                      )}
                     </Pressable>
-                  )}
-                </View>
+                  </React.Fragment>
+                ))}
+              </View>
+            </>
+          );
+        })()}
+      </DraggableGlassSheet>
 
-                <View style={styles.layersListCard}>
-                  {altitudeOptions.map((opt, idx) => {
-                    const isSelected = altitude === opt.value;
-                    const level = currentHour?.wind[opt.value];
-                    const spd =
-                      level?.speedKmh != null
-                        ? Math.round(convertWind(level.speedKmh, windUnit))
-                        : null;
-                    const gst =
-                      level?.gustKmh != null
-                        ? Math.round(convertWind(level.gustKmh, windUnit))
-                        : null;
-                    const levelColor = windSpeedToColor(level?.speedKmh ?? 0);
+      {/* Apple Maps iOS 26-style draggable Liquid Glass "Quota di volo" sheet */}
+      <DraggableGlassSheet
+        visible={altitudeSheetOpen}
+        title="Quota di volo"
+        onClose={() => setAltitudeSheetOpen(false)}
+      >
+        {(() => {
+          const altitudeOptions: readonly {
+            value: AltitudeAGL;
+            title: string;
+            sub: string;
+          }[] = [
+            { value: 10, title: '10 m AGL', sub: 'Decollo e volo basso' },
+            { value: 80, title: '80 m AGL', sub: 'Quota standard crociera' },
+            { value: 120, title: '120 m AGL', sub: 'Limite massimo Open' },
+            { value: 180, title: '180 m AGL', sub: 'Quota alta / rilievi' },
+          ];
 
-                    return (
-                      <React.Fragment key={opt.value}>
-                        {idx > 0 && <View style={styles.layersRowDivider} />}
-                        <Pressable
-                          onPress={() => {
-                            setAltitude(opt.value);
-                            setAltitudeSheetOpen(false);
-                            if (hapticsEnabled) void Haptics.selectionAsync();
-                          }}
-                          style={styles.layersRow}
-                        >
+          return (
+            <View style={styles.layersListCard}>
+              {altitudeOptions.map((opt, idx) => {
+                const isSelected = altitude === opt.value;
+                const level = currentHour?.wind[opt.value];
+                const spd =
+                  level?.speedKmh != null
+                    ? Math.round(convertWind(level.speedKmh, windUnit))
+                    : null;
+                const gst =
+                  level?.gustKmh != null
+                    ? Math.round(convertWind(level.gustKmh, windUnit))
+                    : null;
+                const levelColor = windSpeedToColor(level?.speedKmh ?? 0);
+
+                return (
+                  <React.Fragment key={opt.value}>
+                    {idx > 0 && <View style={styles.layersRowDivider} />}
+                    <Pressable
+                      onPress={() => {
+                        setAltitude(opt.value);
+                        setAltitudeSheetOpen(false);
+                        if (hapticsEnabled) void Haptics.selectionAsync();
+                      }}
+                      style={styles.layersRow}
+                    >
+                      <View
+                        style={[
+                          styles.layersBadge,
+                          {
+                            backgroundColor: isSelected
+                              ? '#0A84FF'
+                              : 'rgba(255, 255, 255, 0.12)',
+                          },
+                        ]}
+                      >
+                        <SymbolView
+                          name="arrow.up.and.down"
+                          size={14}
+                          tintColor={
+                            isSelected ? '#FFFFFF' : 'rgba(255, 255, 255, 0.65)'
+                          }
+                        />
+                      </View>
+
+                      <View style={styles.layersRowText}>
+                        <Text style={styles.layersRowTitle}>{opt.title}</Text>
+                        <Text style={styles.layersRowSub}>{opt.sub}</Text>
+                      </View>
+
+                      {spd != null && (
+                        <View style={styles.altRowWindBadge}>
                           <View
                             style={[
-                              styles.layersBadge,
-                              {
-                                backgroundColor: isSelected
-                                  ? '#0A84FF'
-                                  : 'rgba(255, 255, 255, 0.12)',
-                              },
+                              styles.altRowWindDot,
+                              { backgroundColor: levelColor },
                             ]}
-                          >
-                            <SymbolView
-                              name="arrow.up.and.down"
-                              size={14}
-                              tintColor={
-                                isSelected ? '#FFFFFF' : 'rgba(255, 255, 255, 0.65)'
-                              }
-                            />
-                          </View>
+                          />
+                          <Text style={styles.altRowWindText}>
+                            {spd}
+                            {gst != null ? `/${gst}` : ''} {windUnitLabel(windUnit)}
+                          </Text>
+                        </View>
+                      )}
 
-                          <View style={styles.layersRowText}>
-                            <Text style={styles.layersRowTitle}>{opt.title}</Text>
-                            <Text style={styles.layersRowSub}>{opt.sub}</Text>
-                          </View>
-
-                          {spd != null && (
-                            <View style={styles.altRowWindBadge}>
-                              <View
-                                style={[
-                                  styles.altRowWindDot,
-                                  { backgroundColor: levelColor },
-                                ]}
-                              />
-                              <Text style={styles.altRowWindText}>
-                                {spd}
-                                {gst != null ? `/${gst}` : ''}{' '}
-                                {windUnitLabel(windUnit)}
-                              </Text>
-                            </View>
-                          )}
-
-                          {isSelected && (
-                            <SymbolView
-                              name="checkmark"
-                              size={15}
-                              tintColor="#0A84FF"
-                              weight="semibold"
-                            />
-                          )}
-                        </Pressable>
-                      </React.Fragment>
-                    );
-                  })}
-                </View>
-              </View>
-            );
-
-            return isLiquidGlassSupported ? (
-              <LiquidGlassView
-                effect="regular"
-                colorScheme="dark"
-                style={styles.layersSheetGlass}
-              >
-                {altSheetInner}
-              </LiquidGlassView>
-            ) : (
-              <GlassCard
-                style={styles.layersSheetGlass}
-                contentStyle={styles.sheetFallbackInner}
-              >
-                {altSheetInner}
-              </GlassCard>
-            );
-          })()}
-        </View>
-      </Modal>
+                      {isSelected && (
+                        <SymbolView
+                          name="checkmark"
+                          size={15}
+                          tintColor="#0A84FF"
+                          weight="semibold"
+                        />
+                      )}
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          );
+        })()}
+      </DraggableGlassSheet>
 
       {/* Save spot modal — modern iOS 26 Liquid Glass sheet */}
       <Modal
@@ -2134,6 +2129,9 @@ const styles = StyleSheet.create({
     paddingBottom: 26,
     backgroundColor: 'rgba(4, 8, 16, 0.36)',
   },
+  layersSheetWrap: {
+    width: '100%',
+  },
   layersSheetGlass: {
     width: '100%',
     borderRadius: 34,
@@ -2141,37 +2139,21 @@ const styles = StyleSheet.create({
   },
   layersSheetInner: {
     paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingTop: 10,
     paddingBottom: 20,
   },
-  layersHeader: {
-    flexDirection: 'row',
+  modalGrabberWrap: {
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    justifyContent: 'center',
+    paddingVertical: 4,
+    marginBottom: 10,
   },
   layersTitle: {
     fontSize: 21,
     fontWeight: '700',
     letterSpacing: -0.4,
     color: '#FFFFFF',
-  },
-  layersCloseCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    overflow: 'hidden',
-  },
-  layersClosePressable: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  layersCloseFallback: {
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 14,
   },
   mapModeRow: {
     flexDirection: 'row',
