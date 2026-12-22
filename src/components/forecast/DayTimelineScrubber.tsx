@@ -385,25 +385,25 @@ export function DayTimelineScrubber({
     [dayStartMs, isToday, nowMs, onChangeEpochMs, onResetToNow]
   );
 
-  // Pure UI-thread gestures: thumb & playhead move at 120fps with zero bridge lag!
-  const scrubGesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .activeOffsetX([-4, 4])
-      .failOffsetY([-20, 20])
-      .onBegin((e) => {
+  const startProgressSV = useSharedValue(0);
+
+  // Pure UI-thread thumb-only drag: moves at 120fps ONLY when grabbing the thumb
+  const thumbPanGesture = useMemo(() => {
+    return Gesture.Pan()
+      .minDistance(0)
+      .hitSlop(4)
+      .onBegin(() => {
         'worklet';
         isScrubbingSV.set(true);
-        const w = Math.max(1, widthSV.get());
-        const frac = Math.max(0, Math.min(1, e.x / w));
-        progressSV.set(frac);
-        const min = Math.round(frac * MINUTES_IN_DAY);
-        lastMinuteSV.set(min);
-        scheduleOnRN(handleMinuteTick, min, true, true);
+        startProgressSV.set(progressSV.get());
       })
       .onUpdate((e) => {
         'worklet';
         const w = Math.max(1, widthSV.get());
-        const frac = Math.max(0, Math.min(1, e.x / w));
+        const frac = Math.max(
+          0,
+          Math.min(1, startProgressSV.get() + e.translationX / w)
+        );
         progressSV.set(frac);
         const min = Math.round(frac * MINUTES_IN_DAY);
         const prev = lastMinuteSV.get();
@@ -426,21 +426,9 @@ export function DayTimelineScrubber({
         isScrubbingSV.set(false);
         scheduleOnRN(handleCommitMinute, lastMinuteSV.get());
       });
-
-    const tap = Gesture.Tap().onEnd((e) => {
-      'worklet';
-      const w = Math.max(1, widthSV.get());
-      const frac = Math.max(0, Math.min(1, e.x / w));
-      progressSV.set(frac);
-      const min = Math.round(frac * MINUTES_IN_DAY);
-      lastMinuteSV.set(min);
-      scheduleOnRN(handleMinuteTick, min, true, true);
-      scheduleOnRN(handleCommitMinute, min);
-    });
-
-    return Gesture.Race(pan, tap);
   }, [
     isScrubbingSV,
+    startProgressSV,
     widthSV,
     progressSV,
     lastMinuteSV,
@@ -492,7 +480,7 @@ export function DayTimelineScrubber({
   }));
 
   const sliderThumbStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progressSV.value * widthSV.value - 10 }],
+    transform: [{ translateX: progressSV.value * widthSV.value - 18 }],
   }));
 
   // Live readout computed for localMinute
@@ -653,62 +641,64 @@ export function DayTimelineScrubber({
         </View>
       </Animated.View>
 
-      {/* Interactive 24h Curve + 120fps UI-Thread Slider */}
-      <GestureDetector gesture={scrubGesture}>
-        <View
-          style={styles.interactiveArea}
-          onLayout={(e) => {
-            const w = Math.floor(e.nativeEvent.layout.width);
-            if (w > 40 && Math.abs(w - chartWidth) > 1) setChartWidth(w);
-          }}
-        >
-          <View style={styles.chartBox}>
-            <DayCurveSvg
-              width={chartWidth}
-              windLine={svgData.windLine}
-              windArea={svgData.windArea}
-              gustLine={svgData.gustLine}
-              gustArea={svgData.gustArea}
-              windLimitY={svgData.windLimitY}
-              gustLimitY={svgData.gustLimitY}
-              baseY={svgData.baseY}
-              usableH={svgData.usableH}
-              nowX={nowX}
-              rainBars={svgData.rainBars}
-            />
+      {/* 24h Curve + Thumb-Only 120fps UI-Thread Slider */}
+      <View
+        style={styles.interactiveArea}
+        onLayout={(e) => {
+          const w = Math.floor(e.nativeEvent.layout.width);
+          if (w > 40 && Math.abs(w - chartWidth) > 1) setChartWidth(w);
+        }}
+      >
+        <View style={styles.chartBox}>
+          <DayCurveSvg
+            width={chartWidth}
+            windLine={svgData.windLine}
+            windArea={svgData.windArea}
+            gustLine={svgData.gustLine}
+            gustArea={svgData.gustArea}
+            windLimitY={svgData.windLimitY}
+            gustLimitY={svgData.gustLimitY}
+            baseY={svgData.baseY}
+            usableH={svgData.usableH}
+            nowX={nowX}
+            rainBars={svgData.rainBars}
+          />
 
-            {/* 120fps UI-thread playhead + dots */}
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.playheadLine, playheadStyle]}
-            />
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.gustDot, gustDotStyle]}
-            />
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.windDot, windDotStyle]}
-            />
-          </View>
-
-          {/* 120fps UI-thread slider rail + thumb */}
-          <View style={styles.sliderWrap}>
-            <View style={styles.sliderRail}>
-              <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
-            </View>
-            <Animated.View style={[styles.sliderThumb, sliderThumbStyle]} />
-          </View>
-
-          <View style={styles.ticksRow}>
-            <Text style={styles.tickText}>00</Text>
-            <Text style={styles.tickText}>06</Text>
-            <Text style={styles.tickText}>12</Text>
-            <Text style={styles.tickText}>18</Text>
-            <Text style={styles.tickText}>24</Text>
-          </View>
+          {/* 120fps UI-thread playhead + dots */}
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.playheadLine, playheadStyle]}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.gustDot, gustDotStyle]}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.windDot, windDotStyle]}
+          />
         </View>
-      </GestureDetector>
+
+        {/* 120fps UI-thread slider rail + thumb-only drag handle */}
+        <View style={styles.sliderWrap}>
+          <View pointerEvents="none" style={styles.sliderRail}>
+            <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
+          </View>
+          <GestureDetector gesture={thumbPanGesture}>
+            <Animated.View style={[styles.sliderThumbHitArea, sliderThumbStyle]}>
+              <View style={styles.sliderThumb} />
+            </Animated.View>
+          </GestureDetector>
+        </View>
+
+        <View style={styles.ticksRow}>
+          <Text style={styles.tickText}>00</Text>
+          <Text style={styles.tickText}>06</Text>
+          <Text style={styles.tickText}>12</Text>
+          <Text style={styles.tickText}>18</Text>
+          <Text style={styles.tickText}>24</Text>
+        </View>
+      </View>
     </GlassCard>
   );
 }
@@ -853,7 +843,7 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   sliderWrap: {
-    height: 24,
+    height: 36,
     justifyContent: 'center',
     position: 'relative',
   },
@@ -868,9 +858,15 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: 'rgba(100, 210, 255, 0.72)',
   },
-  sliderThumb: {
+  sliderThumbHitArea: {
     position: 'absolute',
     left: 0,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sliderThumb: {
     width: 20,
     height: 20,
     borderRadius: 10,

@@ -28,6 +28,11 @@ interface DailyForecastCardProps {
   onSelectDay: (dateIso: string, middayEpochMs: number) => void;
 }
 
+interface StatusSegment {
+  status: FlightStatus;
+  count: number;
+}
+
 interface DaySummary {
   date: string;
   weekday: string;
@@ -35,14 +40,43 @@ interface DaySummary {
   middayEpochMs: number;
   repWeatherCode: number | null;
   maxRainPct: number;
-  status: FlightStatus;
+  segments: StatusSegment[];
 }
 
 const PAD = 4;
 
+function classifyHourStatus(
+  h: HourlyPoint,
+  altitude: AltitudeAGL,
+  limits: FlightLimits
+): FlightStatus {
+  const w = h.wind[altitude];
+  const speed = w?.speedKmh ?? 0;
+  const gust = w?.gustKmh ?? 0;
+  const rainPct = h.precipitationProbabilityPct ?? 0;
+  const rainMm = h.precipitationMm ?? 0;
+
+  if (
+    gust >= limits.maxGustKmh ||
+    speed >= limits.maxWindKmh ||
+    rainMm >= 2.0
+  ) {
+    return 'NO_GO';
+  }
+  if (
+    gust >= limits.maxGustKmh * limits.cautionRatio ||
+    speed >= limits.maxWindKmh * limits.cautionRatio ||
+    rainPct >= 50 ||
+    rainMm >= 0.5
+  ) {
+    return 'CAUTION';
+  }
+  return 'GO';
+}
+
 /**
  * Compact unified 7-day frosted slider bar with smooth sliding glass highlight
- * and clean semantic status dots (no cluttered numbers).
+ * and 24h proportional GO/CAUTION/NO_GO flight status bars.
  */
 export const DailyForecastCard = React.memo(function DailyForecastCard({
   hourly,
@@ -81,27 +115,24 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
       const refItems = daytime.length > 0 ? daytime : items;
       const midday = refItems[Math.floor(refItems.length / 2)] ?? items[0];
 
-      let maxWind = 0;
-      let maxGust = 0;
       let maxRain = 0;
-
       for (const h of refItems) {
-        const w = h.wind[altitude];
-        if (w?.speedKmh != null && w.speedKmh > maxWind) maxWind = w.speedKmh;
-        if (w?.gustKmh != null && w.gustKmh > maxGust) maxGust = w.gustKmh;
         if ((h.precipitationProbabilityPct ?? 0) > maxRain) {
           maxRain = h.precipitationProbabilityPct ?? 0;
         }
       }
 
-      const status: FlightStatus =
-        maxGust >= limits.maxGustKmh || maxWind >= limits.maxWindKmh
-          ? 'NO_GO'
-          : maxGust >= limits.maxGustKmh * limits.cautionRatio ||
-              maxWind >= limits.maxWindKmh * limits.cautionRatio ||
-              maxRain >= 50
-            ? 'CAUTION'
-            : 'GO';
+      // Build proportional 24h chronological status segments across all hours of the day
+      const segments: StatusSegment[] = [];
+      for (const h of items) {
+        const st = classifyHourStatus(h, altitude, limits);
+        const last = segments[segments.length - 1];
+        if (last && last.status === st) {
+          last.count += 1;
+        } else {
+          segments.push({ status: st, count: 1 });
+        }
+      }
 
       out.push({
         date,
@@ -110,7 +141,7 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
         middayEpochMs: midday.epochMs,
         repWeatherCode: midday.weatherCode,
         maxRainPct: Math.round(maxRain),
-        status,
+        segments,
       });
     }
 
@@ -166,7 +197,6 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
         {summaries.map((day) => {
           const isSelected = day.date === selectedDate;
           const icon = wmoToSymbolAndColor(day.repWeatherCode, true);
-          const statusColor = STATUS_COLORS[day.status].solid;
 
           return (
             <Pressable
@@ -197,7 +227,17 @@ export const DailyForecastCard = React.memo(function DailyForecastCard({
                 )}
               </View>
 
-              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+              <View style={styles.statusBar}>
+                {day.segments.map((seg, idx) => (
+                  <View
+                    key={`${day.date}-${idx}`}
+                    style={{
+                      flex: seg.count,
+                      backgroundColor: STATUS_COLORS[seg.status].solid,
+                    }}
+                  />
+                ))}
+              </View>
             </Pressable>
           );
         })}
@@ -262,9 +302,14 @@ const styles = StyleSheet.create({
   rainSpacer: {
     height: 10,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  statusBar: {
+    width: '78%',
+    maxWidth: 38,
+    height: 5,
+    borderRadius: 2.5,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    marginTop: 2,
   },
 });
