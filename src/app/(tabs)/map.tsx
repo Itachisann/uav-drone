@@ -25,6 +25,10 @@ import Svg, {
   Path,
   Stop,
 } from 'react-native-svg';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import {
   isLiquidGlassSupported,
   LiquidGlassContainerView,
@@ -105,7 +109,33 @@ export default function MapScreen() {
     latitude: number;
     longitude: number;
   } | null>(null);
-  const { headingDeg } = useDeviceHeading();
+  const { headingDeg, unwrappedHeadingSV } = useDeviceHeading();
+  const mapHeadingSV = useSharedValue(0);
+
+  useEffect(() => {
+    let active = true;
+    Location.getLastKnownPositionAsync()
+      .then((pos) => {
+        if (active && pos) {
+          setUserCoords((prev) =>
+            prev ?? {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            }
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const gpsBeamAnimStyle = useAnimatedStyle(() => ({
+    transform: [
+      { rotate: `${unwrappedHeadingSV.get() - mapHeadingSV.get()}deg` },
+    ],
+  }));
 
   const [mapSize, setMapSize] = useState({ width: 390, height: 800 });
   const [mapRegion, setMapRegion] = useState<Region>({
@@ -364,7 +394,17 @@ export default function MapScreen() {
             });
           }
         }}
-        onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        onRegionChangeComplete={(reg) => {
+          setMapRegion(reg);
+          mapRef.current
+            ?.getCamera()
+            .then((cam) => {
+              if (typeof cam.heading === 'number') {
+                mapHeadingSV.set(cam.heading);
+              }
+            })
+            .catch(() => undefined);
+        }}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -476,43 +516,55 @@ export default function MapScreen() {
         {/* Live GPS blue dot + directional heading beam showing where the iPhone points */}
         {userCoords && (
           <Marker
-            key={headingDeg != null ? 'gps-heading' : 'gps-dot'}
             coordinate={userCoords}
-            flat
             anchor={{ x: 0.5, y: 0.5 }}
-            rotation={headingDeg ?? 0}
             tracksViewChanges={false}
             zIndex={5}
             pointerEvents="none"
           >
-            <Svg width={84} height={84} viewBox="0 0 84 84">
-              <Defs>
-                <SvgLinearGradient id="gpsBeam" x1="0.5" y1="0" x2="0.5" y2="1">
-                  <Stop offset="0" stopColor="#0A84FF" stopOpacity="0" />
-                  <Stop offset="1" stopColor="#0A84FF" stopOpacity="0.62" />
-                </SvgLinearGradient>
-              </Defs>
+            <View style={{ width: 92, height: 92, alignItems: 'center', justifyContent: 'center' }}>
               {headingDeg != null && (
-                <Path
-                  d="M 42 42 L 22 6 A 40 40 0 0 1 62 6 Z"
-                  fill="url(#gpsBeam)"
-                />
+                <Animated.View
+                  style={[
+                    {
+                      position: 'absolute',
+                      width: 92,
+                      height: 92,
+                    },
+                    gpsBeamAnimStyle,
+                  ]}
+                >
+                  <Svg width={92} height={92} viewBox="0 0 92 92">
+                    <Defs>
+                      <SvgLinearGradient id="gpsBeam" x1="0.5" y1="0" x2="0.5" y2="1">
+                        <Stop offset="0" stopColor="#0A84FF" stopOpacity="0.06" />
+                        <Stop offset="1" stopColor="#0A84FF" stopOpacity="0.78" />
+                      </SvgLinearGradient>
+                    </Defs>
+                    <Path
+                      d="M 46 46 L 20 4 A 44 44 0 0 1 72 4 Z"
+                      fill="url(#gpsBeam)"
+                    />
+                  </Svg>
+                </Animated.View>
               )}
-              <SvgCircle
-                cx={42}
-                cy={42}
-                r={13}
-                fill="rgba(10, 132, 255, 0.22)"
-              />
-              <SvgCircle
-                cx={42}
-                cy={42}
-                r={7.5}
-                fill="#0A84FF"
-                stroke="#FFFFFF"
-                strokeWidth={2.5}
-              />
-            </Svg>
+              <Svg width={32} height={32} viewBox="0 0 32 32">
+                <SvgCircle
+                  cx={16}
+                  cy={16}
+                  r={14}
+                  fill="rgba(10, 132, 255, 0.24)"
+                />
+                <SvgCircle
+                  cx={16}
+                  cy={16}
+                  r={8}
+                  fill="#0A84FF"
+                  stroke="#FFFFFF"
+                  strokeWidth={2.5}
+                />
+              </Svg>
+            </View>
           </Marker>
         )}
 
