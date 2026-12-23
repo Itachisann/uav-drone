@@ -293,6 +293,7 @@ export interface FlyableWindow {
   maxWindKmh: number | null;
   maxGustKmh: number | null;
   maxPrecipProbPct: number | null;
+  recommendedMaxAltitudeM?: AltitudeAGL | null;
   cautionReason?: string;
 }
 

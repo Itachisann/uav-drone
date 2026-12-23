@@ -436,7 +436,8 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
 export function findFlyableWindows(
   verdicts: readonly FlightVerdict[],
   hourStepMs = 3_600_000,
-  hourly?: readonly HourlyPoint[]
+  hourly?: readonly HourlyPoint[],
+  limits?: FlightLimits
 ): FlyableWindow[] {
   const hourByEpoch = hourly
     ? new Map(hourly.map((h) => [h.epochMs, h]))
@@ -464,6 +465,8 @@ export function findFlyableWindows(
   }
   if (current.length > 0) groups.push(current);
 
+  const openAltitudes: readonly AltitudeAGL[] = [120, 80, 10];
+
   return groups.map((group) => {
     const startMs = group[0].epochMs;
     const endMs = group[group.length - 1].epochMs + hourStepMs;
@@ -476,11 +479,14 @@ export function findFlyableWindows(
     let maxWind: number | null = null;
     let maxGust: number | null = null;
     let maxPrecip: number | null = null;
+    let recommendedMaxAltitudeM: AltitudeAGL | null = null;
 
     if (hourByEpoch) {
+      const groupHours: HourlyPoint[] = [];
       for (const v of group) {
         const h = hourByEpoch.get(v.epochMs);
         if (!h) continue;
+        groupHours.push(h);
         const w = h.wind[v.altitude];
         if (w?.speedKmh != null) {
           minWind = minWind == null ? w.speedKmh : Math.min(minWind, w.speedKmh);
@@ -496,6 +502,48 @@ export function findFlyableWindows(
               : Math.max(maxPrecip, h.precipitationProbabilityPct);
         }
       }
+
+      if (limits && groupHours.length > 0) {
+        let bestGo: AltitudeAGL | null = null;
+        let bestFlyable: AltitudeAGL | null = null;
+
+        for (const alt of openAltitudes) {
+          let allGo = true;
+          let allFlyable = true;
+
+          for (const h of groupHours) {
+            const w = h.wind[alt];
+            const spd = w?.speedKmh ?? 0;
+            const gst = w?.gustKmh ?? 0;
+            const cloudOk =
+              h.cloudBaseM == null ||
+              h.cloudBaseM >= alt + limits.minCloudBaseMarginM;
+            const cloudGo =
+              h.cloudBaseM == null ||
+              h.cloudBaseM >=
+                (alt + limits.minCloudBaseMarginM) / Math.max(0.5, limits.cautionRatio);
+
+            if (spd >= limits.maxWindKmh || gst >= limits.maxGustKmh || !cloudOk) {
+              allFlyable = false;
+              allGo = false;
+              break;
+            }
+            if (
+              spd >= limits.maxWindKmh * limits.cautionRatio ||
+              gst >= limits.maxGustKmh * limits.cautionRatio ||
+              !cloudGo
+            ) {
+              allGo = false;
+            }
+          }
+
+          if (allGo && bestGo == null) bestGo = alt;
+          if (allFlyable && bestFlyable == null) bestFlyable = alt;
+        }
+
+        recommendedMaxAltitudeM =
+          bestGo ?? bestFlyable ?? (group[0].altitude <= 120 ? group[0].altitude : 120);
+      }
     }
 
     return {
@@ -507,6 +555,7 @@ export function findFlyableWindows(
       maxWindKmh: maxWind,
       maxGustKmh: maxGust,
       maxPrecipProbPct: maxPrecip,
+      recommendedMaxAltitudeM,
       cautionReason: firstCaution?.message,
     };
   });

@@ -20,7 +20,7 @@ export const DEFAULT_FLIGHT_LIMITS: FlightLimits = {
   maxTempC: 40,
   minDewSpreadC: 2,
   minSatellites: 8,
-  minCloudBaseMarginM: 170,
+  minCloudBaseMarginM: 50,
   cautionRatio: 0.8,
   maxServiceCeilingM: 4000,
   maxHorizontalSpeedKmh: 57.6,
@@ -46,7 +46,7 @@ export function deriveLimits(spec: DroneSpec): FlightLimits {
     maxTempC: spec.operatingTempC[1],
     minDewSpreadC: 2,
     minSatellites: 8,
-    minCloudBaseMarginM: 170,
+    minCloudBaseMarginM: 50,
     cautionRatio: 0.8,
     maxServiceCeilingM: spec.maxServiceCeilingM,
     maxHorizontalSpeedKmh:

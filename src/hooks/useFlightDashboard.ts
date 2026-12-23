@@ -219,8 +219,13 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   const flyableWindows: FlyableWindow[] = useMemo(() => {
     const anchorMs = currentHour?.epochMs ?? nowMs;
     const upcoming = hourlyVerdicts.filter((v) => v.epochMs >= anchorMs);
-    return findFlyableWindows(upcoming, 3_600_000, forecastQuery.data?.hourly);
-  }, [hourlyVerdicts, currentHour?.epochMs, nowMs, forecastQuery.data?.hourly]);
+    return findFlyableWindows(
+      upcoming,
+      3_600_000,
+      forecastQuery.data?.hourly,
+      limits
+    );
+  }, [hourlyVerdicts, currentHour?.epochMs, nowMs, forecastQuery.data?.hourly, limits]);
 
   const refetchAll = async () => {
     await Promise.allSettled([
