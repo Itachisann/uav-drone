@@ -27,8 +27,17 @@ function LightRow({ icon, color, label, value }: LightRowProps) {
   return (
     <View style={styles.row}>
       <SymbolView name={icon} size={16} tintColor={color} />
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
+      <Text style={styles.rowLabel} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text
+        style={styles.rowValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.82}
+      >
+        {value}
+      </Text>
     </View>
   );
 }
@@ -43,7 +52,9 @@ export function PhotoLightCard({ sun, hour }: PhotoLightCardProps) {
     <GlassCard contentStyle={styles.card}>
       <View style={styles.sectionHeader}>
         <SymbolView name="sun.horizon.fill" size={13} tintColor={COLORS.secondaryLabel} />
-        <Text style={styles.sectionTitle}>LUCE FOTOGRAFICA & NUVOLE</Text>
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          LUCE FOTOGRAFICA & NUVOLE
+        </Text>
       </View>
 
       <View style={styles.list}>
@@ -113,6 +124,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.separator,
   },
   sectionTitle: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.4,
@@ -129,10 +141,12 @@ const styles = StyleSheet.create({
   },
   rowLabel: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13,
     color: COLORS.label,
   },
   rowValue: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.secondaryLabel,

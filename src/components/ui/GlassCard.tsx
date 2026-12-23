@@ -72,6 +72,7 @@ export function GlassCard({
 
 const styles = StyleSheet.create({
   base: {
+    width: '100%',
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
