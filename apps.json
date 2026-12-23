@@ -12,14 +12,14 @@
       "name": "UAV Drone",
       "bundleIdentifier": "it.vitor.uavdrone",
       "developerName": "Vitor",
-      "version": "1.0.0",
-      "versionDate": "2026-12-19",
-      "versionDescription": "Prima build nativa iOS con tab Callstack, Liquid Glass, MapKit e workflow SideStore.",
+      "version": "1.1.0",
+      "versionDate": "2026-12-23",
+      "versionDescription": "### Mappa iOS 26 Liquid Glass, Radio 3D Fresnel, Ghiaccio & Finestre di Volo\n- **Nuova interfaccia Mappa Apple Maps iOS 26**: pulsanti Liquid Glass Callstack unificati, pannelli flottanti *Visualizzazione* e *Quota di volo* con chiusura swipe-down nativa, card telemetria espandibile a 120fps, bussola vento dinamica e persistenza automatica di tutti i layer attivi (incluso radar pioggia).\n- **Portata Radio 3D (Fresnel 2.4 GHz) & Scie Vento**: calcolo istantaneo del terreno 3D con zona di Fresnel al 60%, curvatura terrestre e cache DEM locale; scie del vento e pin colorati in base all'intensità reale del vento e raggi azimutali solari a lunghezza fissa.\n- **Autonomia Reale & Rischio Ghiaccio/Condensa**: stima minuti reali di volo in base a temperatura in quota, vento e riserva RTH; nuova car",
       "downloadURL": "https://github.com/Itachisann/uav-drone/releases/latest/download/UAV-Drone.ipa",
       "localizedDescription": "Monitoraggio meteo ad alta risoluzione per l'Italia (ICON-2I, ICON-D2, ICON-EU, ECMWF), vento e raffiche in quota, indice Kp NOAA, METAR/TAF, satelliti GNSS e pianificazione volo UAS.",
       "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
       "tintColor": "0A84FF",
-      "size": 35000000,
+      "size": 14545243,
       "screenshotURLs": []
     }
   ],
