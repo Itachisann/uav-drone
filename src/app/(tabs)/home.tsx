@@ -40,6 +40,7 @@ export default function DashboardScreen() {
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const prevStatus = useRef<FlightStatus | null>(null);
 
   const {
@@ -57,10 +58,18 @@ export default function DashboardScreen() {
     currentSun,
     verdict,
     isLoading,
-    isRefetching,
     error,
     refetchAll,
   } = useFlightDashboard(altitude);
+
+  const handleManualRefresh = async () => {
+    setManualRefreshing(true);
+    try {
+      await refetchAll();
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   const todayIso = formatLocalIsoMinute(nowMs).slice(0, 10);
 
@@ -133,8 +142,8 @@ export default function DashboardScreen() {
         refreshControl={
           <RefreshControl
             tintColor="#FFFFFF"
-            refreshing={isRefetching}
-            onRefresh={() => void refetchAll()}
+            refreshing={manualRefreshing}
+            onRefresh={() => void handleManualRefresh()}
           />
         }
       >

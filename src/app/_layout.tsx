@@ -49,7 +49,10 @@ export default function RootLayout() {
                 contentStyle: { backgroundColor: APP_BG },
               }}
             >
-              <Stack.Screen name="(tabs)" />
+              <Stack.Screen
+                name="(tabs)"
+                options={{ headerShown: false, title: '' }}
+              />
               <Stack.Screen
                 name="drone/[specId]"
                 options={{

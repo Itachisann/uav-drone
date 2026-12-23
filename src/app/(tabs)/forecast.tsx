@@ -49,9 +49,18 @@ export default function ForecastScreen() {
     currentSun,
     flyableWindows,
     isLoading,
-    isRefetching,
     refetchAll,
   } = useFlightDashboard(altitude, selectedEpochMs);
+
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const handleManualRefresh = async () => {
+    setManualRefreshing(true);
+    try {
+      await refetchAll();
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   const upcomingHourly = useMemo(() => {
     return (forecast?.hourly ?? []).filter((h) => h.epochMs >= liveNowEpochMs);
@@ -89,8 +98,8 @@ export default function ForecastScreen() {
         refreshControl={
           <RefreshControl
             tintColor="#FFFFFF"
-            refreshing={isRefetching}
-            onRefresh={() => void refetchAll()}
+            refreshing={manualRefreshing}
+            onRefresh={() => void handleManualRefresh()}
           />
         }
       >

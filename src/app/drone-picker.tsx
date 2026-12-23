@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -48,18 +49,28 @@ const SERIES_LABEL: Record<DroneSeries, string> = {
 const SCREEN_BG = COLORS.background;
 
 /**
- * Native iOS formSheet modal for picking the active DJI drone.
+ * Screen for picking the active DJI drone.
  * Pulls the live dynamic DJI catalog (synced from dji.com via GitHub Actions)
  * with pull-to-refresh so newly released DJI models appear without an app rebuild.
  */
 export default function DronePickerModal() {
-  const { data: catalog, isRefetching, refetch } = useDroneCatalog();
+  const { data: catalog, refetch } = useDroneCatalog();
   const { spec: activeSpec } = useActiveDrone();
   const selectDroneSpec = useSettingsStore((s) => s.selectDroneSpec);
   const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
   const [query, setQuery] = useState('');
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    setManualRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -93,17 +104,6 @@ export default function DronePickerModal() {
           headerTitleStyle: { color: '#FFFFFF' },
           headerStyle: { backgroundColor: SCREEN_BG },
           contentStyle: { backgroundColor: SCREEN_BG },
-          headerSearchBarOptions: {
-            placement: 'stacked',
-            placeholder: 'Cerca modello DJI (Mini, Air, Mavic, Lito...)',
-            textColor: '#ffffff',
-            tintColor: '#64D2FF',
-            headerIconColor: '#8e8e93',
-            hintTextColor: '#8e8e93',
-            hideWhenScrolling: false,
-            onChangeText: (event) => setQuery(event.nativeEvent.text),
-            onCancelButtonPress: () => setQuery(''),
-          },
         }}
       />
 
@@ -115,11 +115,25 @@ export default function DronePickerModal() {
         refreshControl={
           <RefreshControl
             tintColor="#FFFFFF"
-            refreshing={isRefetching}
-            onRefresh={() => void refetch()}
+            refreshing={manualRefreshing}
+            onRefresh={() => void handleManualRefresh()}
           />
         }
       >
+        <View style={styles.searchBar}>
+          <SymbolView name="magnifyingglass" size={15} tintColor="#8E8E93" />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Cerca modello DJI (Mini, Air, Mavic, Lito...)"
+            placeholderTextColor="#8E8E93"
+            keyboardAppearance="dark"
+            returnKeyType="search"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+          />
+        </View>
         {grouped.map(({ series, drones }) => (
           <View key={series} style={styles.section}>
             <Text style={styles.sectionTitle}>{SERIES_LABEL[series]}</Text>
@@ -197,6 +211,22 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     gap: SPACING.lg,
     paddingBottom: 40,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: '#FFFFFF',
   },
   section: {
     gap: SPACING.sm,

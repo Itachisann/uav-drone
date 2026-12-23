@@ -25,7 +25,7 @@ export const useSpotsStore = create<SpotsState>()(
   persist(
     (set, get) => ({
       activeLocation: DEFAULT_ITALY_LOCATION,
-      useAutoGps: false,
+      useAutoGps: true,
       spots: [],
 
       setActiveLocation: (activeLocation, opts) =>
