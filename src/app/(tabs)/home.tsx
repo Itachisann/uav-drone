@@ -295,15 +295,19 @@ const styles = StyleSheet.create({
     paddingBottom: 110,
   },
   twoColRow: {
+    width: '100%',
     flexDirection: 'row',
     gap: SPACING.lg,
     alignItems: 'stretch',
   },
   stackCol: {
+    width: '100%',
     gap: SPACING.lg,
   },
   colFlex: {
     flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
   },
   loadingCard: {
     alignItems: 'center',

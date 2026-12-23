@@ -171,31 +171,27 @@ export default function ForecastScreen() {
             />
 
             {activePoint && (
-              <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
-                <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
-                  <WindProfileChart
-                    hour={activePoint}
-                    selectedAltitude={altitude}
-                    limits={limits}
-                    windUnit={windUnit}
-                    droneName={droneName}
-                    onSelectAltitude={(alt) => {
-                      setAltitude(alt);
-                      if (hapticsEnabled) void Haptics.selectionAsync();
-                    }}
-                  />
-                </View>
+              <>
+                <WindProfileChart
+                  hour={activePoint}
+                  selectedAltitude={altitude}
+                  limits={limits}
+                  windUnit={windUnit}
+                  droneName={droneName}
+                  onSelectAltitude={(alt) => {
+                    setAltitude(alt);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                />
 
-                <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
-                  <WindCompassCard
-                    wind={activePoint.wind[altitude]}
-                    altitude={altitude}
-                    limits={limits}
-                    windUnit={windUnit}
-                    timeLabel={activePoint.time.slice(11, 16)}
-                  />
-                </View>
-              </View>
+                <WindCompassCard
+                  wind={activePoint.wind[altitude]}
+                  altitude={altitude}
+                  limits={limits}
+                  windUnit={windUnit}
+                  timeLabel={activePoint.time.slice(11, 16)}
+                />
+              </>
             )}
 
             <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
@@ -236,15 +232,19 @@ const styles = StyleSheet.create({
     paddingBottom: 110,
   },
   twoColRow: {
+    width: '100%',
     flexDirection: 'row',
     gap: SPACING.md,
     alignItems: 'flex-start',
   },
   stackCol: {
+    width: '100%',
     gap: SPACING.md,
   },
   colFlex: {
     flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
   },
   loadingCard: {
     alignItems: 'center',
