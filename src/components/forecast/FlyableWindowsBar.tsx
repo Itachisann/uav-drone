@@ -130,14 +130,17 @@ export function FlyableWindowsBar({
                     </View>
 
                     <View
-                      style={[styles.badge, { backgroundColor: palette.soft }]}
+                      style={[
+                        styles.statusDotRing,
+                        { backgroundColor: palette.soft },
+                      ]}
+                      accessibilityLabel={
+                        w.status === 'GO' ? 'Consigliato' : 'Attenzione'
+                      }
                     >
                       <View
                         style={[styles.dot, { backgroundColor: palette.solid }]}
                       />
-                      <Text style={[styles.badgeText, { color: palette.solid }]}>
-                        {w.status === 'GO' ? 'CONSIGLIATO' : 'ATTENZIONE'}
-                      </Text>
                     </View>
                   </View>
 
@@ -323,23 +326,17 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontVariant: ['tabular-nums'],
   },
-  badge: {
-    flexDirection: 'row',
+  statusDotRing: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
+    justifyContent: 'center',
   },
   dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  badgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.35,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
   },
   pillsRow: {
     flexDirection: 'row',

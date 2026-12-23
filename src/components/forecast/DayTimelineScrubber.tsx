@@ -583,17 +583,15 @@ export function DayTimelineScrubber({
 
           <View
             style={[
-              styles.statusPill,
+              styles.statusDotRing,
               {
                 backgroundColor: statusColors.soft,
                 borderColor: statusColors.solid,
               },
             ]}
+            accessibilityLabel={STATUS_LABEL[status]}
           >
             <View style={[styles.statusDot, { backgroundColor: statusColors.solid }]} />
-            <Text style={[styles.statusText, { color: statusColors.solid }]}>
-              {STATUS_LABEL[status]}
-            </Text>
           </View>
         </View>
 
@@ -760,24 +758,18 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     fontVariant: ['tabular-nums'],
   },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
+  statusDotRing: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   metricsRow: {
     flexDirection: 'row',
