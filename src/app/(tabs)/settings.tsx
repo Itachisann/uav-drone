@@ -37,6 +37,12 @@ import {
   getQueryCacheSizeBytes,
   queryClient,
 } from '@/lib/queryClient';
+import {
+  checkForAppUpdate,
+  getInstalledAppVersion,
+  presentUpdateActionSheet,
+  type AppUpdateInfo,
+} from '@/lib/updateChecker';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
@@ -99,6 +105,9 @@ export default function SettingsScreen() {
   const [synopticToken, setSynopticTokenInput] = useState('');
   const [synopticSaved, setSynopticSaved] = useState(false);
   const [showToken, setShowToken] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const installedVersion = getInstalledAppVersion();
 
   useEffect(() => {
     void getQueryCacheSizeBytes().then((bytes) =>
@@ -110,7 +119,32 @@ export default function SettingsScreen() {
         setSynopticSaved(true);
       }
     });
+    void checkForAppUpdate(false).then(setUpdateInfo);
   }, []);
+
+  const handleCheckUpdates = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForAppUpdate(true);
+      setUpdateInfo(info);
+      if (info.hasUpdate) {
+        presentUpdateActionSheet(info);
+      } else {
+        if (hapticsEnabled) {
+          void Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success
+          );
+        }
+        Alert.alert(
+          'App aggiornata',
+          `Stai già utilizzando l'ultima versione disponibile (v${info.currentVersion}).`
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleSaveSynoptic = async () => {
     const trimmed = synopticToken.trim();
@@ -477,6 +511,40 @@ export default function SettingsScreen() {
             </View>
             <Switch value={hapticsEnabled} onValueChange={setHapticsEnabled} />
           </View>
+
+          <View style={styles.insetDivider} />
+
+          <Pressable
+            onPress={() => void handleCheckUpdates()}
+            style={styles.actionRow}
+          >
+            <SettingIcon
+              name="arrow.down.circle.fill"
+              color={updateInfo?.hasUpdate ? '#FF9F0A' : '#0A84FF'}
+              bg={
+                updateInfo?.hasUpdate
+                  ? 'rgba(255, 159, 10, 0.18)'
+                  : 'rgba(10, 132, 255, 0.18)'
+              }
+            />
+            <View style={styles.rowText}>
+              <Text style={styles.rowTitle}>Aggiornamenti app</Text>
+              <Text style={styles.rowSub}>
+                {checkingUpdate
+                  ? 'Controllo GitHub Releases...'
+                  : updateInfo?.hasUpdate
+                    ? updateInfo.isMajor
+                      ? `Obbligatorio v${updateInfo.latestVersion} (attuale v${installedVersion})`
+                      : `Disponibile v${updateInfo.latestVersion} (attuale v${installedVersion})`
+                    : `Versione attuale v${installedVersion} · Aggiornata`}
+              </Text>
+            </View>
+            <SymbolView
+              name="chevron.right"
+              size={13}
+              tintColor="rgba(255,255,255,0.35)"
+            />
+          </Pressable>
 
           <View style={styles.insetDivider} />
 

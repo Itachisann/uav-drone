@@ -6,6 +6,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
+import { AppUpdateGate } from '@/components/ui/AppUpdateGate';
 import { useAutoGpsLocation } from '@/hooks/useAutoGpsLocation';
 import { useAutoTerrain } from '@/hooks/useAutoTerrain';
 import {
@@ -38,6 +39,7 @@ export default function RootLayout() {
           persistOptions={{ persister: asyncStoragePersister }}
         >
           <AppBootstrap />
+          <AppUpdateGate />
           <StatusBar style="light" />
           <ThemeProvider value={DarkTheme}>
             <Stack
