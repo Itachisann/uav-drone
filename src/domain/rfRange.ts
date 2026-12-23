@@ -23,10 +23,8 @@ export interface RfCoveragePolygon {
   blockedDirectionsCount: number;
 }
 
-export const RF_AZIMUTH_COUNT = 36; // every 10 degrees
-export const RF_RINGS_M = [
-  200, 450, 750, 1100, 1450, 1800, 2150, 2500,
-] as const;
+export const RF_AZIMUTH_COUNT = 24; // every 15 degrees
+export const RF_RINGS_M = [300, 750, 1450, 2500] as const;
 
 // 2.4 GHz wavelength (m) and effective Earth radius (k = 4/3 RF refractivity)
 const RF_WAVELENGTH_M = 0.125;
@@ -46,8 +44,8 @@ function rfClearanceMarginM(d1: number, totalD: number): number {
 }
 
 /**
- * Builds the 289-point high-resolution radial DEM sampling grid
- * (1 center + 36 rays every 10° x 8 rings from 200 m to 2500 m — 3 chunks of <=100 pts).
+ * Builds the 97-point radial DEM sampling grid (1 center + 24 rays x 4 rings)
+ * so the entire 360° terrain viewshed fits in a SINGLE instant Open-Meteo request.
  */
 export function buildRfSamplingGrid(
   center: GeoPoint,

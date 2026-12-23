@@ -16,13 +16,12 @@ interface CachedTerrainGrid {
   elevations: number[];
 }
 
-const STORAGE_PREFIX = 'uav-rf-dem-v3:';
+const STORAGE_PREFIX = 'uav-rf-dem-v4:';
 
 /**
- * Computes a high-resolution (36 rays x 8 rings = 289 DEM points) 3D terrain-aware
- * Line-of-Sight radio coverage polygon around `point` at `altitude` AGL.
- * DEM elevations are cached in memory + AsyncStorage per coordinate (~11 m) so
- * revisiting a spot or switching altitude renders instantaneously.
+ * Computes a terrain-aware 3D Line-of-Sight radio coverage polygon around `point`
+ * at `altitude` AGL in a single instant 97-point DEM request, cached in AsyncStorage
+ * so revisits and altitude switches render instantaneously.
  */
 export function useTerrainRfRange(
   point: GeoPoint,
@@ -34,7 +33,7 @@ export function useTerrainRfRange(
   const cacheKey = `${STORAGE_PREFIX}${latKey},${lonKey}`;
 
   const query = useQuery<CachedTerrainGrid>({
-    queryKey: ['terrain-rf-dem-v3', latKey, lonKey],
+    queryKey: ['terrain-rf-dem-v4', latKey, lonKey],
     queryFn: async ({ signal }) => {
       const grid = buildRfSamplingGrid(point, 2500);
 

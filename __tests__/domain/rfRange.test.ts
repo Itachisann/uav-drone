@@ -9,26 +9,26 @@ import {
 describe('terrain-aware RF coverage & wind streamlines', () => {
   const AMELIA = { latitude: 42.557, longitude: 12.413, elevationM: 406 };
 
-  it('builds a 289-point high-res sampling grid (1 center + 36 rays x 8 rings)', () => {
+  it('builds a 97-point single-request sampling grid (1 center + 24 rays x 4 rings)', () => {
     const grid = buildRfSamplingGrid(AMELIA, 2500);
-    expect(grid.azimuthsDeg).toHaveLength(36);
-    expect(grid.ringsM).toHaveLength(8);
-    expect(grid.samplePoints).toHaveLength(289);
+    expect(grid.azimuthsDeg).toHaveLength(24);
+    expect(grid.ringsM).toHaveLength(4);
+    expect(grid.samplePoints).toHaveLength(97);
   });
 
   it('produces full range over flat terrain and clips behind a mountain ridge', () => {
     const grid = buildRfSamplingGrid(AMELIA, 2500);
     // Flat terrain at 400 m MSL everywhere
-    const flatElevs = new Array(289).fill(400);
+    const flatElevs = new Array(97).fill(400);
     const flatResult = computeTerrainRfPolygon(grid, flatElevs, 120);
-    expect(flatResult.polygon).toHaveLength(36);
+    expect(flatResult.polygon).toHaveLength(24);
     expect(flatResult.minRangeM).toBe(2500);
     expect(flatResult.maxRangeM).toBe(2500);
     expect(flatResult.blockedDirectionsCount).toBe(0);
 
-    // Put a 650 m mountain ridge on ray 0 (North) at ring 2 (750 m)
+    // Put a 650 m mountain ridge on ray 0 (North) at ring 1 (750 m)
     const hillyElevs = [...flatElevs];
-    hillyElevs[1 + 0 * 8 + 2] = 650;
+    hillyElevs[1 + 0 * 4 + 1] = 650;
     const hillyResult = computeTerrainRfPolygon(grid, hillyElevs, 120);
     expect(hillyResult.blockedDirectionsCount).toBe(1);
     expect(hillyResult.minRangeM).toBeLessThan(750);
