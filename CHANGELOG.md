@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti di **UAV Drone**. Il testo della sezione della vers
 
 > **Regola di rilascio:** a ogni nuova versione aggiornare `version` in `package.json` e aggiungere qui una sezione `## x.y.z` _prima_ del push su `main`.
 
+## 1.1.0
+
+### Mappa iOS 26 Liquid Glass, Radio 3D Fresnel, Ghiaccio & Finestre di Volo
+- **Nuova interfaccia Mappa Apple Maps iOS 26**: pulsanti Liquid Glass Callstack unificati, pannelli flottanti *Visualizzazione* e *Quota di volo* con chiusura swipe-down nativa, card telemetria espandibile a 120fps, bussola vento dinamica e persistenza automatica di tutti i layer attivi (incluso radar pioggia).
+- **Portata Radio 3D (Fresnel 2.4 GHz) & Scie Vento**: calcolo istantaneo del terreno 3D con zona di Fresnel al 60%, curvatura terrestre e cache DEM locale; scie del vento e pin colorati in base all'intensità reale del vento e raggi azimutali solari a lunghezza fissa.
+- **Autonomia Reale & Rischio Ghiaccio/Condensa**: stima minuti reali di volo in base a temperatura in quota, vento e riserva RTH; nuova card *Ghiaccio eliche & Condensa lente* calcolata alla quota AGL selezionata.
+- **Migliori Finestre di Volo & Previsioni**: punteggio multi-variabile (0–100), quota massima consigliata (`Max 120m/80m/10m`), barre giornaliere 24h con gradiente fluido, slider a trascinamento sul cursore, verdetto `CONSIGLIATO` e volo notturno come avvertenza informativa.
+- **Impostazioni & Navigazione**: tab Droni unificata in Impostazioni con sezioni iOS 26, sfondi scuri coerenti e pulsante back minimale.
+
 ## 1.0.0
 
 ### Prima release completa iOS (Ottimizzata per l'Italia)
