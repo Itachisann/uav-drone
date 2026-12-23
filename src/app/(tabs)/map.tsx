@@ -195,13 +195,31 @@ export default function MapScreen() {
     limits,
   } = useFlightDashboard(altitude);
 
-  const [rfEnabled, setRfEnabled] = useState(true);
-  const [rthEnabled, setRthEnabled] = useState(true);
-  const [windVectorsEnabled, setWindVectorsEnabled] = useState(true);
-  const [sunOverlayEnabled, setSunOverlayEnabled] = useState(true);
-  const [radarEnabled, setRadarEnabled] = useState(false);
-  const [hybridMap, setHybridMap] = useState(false);
-  const [compassNorthUp, setCompassNorthUp] = useState(false);
+  const mapLayers = useSettingsStore((s) => s.mapLayers);
+  const setMapLayer = useSettingsStore((s) => s.setMapLayer);
+
+  const rfEnabled = mapLayers.rf;
+  const rthEnabled = mapLayers.rth;
+  const windVectorsEnabled = mapLayers.wind;
+  const sunOverlayEnabled = mapLayers.sun;
+  const radarEnabled = mapLayers.radar;
+  const hybridMap = mapLayers.hybrid;
+  const compassNorthUp = mapLayers.compassNorthUp;
+
+  const setRfEnabled = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('rf', v);
+  const setRthEnabled = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('rth', v);
+  const setWindVectorsEnabled = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('wind', v);
+  const setSunOverlayEnabled = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('sun', v);
+  const setRadarEnabled = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('radar', v);
+  const setHybridMap = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('hybrid', v);
+  const setCompassNorthUp = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [altitudeSheetOpen, setAltitudeSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);

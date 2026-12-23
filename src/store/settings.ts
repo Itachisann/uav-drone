@@ -30,7 +30,28 @@ const INITIAL_SETTINGS: Settings = {
   hapticsEnabled: true,
 };
 
+export interface MapLayerPrefs {
+  rf: boolean;
+  rth: boolean;
+  wind: boolean;
+  sun: boolean;
+  radar: boolean;
+  hybrid: boolean;
+  compassNorthUp: boolean;
+}
+
+export const DEFAULT_MAP_LAYERS: MapLayerPrefs = {
+  rf: true,
+  rth: true,
+  wind: true,
+  sun: true,
+  radar: false,
+  hybrid: false,
+  compassNorthUp: false,
+};
+
 interface SettingsState extends Settings {
+  mapLayers: MapLayerPrefs;
   setWindUnit: (unit: WindUnit) => void;
   setDefaultAltitude: (altitude: AltitudeAGL) => void;
   setTerrain: (terrain: TerrainClass, opts?: { fromAuto?: boolean }) => void;
@@ -40,6 +61,10 @@ interface SettingsState extends Settings {
   setEnableMetar: (enabled: boolean) => void;
   setOpenAipKeyStored: (stored: boolean) => void;
   setHapticsEnabled: (enabled: boolean) => void;
+  setMapLayer: <K extends keyof MapLayerPrefs>(
+    key: K,
+    value: MapLayerPrefs[K] | ((prev: MapLayerPrefs[K]) => MapLayerPrefs[K])
+  ) => void;
   selectDroneSpec: (specId: string, nickname?: string) => void;
   updateActiveOverrides: (overrides: Partial<FlightLimits>) => void;
   resetActiveOverrides: () => void;
@@ -50,6 +75,7 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       ...INITIAL_SETTINGS,
+      mapLayers: DEFAULT_MAP_LAYERS,
 
       setWindUnit: (windUnit) => set({ windUnit }),
       setDefaultAltitude: (defaultAltitude) => set({ defaultAltitude }),
@@ -64,6 +90,20 @@ export const useSettingsStore = create<SettingsState>()(
       setEnableMetar: (enableMetar) => set({ enableMetar }),
       setOpenAipKeyStored: (openAipKeyStored) => set({ openAipKeyStored }),
       setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
+
+      setMapLayer: (key, value) =>
+        set((state) => {
+          const current = state.mapLayers ?? DEFAULT_MAP_LAYERS;
+          const nextVal =
+            typeof value === 'function' ? value(current[key]) : value;
+          return {
+            mapLayers: {
+              ...DEFAULT_MAP_LAYERS,
+              ...current,
+              [key]: nextVal,
+            },
+          };
+        }),
 
       selectDroneSpec: (specId, nickname) =>
         set((state) => {
@@ -117,6 +157,17 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'uav-drone:settings:v1',
       storage: createJSONStorage(() => AsyncStorage),
+      merge: (persisted, current) => {
+        const p = (persisted as Partial<SettingsState> | undefined) ?? {};
+        return {
+          ...current,
+          ...p,
+          mapLayers: {
+            ...DEFAULT_MAP_LAYERS,
+            ...(p.mapLayers ?? {}),
+          },
+        };
+      },
     }
   )
 );
