@@ -29,12 +29,13 @@ import {
   type AltitudeAGL,
   type FlightStatus,
 } from '@/domain';
-import { useFlightDashboard } from '@/hooks';
+import { useFlightDashboard, useResponsiveLayout } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
+  const layout = useResponsiveLayout();
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
   const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
@@ -141,7 +142,11 @@ export default function DashboardScreen() {
         style={styles.screen}
         contentContainerStyle={[
           styles.container,
-          { paddingTop: insets.top + SPACING.md },
+          {
+            paddingTop: insets.top + SPACING.md,
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
         ]}
         refreshControl={
           <RefreshControl
@@ -203,19 +208,27 @@ export default function DashboardScreen() {
               sun={currentSun}
             />
 
-            {flightTimeEstimate && (
-              <FlightTimeCard
-                estimate={flightTimeEstimate}
-                altitude={altitude}
-                tempC={tempAtAltitude}
-              />
-            )}
+            {(flightTimeEstimate || icingAssessment) && (
+              <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
+                {flightTimeEstimate && (
+                  <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                    <FlightTimeCard
+                      estimate={flightTimeEstimate}
+                      altitude={altitude}
+                      tempC={tempAtAltitude}
+                    />
+                  </View>
+                )}
 
-            {icingAssessment && (
-              <IcingCondensationCard
-                assessment={icingAssessment}
-                altitude={altitude}
-              />
+                {icingAssessment && (
+                  <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                    <IcingCondensationCard
+                      assessment={icingAssessment}
+                      altitude={altitude}
+                    />
+                  </View>
+                )}
+              </View>
             )}
 
             {forecast && forecast.hourly.length > 0 && (
@@ -237,12 +250,20 @@ export default function DashboardScreen() {
               />
             )}
 
-            {localStation && (
-              <LocalStationCard station={localStation} windUnit={windUnit} />
-            )}
+            {(localStation || (metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM)) && (
+              <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
+                {localStation && (
+                  <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                    <LocalStationCard station={localStation} windUnit={windUnit} />
+                  </View>
+                )}
 
-            {metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM && (
-              <MetarCard metar={metar} windUnit={windUnit} />
+                {metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM && (
+                  <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                    <MetarCard metar={metar} windUnit={windUnit} />
+                  </View>
+                )}
+              </View>
             )}
 
             {updatedTime && (
@@ -268,9 +289,21 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   container: {
-    paddingHorizontal: SPACING.lg,
+    width: '100%',
+    alignSelf: 'center',
     gap: SPACING.lg,
     paddingBottom: 110,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: SPACING.lg,
+    alignItems: 'stretch',
+  },
+  stackCol: {
+    gap: SPACING.lg,
+  },
+  colFlex: {
+    flex: 1,
   },
   loadingCard: {
     alignItems: 'center',

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -19,8 +19,6 @@ import Svg, {
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { DailySun } from '@/domain';
-
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
 type SkyKind = 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
 
@@ -88,7 +86,7 @@ interface StreakSpec {
  * Optical motion-blur rain streak: ultra-thin vertical gradient (0 -> bright -> 0)
  * matching real falling rain & Apple Weather's rain shader feel.
  */
-function RainStreak({ spec }: { spec: StreakSpec }) {
+function RainStreak({ spec, screenH }: { spec: StreakSpec; screenH: number }) {
   const progress = useSharedValue(0);
 
   useEffect(() => {
@@ -104,7 +102,7 @@ function RainStreak({ spec }: { spec: StreakSpec }) {
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -spec.length + progress.value * (SCREEN_H + spec.length * 2) },
+      { translateY: -spec.length + progress.value * (screenH + spec.length * 2) },
       { translateX: progress.value * spec.driftX },
       { rotate: '9deg' },
     ],
@@ -172,7 +170,7 @@ function RainSplash({ x, y, delay }: { x: number; y: number; delay: number }) {
 }
 
 /** Soft optical snowflake with radial blur */
-function SoftSnowFlake({ spec }: { spec: StreakSpec }) {
+function SoftSnowFlake({ spec, screenH }: { spec: StreakSpec; screenH: number }) {
   const progress = useSharedValue(0);
 
   useEffect(() => {
@@ -188,7 +186,7 @@ function SoftSnowFlake({ spec }: { spec: StreakSpec }) {
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -20 + progress.value * (SCREEN_H + 40) },
+      { translateY: -20 + progress.value * (screenH + 40) },
       { translateX: Math.sin(progress.value * Math.PI * 4 + spec.id) * spec.driftX },
     ],
   }));
@@ -223,6 +221,7 @@ function VolumetricCloud({
   duration,
   startOffset,
   opacity,
+  screenW,
 }: {
   id: string;
   top: number;
@@ -231,16 +230,17 @@ function VolumetricCloud({
   duration: number;
   startOffset: number;
   opacity: number;
+  screenW: number;
 }) {
   const x = useSharedValue(-width + startOffset);
 
   useEffect(() => {
     x.value = withRepeat(
-      withTiming(SCREEN_W + width * 0.25, { duration, easing: Easing.linear }),
+      withTiming(screenW + width * 0.25, { duration, easing: Easing.linear }),
       -1,
       false
     );
-  }, [x, duration, width]);
+  }, [x, duration, width, screenW]);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }],
@@ -368,6 +368,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
   epochMs,
   sun,
 }: WeatherSkyBackgroundProps) {
+  const { width: screenW, height: screenH } = useWindowDimensions();
   const kind = classifyWmo(weatherCode);
   const nightColors = getSkyGradient(kind, false);
   const dayColors = getSkyGradient(kind, true);
@@ -405,7 +406,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
       const plane = i % 3; // 0 = far, 1 = mid, 2 = near
       return {
         id: i,
-        x: ((i * 37 + 13) % 104) * (SCREEN_W / 100) - 10,
+        x: ((i * 37 + 13) % 104) * (screenW / 100) - 10,
         width: plane === 2 ? 1.5 : plane === 1 ? 1.1 : 0.8,
         length: plane === 2 ? 78 : plane === 1 ? 52 : 34,
         duration: plane === 2 ? 460 + (i % 4) * 55 : plane === 1 ? 660 + (i % 4) * 70 : 920 + (i % 5) * 85,
@@ -414,17 +415,17 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
         driftX: plane === 2 ? -52 : plane === 1 ? -34 : -20,
       };
     });
-  }, [kind]);
+  }, [kind, screenW]);
 
   const splashes = useMemo(() => {
     if (kind !== 'rain' && kind !== 'storm') return [];
     return Array.from({ length: 10 }, (_, i) => ({
       id: i,
-      x: ((i * 61 + 15) % 92) * (SCREEN_W / 100),
-      y: ((i * 29 + 18) % 75) * (SCREEN_H / 100),
+      x: ((i * 61 + 15) % 92) * (screenW / 100),
+      y: ((i * 29 + 18) % 75) * (screenH / 100),
       delay: (i * 310) % 1800,
     }));
-  }, [kind]);
+  }, [kind, screenW, screenH]);
 
   const snowFlakes = useMemo<StreakSpec[]>(() => {
     if (kind !== 'snow') return [];
@@ -432,7 +433,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
       const plane = i % 3;
       return {
         id: i,
-        x: ((i * 41 + 9) % 100) * (SCREEN_W / 100),
+        x: ((i * 41 + 9) % 100) * (screenW / 100),
         width: plane === 2 ? 4.5 : plane === 1 ? 3 : 2,
         length: 0,
         duration: plane === 2 ? 3200 + (i % 4) * 400 : plane === 1 ? 4800 + (i % 4) * 500 : 6600 + (i % 4) * 600,
@@ -441,18 +442,18 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
         driftX: plane === 2 ? 22 : plane === 1 ? 14 : 9,
       };
     });
-  }, [kind]);
+  }, [kind, screenW]);
 
   const stars = useMemo(() => {
     if (kind !== 'clear' && kind !== 'partlyCloudy') return [];
     return Array.from({ length: 38 }, (_, i) => ({
       id: i,
-      x: ((i * 53 + 7) % 98) * (SCREEN_W / 100),
-      y: ((i * 29 + 4) % 48) * (SCREEN_H / 100),
+      x: ((i * 53 + 7) % 98) * (screenW / 100),
+      y: ((i * 29 + 4) % 48) * (screenH / 100),
       size: i % 5 === 0 ? 2.4 : i % 2 === 0 ? 1.6 : 1.1,
       delay: (i * 170) % 2400,
     }));
-  }, [kind]);
+  }, [kind, screenW, screenH]);
 
   const showClouds =
     kind === 'partlyCloudy' ||
@@ -529,6 +530,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
             duration={44000}
             startOffset={80}
             opacity={kind === 'rain' || kind === 'storm' ? 0.34 : 0.45}
+            screenW={screenW}
           />
           <VolumetricCloud
             id="cloud-b"
@@ -538,6 +540,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
             duration={62000}
             startOffset={220}
             opacity={kind === 'rain' || kind === 'storm' ? 0.28 : 0.35}
+            screenW={screenW}
           />
         </>
       )}
@@ -551,7 +554,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
       )}
 
       {rainStreaks.map((spec) => (
-        <RainStreak key={spec.id} spec={spec} />
+        <RainStreak key={spec.id} spec={spec} screenH={screenH} />
       ))}
 
       {splashes.map((sp) => (
@@ -559,7 +562,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
       ))}
 
       {snowFlakes.map((spec) => (
-        <SoftSnowFlake key={spec.id} spec={spec} />
+        <SoftSnowFlake key={spec.id} spec={spec} screenH={screenH} />
       ))}
 
       {kind === 'storm' && <LightningFlash />}

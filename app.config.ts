@@ -8,12 +8,12 @@ const config: ExpoConfig = {
   slug: 'uav-drone',
   scheme: isDev ? 'uavdrone-dev' : 'uavdrone',
   version: pkg.version,
-  orientation: 'portrait',
+  orientation: 'default',
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   ios: {
     bundleIdentifier: isDev ? 'it.vitor.uavdrone.dev' : 'it.vitor.uavdrone',
-    supportsTablet: false,
+    supportsTablet: true,
     infoPlist: {
       NSLocationWhenInUseUsageDescription:
         'La posizione serve per mostrare il meteo, il vento in quota e il giudizio di volo nel punto in cui ti trovi.',

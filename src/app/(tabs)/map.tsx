@@ -60,7 +60,12 @@ import {
   windUnitLabel,
   type AltitudeAGL,
 } from '@/domain';
-import { useFlightDashboard, useLiveRadar, useTerrainRfRange } from '@/hooks';
+import {
+  useFlightDashboard,
+  useLiveRadar,
+  useResponsiveLayout,
+  useTerrainRfRange,
+} from '@/hooks';
 import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
@@ -169,6 +174,7 @@ function DraggableGlassSheet({
 }
 
 export default function MapScreen() {
+  const layout = useResponsiveLayout();
   const mapRef = useRef<MapView>(null);
   const lastCameraKeyRef = useRef<string>('');
 
@@ -858,7 +864,17 @@ export default function MapScreen() {
 
       {/* Bottom floating telemetry card — Apple Maps iOS 26 Liquid Glass collapsible sheet */}
       <GestureDetector gesture={sheetPanGesture}>
-        <Animated.View style={[styles.bottomSheet, sheetRadiusAnimStyle]}>
+        <Animated.View
+          style={[
+            styles.bottomSheet,
+            layout.isTablet && {
+              left: 24,
+              right: undefined,
+              width: layout.mapCardMaxWidth,
+            },
+            sheetRadiusAnimStyle,
+          ]}
+        >
           {(() => {
             const innerContent = (
               <View style={styles.sheetContent}>
@@ -1862,12 +1878,16 @@ const styles = StyleSheet.create({
   },
   modalGlassCard: {
     width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
     borderRadius: 28,
     padding: 20,
     overflow: 'hidden',
   },
   modalCard: {
     width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
     borderRadius: 28,
   },
   modalFallbackContent: {
@@ -1996,6 +2016,8 @@ const styles = StyleSheet.create({
   },
   layersSheetWrap: {
     width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
   },
   layersSheetGlass: {
     width: '100%',

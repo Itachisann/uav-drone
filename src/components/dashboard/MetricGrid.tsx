@@ -14,6 +14,7 @@ import {
   type GnssEstimate,
   type HourlyPoint,
 } from '@/domain';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { COLORS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
 
 interface TileProps {
@@ -22,13 +23,24 @@ interface TileProps {
   subtitle: string;
   symbol: SFSymbol;
   status?: FlightStatus;
+  columns?: 2 | 4;
 }
 
-function MetricTile({ title, value, subtitle, symbol, status = 'GO' }: TileProps) {
+function MetricTile({
+  title,
+  value,
+  subtitle,
+  symbol,
+  status = 'GO',
+  columns = 2,
+}: TileProps) {
   const dotColor = STATUS_COLORS[status].solid;
 
   return (
-    <GlassCard style={styles.tile} contentStyle={styles.tileContent}>
+    <GlassCard
+      style={columns === 4 ? styles.tileFourCol : styles.tile}
+      contentStyle={styles.tileContent}
+    >
       <View style={styles.tileHeader}>
         <SymbolView name={symbol} size={15} tintColor={COLORS.secondaryLabel} />
         <Text style={styles.tileTitle} numberOfLines={1}>
@@ -61,6 +73,7 @@ export function MetricGrid({
   gnss,
   sun,
 }: MetricGridProps) {
+  const { metricColumns } = useResponsiveLayout();
   const statusOf = (...keys: CheckKey[]): FlightStatus => {
     let worst: FlightStatus = 'GO';
     for (const k of keys) {
@@ -123,6 +136,7 @@ export function MetricGrid({
         }
         symbol="waveform.path.ecg"
         status={statusOf('kp')}
+        columns={metricColumns}
       />
       <MetricTile
         title="Satelliti GNSS"
@@ -138,6 +152,7 @@ export function MetricGrid({
         } (${gnss.maskDeg}°)`}
         symbol="antenna.radiowaves.left.and.right"
         status={statusOf('satellites')}
+        columns={metricColumns}
       />
       <MetricTile
         title="Precipitazioni"
@@ -153,6 +168,7 @@ export function MetricGrid({
         }
         symbol="cloud.rain"
         status={statusOf('precipProb', 'precipMm', 'storm')}
+        columns={metricColumns}
       />
       <MetricTile
         title="Visibilità"
@@ -164,6 +180,7 @@ export function MetricGrid({
         }
         symbol="eye"
         status={statusOf('visibility', 'cloudBase')}
+        columns={metricColumns}
       />
       <MetricTile
         title="Nuvolosità"
@@ -171,6 +188,7 @@ export function MetricGrid({
         subtitle={cloudSubtitle}
         symbol="cloud.fill"
         status={cloudStatus}
+        columns={metricColumns}
       />
       <MetricTile
         title={hour.isDay ? 'Tramonto' : 'Alba'}
@@ -188,6 +206,7 @@ export function MetricGrid({
         }
         symbol={hour.isDay ? 'sunset.fill' : 'sunrise.fill'}
         status={daylightStatus}
+        columns={metricColumns}
       />
       <MetricTile
         title="Temperatura"
@@ -199,6 +218,7 @@ export function MetricGrid({
         }
         symbol="thermometer.medium"
         status={statusOf('tempLow', 'tempHigh', 'icing')}
+        columns={metricColumns}
       />
       <MetricTile
         title="Punto di rugiada"
@@ -206,6 +226,7 @@ export function MetricGrid({
         subtitle={dewSubtitle}
         symbol="drop.degreesign"
         status={statusOf('dewSpread')}
+        columns={metricColumns}
       />
     </View>
   );
@@ -219,6 +240,11 @@ const styles = StyleSheet.create({
   },
   tile: {
     width: '48%',
+    flexGrow: 1,
+  },
+  tileFourCol: {
+    width: '23%',
+    minWidth: 148,
     flexGrow: 1,
   },
   tileContent: {

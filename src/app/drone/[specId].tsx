@@ -212,6 +212,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   container: {
+    width: '100%',
+    maxWidth: 700,
+    alignSelf: 'center',
     padding: SPACING.lg,
     gap: SPACING.lg,
     paddingBottom: 48,

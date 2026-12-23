@@ -24,11 +24,12 @@ import {
   interpolateAtEpoch,
   type AltitudeAGL,
 } from '@/domain';
-import { useFlightDashboard } from '@/hooks';
+import { useFlightDashboard, useResponsiveLayout } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 export default function ForecastScreen() {
+  const layout = useResponsiveLayout();
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
   const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
@@ -94,7 +95,13 @@ export default function ForecastScreen() {
 
       <ScrollView
         style={styles.screen}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             tintColor="#FFFFFF"
@@ -164,37 +171,49 @@ export default function ForecastScreen() {
             />
 
             {activePoint && (
-              <>
-                <WindProfileChart
-                  hour={activePoint}
-                  selectedAltitude={altitude}
-                  limits={limits}
-                  windUnit={windUnit}
-                  droneName={droneName}
-                  onSelectAltitude={(alt) => {
-                    setAltitude(alt);
-                    if (hapticsEnabled) void Haptics.selectionAsync();
-                  }}
-                />
+              <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
+                <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                  <WindProfileChart
+                    hour={activePoint}
+                    selectedAltitude={altitude}
+                    limits={limits}
+                    windUnit={windUnit}
+                    droneName={droneName}
+                    onSelectAltitude={(alt) => {
+                      setAltitude(alt);
+                      if (hapticsEnabled) void Haptics.selectionAsync();
+                    }}
+                  />
+                </View>
 
-                <WindCompassCard
-                  wind={activePoint.wind[altitude]}
-                  altitude={altitude}
-                  limits={limits}
-                  windUnit={windUnit}
-                  timeLabel={activePoint.time.slice(11, 16)}
-                />
-              </>
+                <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                  <WindCompassCard
+                    wind={activePoint.wind[altitude]}
+                    altitude={altitude}
+                    limits={limits}
+                    windUnit={windUnit}
+                    timeLabel={activePoint.time.slice(11, 16)}
+                  />
+                </View>
+              </View>
             )}
 
-            <FlyableWindowsBar
-              windows={flyableWindows}
-              windUnit={windUnit}
-              droneName={droneName}
-              onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
-            />
+            <View style={layout.useTwoColumnCards ? styles.twoColRow : styles.stackCol}>
+              <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                <FlyableWindowsBar
+                  windows={flyableWindows}
+                  windUnit={windUnit}
+                  droneName={droneName}
+                  onSelectWindow={(startMs) => setSelectedEpochMs(startMs)}
+                />
+              </View>
 
-            {currentSun && <PhotoLightCard sun={currentSun} hour={activePoint} />}
+              {currentSun && (
+                <View style={layout.useTwoColumnCards ? styles.colFlex : undefined}>
+                  <PhotoLightCard sun={currentSun} hour={activePoint} />
+                </View>
+              )}
+            </View>
           </>
         )}
       </ScrollView>
@@ -211,9 +230,21 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   container: {
-    paddingHorizontal: SPACING.lg,
+    width: '100%',
+    alignSelf: 'center',
     gap: SPACING.md,
     paddingBottom: 110,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+    alignItems: 'flex-start',
+  },
+  stackCol: {
+    gap: SPACING.md,
+  },
+  colFlex: {
+    flex: 1,
   },
   loadingCard: {
     alignItems: 'center',
