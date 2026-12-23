@@ -11,7 +11,7 @@ export default function TabsLayout() {
       <NativeTabs.Screen
         name="home"
         options={{
-          title: 'Cruscotto',
+          title: 'Home',
           tabBarIcon: () => ({ sfSymbol: 'gauge.with.dots.needle.67percent' }),
         }}
       />
