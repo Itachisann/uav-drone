@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { MAX_METAR_DISTANCE_KM } from '@/api';
@@ -19,7 +20,6 @@ import { StatusHero } from '@/components/dashboard/StatusHero';
 import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
@@ -34,6 +34,7 @@ import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 export default function DashboardScreen() {
+  const insets = useSafeAreaInsets();
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
   const windUnit = useSettingsStore((s) => s.windUnit);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
@@ -138,7 +139,10 @@ export default function DashboardScreen() {
       />
       <ScrollView
         style={styles.screen}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          { paddingTop: insets.top + SPACING.md },
+        ]}
         refreshControl={
           <RefreshControl
             tintColor="#FFFFFF"
@@ -147,7 +151,6 @@ export default function DashboardScreen() {
           />
         }
       >
-        <ScreenHeader title="UAV Drone" onSky />
       {isLoading && !verdict ? (
         <GlassCard style={styles.loadingCard}>
           <ActivityIndicator size="large" />
