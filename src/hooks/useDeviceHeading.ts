@@ -3,6 +3,7 @@ import { useWindowDimensions } from 'react-native';
 import { Easing, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 
 export interface DeviceHeadingState {
   /** Continuous unwrapped heading in degrees for silky Reanimated rotation without 359->0 jumps */
@@ -107,6 +108,9 @@ export function useDeviceHeading(): DeviceHeadingState {
   const [nativeOffsetDeg, setNativeOffsetDeg] = useState<number | null>(null);
 
   useEffect(() => {
+    // Prevent Metro RedBox when running on an older Dev Client binary without ExpoScreenOrientation compiled in
+    if (!requireOptionalNativeModule('ExpoScreenOrientation')) return;
+
     let active = true;
     let subscription: { remove: () => void } | null = null;
 
@@ -123,7 +127,7 @@ export function useDeviceHeading(): DeviceHeadingState {
           if (next != null) setNativeOffsetDeg(next);
         });
       } catch {
-        // Fallback for dev-client binaries built before expo-screen-orientation was installed
+        // Fallback to safe-area orientation detection
       }
     })();
 
