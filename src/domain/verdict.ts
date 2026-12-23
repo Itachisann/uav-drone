@@ -1,3 +1,4 @@
+import { assessIcingAndCondensation } from './icing';
 import { dewPointSpreadC, isSevereWeatherCode, wmoDescriptionIt } from './meteo';
 import type {
   AltitudeAGL,
@@ -201,32 +202,34 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
     });
   }
 
-  // 10. Propeller icing risk
-  if (hour.temperatureC != null) {
-    const t = hour.temperatureC;
-    const rh = hour.relativeHumidityPct ?? 0;
-    const hasPrecip = (hour.precipitationMm ?? 0) > 0;
-    const lowSpread = spread != null && spread <= 1;
-
-    if (t <= 0 && hasPrecip) {
-      checks.push({
-        key: 'icing',
-        status: 'NO_GO',
-        value: t,
-        limit: 0,
-        headroom: -1,
-        message: `Rischio ghiaccio eliche elevato (${Math.round(t)}°C con precipitazioni)`,
-      });
-    } else if (t <= 2 && (rh >= 90 || lowSpread)) {
-      checks.push({
-        key: 'icing',
-        status: 'CAUTION',
-        value: t,
-        limit: 2,
-        headroom: 0.1,
-        message: `Possibile ghiaccio eliche (${Math.round(t)}°C, umidità ${Math.round(rh)}%)`,
-      });
-    }
+  // 10. Propeller icing risk (altitude-adjusted lapse rate + visible moisture)
+  const icingAssessment = assessIcingAndCondensation({
+    tempSurfaceC: hour.temperatureC,
+    dewPointSurfaceC: hour.dewPointC,
+    relativeHumidityPct: hour.relativeHumidityPct,
+    altitudeAglM: altitude,
+    precipitationMm: hour.precipitationMm,
+    cloudBaseM: hour.cloudBaseM,
+    weatherCode: hour.weatherCode,
+  });
+  if (icingAssessment.icingStatus === 'NO_GO') {
+    checks.push({
+      key: 'icing',
+      status: 'NO_GO',
+      value: icingAssessment.tempAtAltC ?? hour.temperatureC ?? 0,
+      limit: 0,
+      headroom: -1,
+      message: icingAssessment.advice,
+    });
+  } else if (icingAssessment.icingStatus === 'CAUTION') {
+    checks.push({
+      key: 'icing',
+      status: 'CAUTION',
+      value: icingAssessment.tempAtAltC ?? hour.temperatureC ?? 2,
+      limit: 3,
+      headroom: 0.1,
+      message: icingAssessment.advice,
+    });
   }
 
   // 11. Battery operating temperature range

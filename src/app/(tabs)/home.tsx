@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { MAX_METAR_DISTANCE_KM } from '@/api';
 import { FlightTimeCard } from '@/components/dashboard/FlightTimeCard';
+import { IcingCondensationCard } from '@/components/dashboard/IcingCondensationCard';
 import { LocalStationCard } from '@/components/dashboard/LocalStationCard';
 import { MetarCard } from '@/components/dashboard/MetarCard';
 import { MetricGrid } from '@/components/dashboard/MetricGrid';
@@ -22,6 +23,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
+  assessIcingAndCondensation,
   estimateRealFlightTime,
   formatLocalIsoMinute,
   type AltitudeAGL,
@@ -84,6 +86,19 @@ export default function DashboardScreen() {
       elevationMslM: groundElev + altitude,
     });
   }, [currentHour, altitude, tempAtAltitude, spec, limits.maxHorizontalSpeedKmh, forecast?.elevationM, location.elevationM]);
+
+  const icingAssessment = useMemo(() => {
+    if (!currentHour) return null;
+    return assessIcingAndCondensation({
+      tempSurfaceC: currentHour.temperatureC,
+      dewPointSurfaceC: currentHour.dewPointC,
+      relativeHumidityPct: currentHour.relativeHumidityPct,
+      altitudeAglM: altitude,
+      precipitationMm: currentHour.precipitationMm,
+      cloudBaseM: currentHour.cloudBaseM,
+      weatherCode: currentHour.weatherCode,
+    });
+  }, [currentHour, altitude]);
 
   useEffect(() => {
     if (!verdict || !hapticsEnabled) return;
@@ -181,6 +196,13 @@ export default function DashboardScreen() {
                 estimate={flightTimeEstimate}
                 altitude={altitude}
                 tempC={tempAtAltitude}
+              />
+            )}
+
+            {icingAssessment && (
+              <IcingCondensationCard
+                assessment={icingAssessment}
+                altitude={altitude}
               />
             )}
 
