@@ -870,7 +870,7 @@ export default function MapScreen() {
                     </View>
                     <Text style={styles.spotSubtitle} numberOfLines={1}>
                       {verdict
-                        ? `${verdict.status === 'GO' ? 'Volo favorevole' : verdict.status === 'CAUTION' ? 'Cautela in volo' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ''}`
+                        ? `${verdict.status === 'GO' ? 'Volo consigliato' : verdict.status === 'CAUTION' ? 'Attenzione' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ''}`
                         : formatCoords(activeLocation, 4)}
                     </Text>
                   </Pressable>

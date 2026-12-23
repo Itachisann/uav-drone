@@ -18,7 +18,7 @@ const STATUS_META: Record<
   { title: string; subtitle: string; symbol: SFSymbol }
 > = {
   GO: {
-    title: 'VOLO OK',
+    title: 'CONSIGLIATO',
     subtitle: 'Condizioni meteo entro le soglie del drone',
     symbol: 'checkmark.seal.fill',
   },
@@ -54,6 +54,7 @@ export function StatusHero({
 }: StatusHeroProps) {
   const palette = STATUS_COLORS[verdict.status];
   const meta = STATUS_META[verdict.status];
+  const nightAdvisory = verdict.checks.find((c) => c.key === 'daylight');
   const confLabel =
     confidence == null
       ? null
@@ -94,7 +95,7 @@ export function StatusHero({
         </View>
       </View>
 
-      {verdict.blocking.length > 0 && (
+      {(verdict.blocking.length > 0 || nightAdvisory) && (
         <View style={styles.reasonsBox}>
           {verdict.blocking.slice(0, 3).map((item) => (
             <View key={item.key} style={styles.reasonRow}>
@@ -102,6 +103,12 @@ export function StatusHero({
               <Text style={styles.reasonText}>{item.message}</Text>
             </View>
           ))}
+          {nightAdvisory && (
+            <View style={styles.reasonRow}>
+              <SymbolView name="moon.stars.fill" size={12} tintColor="#FFD60A" />
+              <Text style={styles.reasonText}>{nightAdvisory.message}</Text>
+            </View>
+          )}
         </View>
       )}
 

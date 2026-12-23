@@ -39,7 +39,7 @@ import {
 import { COLORS, RADIUS, SPACING, STATUS_COLORS } from '@/theme';
 
 const STATUS_LABEL = {
-  GO: 'VOLO OK',
+  GO: 'CONSIGLIATO',
   CAUTION: 'ATTENZIONE',
   NO_GO: 'SCONSIGLIATO',
 } as const;

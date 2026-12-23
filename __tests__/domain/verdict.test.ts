@@ -98,7 +98,7 @@ describe('verdict engine', () => {
     expect(verdict.blocking.some((c) => c.key === 'storm')).toBe(true);
   });
 
-  it('flags night flight as CAUTION', () => {
+  it('attaches night flight advisory without downgrading GO to CAUTION', () => {
     const verdict = computeVerdict({
       hour: makeHour({ isDay: false }),
       altitude: 80,
@@ -107,8 +107,9 @@ describe('verdict engine', () => {
       gnss: GOOD_GNSS,
     });
 
-    expect(verdict.status).toBe('CAUTION');
-    expect(verdict.blocking.some((c) => c.key === 'daylight')).toBe(true);
+    expect(verdict.status).toBe('GO');
+    expect(verdict.blocking.some((c) => c.key === 'daylight')).toBe(false);
+    expect(verdict.checks.some((c) => c.key === 'daylight')).toBe(true);
   });
 
   it('flags high convective CAPE and low multi-model confidence as CAUTION', () => {

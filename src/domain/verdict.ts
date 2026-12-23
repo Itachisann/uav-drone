@@ -286,7 +286,7 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
     });
   }
 
-  // 13. Daylight / civil twilight (EU Reg 2019/947 night flight rule)
+  // 13. Daylight / civil twilight (EU Reg 2019/947 night flight advisory — does not downgrade GO to CAUTION)
   const isNight =
     sun != null
       ? hour.epochMs < sun.civilDawn || hour.epochMs > sun.civilDusk
@@ -294,10 +294,10 @@ export function computeVerdict(ctx: VerdictContext): FlightVerdict {
   if (isNight) {
     checks.push({
       key: 'daylight',
-      status: 'CAUTION',
+      status: 'GO',
       value: 0,
       limit: 1,
-      headroom: 0.1,
+      headroom: 1,
       message: 'Volo notturno: obbligatoria luce verde lampeggiante (Reg. UE 2019/947)',
     });
   }
