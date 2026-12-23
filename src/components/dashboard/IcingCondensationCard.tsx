@@ -7,7 +7,7 @@ import type {
   IcingCondensationAssessment,
   RiskLevel,
 } from '@/domain';
-import { COLORS, RADIUS, SPACING, STATUS_COLORS } from '@/theme';
+import { COLORS, RADIUS, SPACING } from '@/theme';
 
 interface IcingCondensationCardProps {
   assessment: IcingCondensationAssessment;
@@ -62,8 +62,6 @@ export const IcingCondensationCard = React.memo(function IcingCondensationCard({
   assessment,
   altitude,
 }: IcingCondensationCardProps) {
-  const headerColor = STATUS_COLORS[assessment.overallStatus].solid;
-
   const icingDetail =
     assessment.tempAtAltC != null
       ? `${assessment.tempAtAltC.toFixed(1)}°C a ${altitude} m`
@@ -80,7 +78,7 @@ export const IcingCondensationCard = React.memo(function IcingCondensationCard({
     <GlassCard contentStyle={styles.card}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <SymbolView name="snowflake" size={14} tintColor={headerColor} />
+          <SymbolView name="snowflake" size={14} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.headerTitle}>
             GHIACCIO & CONDENSA · {altitude} m AGL
           </Text>

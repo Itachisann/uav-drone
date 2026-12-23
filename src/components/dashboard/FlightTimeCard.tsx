@@ -29,7 +29,7 @@ export const FlightTimeCard = React.memo(function FlightTimeCard({
           <SymbolView
             name="battery.75percent"
             size={14}
-            tintColor={statusColor}
+            tintColor={COLORS.secondaryLabel}
           />
           <Text style={styles.headerTitle}>
             AUTONOMIA REALE · {altitude} m AGL
