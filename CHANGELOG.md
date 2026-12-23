@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti di **UAV Drone**. Il testo della sezione della vers
 
 > **Regola di rilascio:** a ogni nuova versione aggiornare `version` in `package.json` e aggiungere qui una sezione `## x.y.z` _prima_ del push su `main`.
 
+## 1.1.1
+
+### Fix navigazione iOS, GPS al primo avvio & Home più pulita
+- **Fix barra `(tabs)` dopo la scelta del drone**: rimossa la barra di ricerca nativa nel header di *Scegli drone* (sostituita con barra scura inline) ed eliminato il glitch grafico della barra superiore al ritorno sulla Home.
+- **GPS attivo al primo avvio**: la posizione GPS automatica è ora attiva di default al primo avvio dell'app, con fallback su **Roma (RM)** se il permesso non viene concesso o il segnale non è disponibile.
+- **Avvio pulito senza rotella di caricamento**: l'indicatore pull-to-refresh ora compare solo quando trascini giù manualmente e non più durante il refresh in background all'avvio.
+- **Home più essenziale**: rimosso il titolo superiore nella schermata principale e rinominata la prima tab da *Cruscotto* a **Home**.
+
 ## 1.1.0
 
 ### Mappa iOS 26 Liquid Glass, Radio 3D Fresnel, Ghiaccio & Finestre di Volo
