@@ -560,3 +560,217 @@ export function findFlyableWindows(
     };
   });
 }
+
+/**
+ * Finds and ranks the BEST flyable windows across the forecast by evaluating
+ * ALL flight variables (status, wind & gust headroom, precipitation, visibility,
+ * cloud base, CAPE instability, model confidence, daylight VLOS, and duration).
+ *
+ * Unlike `findFlyableWindows`, this splits `GO` and `CAUTION` into distinct windows
+ * (and breaks across calendar days) so clean daytime `GO` windows are never hidden
+ * inside long multi-day `CAUTION` blocks, and sorts the best conditions first.
+ */
+export function findBestFlyableWindows(
+  verdicts: readonly FlightVerdict[],
+  hourStepMs = 3_600_000,
+  hourly?: readonly HourlyPoint[],
+  limits?: FlightLimits
+): FlyableWindow[] {
+  const hourByEpoch = hourly
+    ? new Map(hourly.map((h) => [h.epochMs, h]))
+    : null;
+
+  const groups: FlightVerdict[][] = [];
+  let current: FlightVerdict[] = [];
+
+  const getDayKey = (epochMs: number): string => {
+    const h = hourByEpoch?.get(epochMs);
+    if (h) return h.time.slice(0, 10);
+    return new Date(epochMs).toISOString().slice(0, 10);
+  };
+
+  for (const v of verdicts) {
+    if (v.status === 'NO_GO') {
+      if (current.length > 0) {
+        groups.push(current);
+        current = [];
+      }
+      continue;
+    }
+
+    const prev = current[current.length - 1];
+    const sameStatus = prev && prev.status === v.status;
+    const contiguous = prev && v.epochMs <= prev.epochMs + hourStepMs + 60_000;
+    const sameDay = prev && getDayKey(prev.epochMs) === getDayKey(v.epochMs);
+
+    if (!prev || (sameStatus && contiguous && sameDay)) {
+      current.push(v);
+    } else {
+      groups.push(current);
+      current = [v];
+    }
+  }
+  if (current.length > 0) groups.push(current);
+
+  const openAltitudes: readonly AltitudeAGL[] = [120, 80, 10];
+
+  const scored: FlyableWindow[] = groups.map((group) => {
+    const startMs = group[0].epochMs;
+    const endMs = group[group.length - 1].epochMs + hourStepMs;
+    const status: Exclude<FlightStatus, 'NO_GO'> =
+      group[0].status === 'CAUTION' ? 'CAUTION' : 'GO';
+    const firstCaution = group
+      .flatMap((v) => v.blocking)
+      .find((c) => c.status === 'CAUTION');
+
+    let minWind: number | null = null;
+    let maxWind: number | null = null;
+    let maxGust: number | null = null;
+    let maxPrecip: number | null = null;
+    let recommendedMaxAltitudeM: AltitudeAGL | null = null;
+    let recommendedMaxAltitudeStatus: Exclude<FlightStatus, 'NO_GO'> = status;
+
+    let windHeadroomSum = 0;
+    let gustHeadroomSum = 0;
+    let rainScoreSum = 0;
+    let envScoreSum = 0;
+    let dayHoursCount = 0;
+    let sampleCount = 0;
+
+    if (hourByEpoch) {
+      const groupHours: HourlyPoint[] = [];
+      for (const v of group) {
+        const h = hourByEpoch.get(v.epochMs);
+        if (!h) continue;
+        groupHours.push(h);
+        sampleCount++;
+        if (h.isDay) dayHoursCount++;
+
+        const w = h.wind[v.altitude];
+        if (w?.speedKmh != null) {
+          minWind = minWind == null ? w.speedKmh : Math.min(minWind, w.speedKmh);
+          maxWind = maxWind == null ? w.speedKmh : Math.max(maxWind, w.speedKmh);
+          const maxWLim = limits?.maxWindKmh ?? 25;
+          windHeadroomSum += Math.max(0, Math.min(1, 1 - w.speedKmh / Math.max(1, maxWLim)));
+        } else {
+          windHeadroomSum += 0.5;
+        }
+
+        if (w?.gustKmh != null) {
+          maxGust = maxGust == null ? w.gustKmh : Math.max(maxGust, w.gustKmh);
+          const maxGLim = limits?.maxGustKmh ?? 33;
+          gustHeadroomSum += Math.max(0, Math.min(1, 1 - w.gustKmh / Math.max(1, maxGLim)));
+        } else {
+          gustHeadroomSum += 0.5;
+        }
+
+        const precipPct = h.precipitationProbabilityPct ?? 0;
+        const precipMm = h.precipitationMm ?? 0;
+        if (h.precipitationProbabilityPct != null) {
+          maxPrecip =
+            maxPrecip == null
+              ? h.precipitationProbabilityPct
+              : Math.max(maxPrecip, h.precipitationProbabilityPct);
+        }
+        const rainPenalty = Math.min(1, precipPct / 100 + precipMm * 0.5);
+        rainScoreSum += 1 - rainPenalty;
+
+        // Secondary environmental quality (visibility, cloud base, CAPE, model confidence)
+        let env = 1;
+        if (h.visibilityM != null && h.visibilityM < 5000) env -= 0.25;
+        if (h.cloudBaseM != null && h.cloudBaseM < 300) env -= 0.2;
+        if (h.capeJkg != null && h.capeJkg >= 800) env -= 0.25;
+        if (h.modelConfidence?.level === 'LOW') env -= 0.3;
+        else if (h.modelConfidence?.level === 'MEDIUM') env -= 0.1;
+        envScoreSum += Math.max(0, env);
+      }
+
+      if (limits && groupHours.length > 0) {
+        let bestGo: AltitudeAGL | null = null;
+        let bestFlyable: AltitudeAGL | null = null;
+
+        for (const alt of openAltitudes) {
+          let allGo = true;
+          let allFlyable = true;
+
+          for (const h of groupHours) {
+            const w = h.wind[alt];
+            const spd = w?.speedKmh ?? 0;
+            const gst = w?.gustKmh ?? 0;
+            const cloudOk =
+              h.cloudBaseM == null ||
+              h.cloudBaseM >= alt + limits.minCloudBaseMarginM;
+            const cloudGo =
+              h.cloudBaseM == null ||
+              h.cloudBaseM >=
+                (alt + limits.minCloudBaseMarginM) / Math.max(0.5, limits.cautionRatio);
+
+            if (spd >= limits.maxWindKmh || gst >= limits.maxGustKmh || !cloudOk) {
+              allFlyable = false;
+              allGo = false;
+              break;
+            }
+            if (
+              spd >= limits.maxWindKmh * limits.cautionRatio ||
+              gst >= limits.maxGustKmh * limits.cautionRatio ||
+              !cloudGo
+            ) {
+              allGo = false;
+            }
+          }
+
+          if (allGo && bestGo == null) bestGo = alt;
+          if (allFlyable && bestFlyable == null) bestFlyable = alt;
+        }
+
+        if (bestGo != null) {
+          recommendedMaxAltitudeM = bestGo;
+          recommendedMaxAltitudeStatus = 'GO';
+        } else if (bestFlyable != null) {
+          recommendedMaxAltitudeM = bestFlyable;
+          recommendedMaxAltitudeStatus = 'CAUTION';
+        } else {
+          recommendedMaxAltitudeM = group[0].altitude <= 120 ? group[0].altitude : 120;
+          recommendedMaxAltitudeStatus = status;
+        }
+      }
+    }
+
+    const n = Math.max(1, sampleCount);
+    const basePts = status === 'GO' ? 40 : 12;
+    const windPts = ((windHeadroomSum / n) * 0.45 + (gustHeadroomSum / n) * 0.55) * 28;
+    const rainPts = (rainScoreSum / n) * 10;
+    const envPts = (envScoreSum / n) * 10;
+    const daylightPts = (dayHoursCount / n) * 7;
+    const durationPts = Math.min(5, group.length * 1.25);
+
+    const qualityScore = Math.max(
+      1,
+      Math.min(100, Math.round(basePts + windPts + rainPts + envPts + daylightPts + durationPts))
+    );
+
+    return {
+      startMs,
+      endMs,
+      status,
+      durationHours: group.length,
+      minWindKmh: minWind,
+      maxWindKmh: maxWind,
+      maxGustKmh: maxGust,
+      maxPrecipProbPct: maxPrecip,
+      recommendedMaxAltitudeM,
+      recommendedMaxAltitudeStatus,
+      qualityScore,
+      cautionReason: firstCaution?.message,
+    };
+  });
+
+  // Sort strictly by best overall flight conditions first, then earliest start time
+  scored.sort((a, b) => {
+    const scoreDiff = (b.qualityScore ?? 0) - (a.qualityScore ?? 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    return a.startMs - b.startMs;
+  });
+
+  return scored;
+}

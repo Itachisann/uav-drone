@@ -294,6 +294,8 @@ export interface FlyableWindow {
   maxGustKmh: number | null;
   maxPrecipProbPct: number | null;
   recommendedMaxAltitudeM?: AltitudeAGL | null;
+  recommendedMaxAltitudeStatus?: Exclude<FlightStatus, 'NO_GO'>;
+  qualityScore?: number;
   cautionReason?: string;
 }
 

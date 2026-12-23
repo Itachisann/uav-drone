@@ -1,5 +1,9 @@
 import { DEFAULT_FLIGHT_LIMITS } from '@/domain/droneLimits';
-import { computeVerdict, findFlyableWindows } from '@/domain/verdict';
+import {
+  computeVerdict,
+  findBestFlyableWindows,
+  findFlyableWindows,
+} from '@/domain/verdict';
 import type { GnssEstimate, HourlyPoint } from '@/domain/types';
 
 function makeHour(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
@@ -198,5 +202,51 @@ describe('verdict engine', () => {
     expect(cloudCheck?.status).toBe('NO_GO');
     expect(cloudCheck?.message).toContain('125 m');
     expect(cloudCheck?.message).not.toContain('124.7');
+  });
+
+  it('ranks calm daytime GO windows above windy nighttime CAUTION windows', () => {
+    const t0 = Date.parse('2026-06-21T01:00:00Z');
+    const nightCautionHour = makeHour({
+      epochMs: t0,
+      time: '2026-06-21T03:00',
+      isDay: false,
+      wind: {
+        10: { altitude: 10, speedKmh: 16, directionDeg: 180, gustKmh: 28, speedEstimated: false, gustEstimated: false },
+        80: { altitude: 80, speedKmh: 20, directionDeg: 180, gustKmh: 31, speedEstimated: false, gustEstimated: true },
+        120: { altitude: 120, speedKmh: 22, directionDeg: 180, gustKmh: 32, speedEstimated: false, gustEstimated: true },
+        180: { altitude: 180, speedKmh: 24, directionDeg: 180, gustKmh: 35, speedEstimated: false, gustEstimated: true },
+      },
+    });
+    const dayGoHour = makeHour({
+      epochMs: t0 + 9 * 3_600_000,
+      time: '2026-06-21T12:00',
+      isDay: true,
+    });
+
+    const v1 = computeVerdict({
+      hour: nightCautionHour,
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+    const v2 = computeVerdict({
+      hour: dayGoHour,
+      altitude: 80,
+      limits: DEFAULT_FLIGHT_LIMITS,
+      kp: 2,
+      gnss: GOOD_GNSS,
+    });
+
+    const ranked = findBestFlyableWindows(
+      [v1, v2],
+      3_600_000,
+      [nightCautionHour, dayGoHour],
+      DEFAULT_FLIGHT_LIMITS
+    );
+    expect(ranked).toHaveLength(2);
+    expect(ranked[0].status).toBe('GO');
+    expect(ranked[0].startMs).toBe(dayGoHour.epochMs);
+    expect((ranked[0].qualityScore ?? 0)).toBeGreaterThan(ranked[1].qualityScore ?? 0);
   });
 });

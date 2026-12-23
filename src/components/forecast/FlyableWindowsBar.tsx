@@ -64,7 +64,7 @@ export function FlyableWindowsBar({
         </Text>
       ) : (
         <View style={styles.list}>
-          {windows.slice(0, 6).map((w) => {
+          {windows.slice(0, 6).map((w, idx) => {
             const palette = STATUS_COLORS[w.status];
             const minW =
               w.minWindKmh != null ? Math.round(convertWind(w.minWindKmh, windUnit)) : null;
@@ -81,6 +81,10 @@ export function FlyableWindowsBar({
                 : '—';
             const rainPct =
               w.maxPrecipProbPct != null ? Math.round(w.maxPrecipProbPct) : 0;
+            const altIsGo = (w.recommendedMaxAltitudeStatus ?? w.status) === 'GO';
+            const altColor = altIsGo
+              ? STATUS_COLORS.GO.solid
+              : STATUS_COLORS.CAUTION.solid;
 
             return (
               <Pressable
@@ -91,6 +95,7 @@ export function FlyableWindowsBar({
                 }}
                 style={({ pressed }) => [
                   styles.windowCard,
+                  idx === 0 && styles.windowCardTop,
                   pressed && styles.windowCardPressed,
                 ]}
               >
@@ -111,6 +116,13 @@ export function FlyableWindowsBar({
                             {w.durationHours}h
                           </Text>
                         </View>
+                        {w.qualityScore != null && (
+                          <View style={styles.scoreChip}>
+                            <Text style={styles.scoreText}>
+                              {w.qualityScore}/100
+                            </Text>
+                          </View>
+                        )}
                       </View>
                       <Text style={styles.rangeText}>
                         {fmtHour(w.startMs)} – {fmtHour(w.endMs)}
@@ -153,13 +165,28 @@ export function FlyableWindowsBar({
                     </View>
 
                     {w.recommendedMaxAltitudeM != null && (
-                      <View style={[styles.metricPill, styles.altRecommendPill]}>
+                      <View
+                        style={[
+                          styles.metricPill,
+                          {
+                            backgroundColor: altIsGo
+                              ? 'rgba(48, 209, 88, 0.14)'
+                              : 'rgba(255, 214, 10, 0.14)',
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: altIsGo
+                              ? 'rgba(48, 209, 88, 0.32)'
+                              : 'rgba(255, 214, 10, 0.32)',
+                          },
+                        ]}
+                      >
                         <SymbolView
                           name="arrow.up.to.line"
                           size={11}
-                          tintColor="#30D158"
+                          tintColor={altColor}
                         />
-                        <Text style={styles.altRecommendText}>
+                        <Text
+                          style={[styles.altRecommendText, { color: altColor }]}
+                        >
                           Max {w.recommendedMaxAltitudeM}m
                         </Text>
                       </View>
@@ -229,6 +256,10 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.11)',
     overflow: 'hidden',
   },
+  windowCardTop: {
+    backgroundColor: 'rgba(255, 255, 255, 0.085)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
   windowCardPressed: {
     opacity: 0.8,
   },
@@ -272,6 +303,18 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: COLORS.secondaryLabel,
+    fontVariant: ['tabular-nums'],
+  },
+  scoreChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(100, 210, 255, 0.14)',
+  },
+  scoreText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64D2FF',
     fontVariant: ['tabular-nums'],
   },
   rangeText: {
@@ -318,15 +361,9 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     fontVariant: ['tabular-nums'],
   },
-  altRecommendPill: {
-    backgroundColor: 'rgba(48, 209, 88, 0.14)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(48, 209, 88, 0.32)',
-  },
   altRecommendText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#30D158',
     fontVariant: ['tabular-nums'],
   },
   cautionRow: {

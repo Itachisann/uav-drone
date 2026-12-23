@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   calibrateWindWithLiveStation,
   computeVerdict,
-  findFlyableWindows,
+  findBestFlyableWindows,
   formatLocalIsoMinute,
   interpolateAtEpoch,
   type AltitudeAGL,
@@ -219,7 +219,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   const flyableWindows: FlyableWindow[] = useMemo(() => {
     const anchorMs = currentHour?.epochMs ?? nowMs;
     const upcoming = hourlyVerdicts.filter((v) => v.epochMs >= anchorMs);
-    return findFlyableWindows(
+    return findBestFlyableWindows(
       upcoming,
       3_600_000,
       forecastQuery.data?.hourly,
