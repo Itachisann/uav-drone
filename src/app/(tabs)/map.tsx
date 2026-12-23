@@ -29,6 +29,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import {
   isLiquidGlassSupported,
@@ -174,6 +175,7 @@ function DraggableGlassSheet({
 }
 
 export default function MapScreen() {
+  const insets = useSafeAreaInsets();
   const layout = useResponsiveLayout();
   const mapRef = useRef<MapView>(null);
   const lastCameraKeyRef = useRef<string>('');
@@ -735,7 +737,15 @@ export default function MapScreen() {
       )}
 
       {/* Top-left floating Liquid Glass Wind Compass (tap to toggle live heading vs North-up) */}
-      <View style={styles.topLeftCompass}>
+      <View
+        style={[
+          styles.topLeftCompass,
+          {
+            top: Math.max(insets.top + 10, 14),
+            left: Math.max(insets.left + 12, SPACING.md),
+          },
+        ]}
+      >
         <MapWindCompass
           windFromDeg={wind?.directionDeg ?? null}
           windColor="#64D2FF"
@@ -756,6 +766,10 @@ export default function MapScreen() {
       {/* Top-right Liquid Glass controls: 1 unified pill (Search, GPS, Bookmark) + 1 map layers sheet trigger */}
       {(() => {
         const iconSize = isLiquidGlassSupported ? 20 : 18;
+        const topControlsPos = {
+          top: Math.max(insets.top + 10, 14),
+          right: Math.max(insets.right + 12, SPACING.md),
+        };
         const primaryActions = (
           <>
             <Pressable
@@ -813,7 +827,10 @@ export default function MapScreen() {
         );
 
         return isLiquidGlassSupported ? (
-          <LiquidGlassContainerView spacing={8} style={styles.topControls}>
+          <LiquidGlassContainerView
+            spacing={layout.isCompactLandscape ? 6 : 8}
+            style={[styles.topControls, topControlsPos]}
+          >
             <LiquidGlassView
               interactive
               effect="regular"
@@ -842,7 +859,7 @@ export default function MapScreen() {
             </LiquidGlassView>
           </LiquidGlassContainerView>
         ) : (
-          <View style={styles.topControls}>
+          <View style={[styles.topControls, topControlsPos]}>
             <GlassCard style={styles.pillStack} contentStyle={styles.pillStackContent}>
               {primaryActions}
             </GlassCard>
@@ -857,21 +874,41 @@ export default function MapScreen() {
       })()}
 
       {toast && (
-        <View style={styles.toast}>
+        <View
+          style={[
+            styles.toast,
+            {
+              top: Math.max(insets.top + 108, 120),
+              left: Math.max(insets.left + 12, SPACING.md),
+              right: Math.max(insets.right + 72, 72),
+            },
+          ]}
+        >
           <Text style={styles.toastText}>{toast}</Text>
         </View>
       )}
 
-      {/* Bottom floating telemetry card — Apple Maps iOS 26 Liquid Glass collapsible sheet */}
+      {/* Bottom floating telemetry card — centered above floating tab bar on Landscape & iPad */}
       <GestureDetector gesture={sheetPanGesture}>
         <Animated.View
           style={[
             styles.bottomSheet,
-            layout.isTablet && {
-              left: 24,
-              right: undefined,
-              width: layout.mapCardMaxWidth,
-            },
+            layout.isTablet && (() => {
+              const sideClearance = Math.max(insets.left, insets.right) + 114;
+              const maxCenteredW = Math.max(280, layout.width - sideClearance * 2);
+              const cardW = Math.min(
+                layout.isCompactLandscape ? 420 : 460,
+                maxCenteredW
+              );
+              return {
+                left: Math.round((layout.width - cardW) / 2),
+                right: undefined,
+                width: cardW,
+                bottom: layout.isCompactLandscape
+                  ? Math.max(insets.bottom + 64, 68)
+                  : Math.max(insets.bottom + 76, 88),
+              };
+            })(),
             sheetRadiusAnimStyle,
           ]}
         >

@@ -6,9 +6,13 @@ export interface ResponsiveLayout {
   width: number;
   height: number;
   isLandscape: boolean;
-  /** iPhone or iPad Slide Over (< 680pt) */
+  /** iPhone rotated horizontally (wide width, short height < 520pt) */
+  isCompactLandscape: boolean;
+  /** True iPad / tablet where shortest side >= 600pt */
+  isRealTablet: boolean;
+  /** iPhone Portrait or iPad Slide Over (< 680pt) */
   isCompact: boolean;
-  /** iPad Portrait / Split View (>= 680pt) */
+  /** iPad Portrait / Split View / iPhone Landscape (>= 680pt) */
   isTablet: boolean;
   /** iPad Landscape / 12.9"-13" Pro (>= 1000pt) */
   isWide: boolean;
@@ -37,6 +41,8 @@ export function useResponsiveLayout(): ResponsiveLayout {
 
   return useMemo(() => {
     const isLandscape = width > height;
+    const isCompactLandscape = isLandscape && height < 520;
+    const isRealTablet = Math.min(width, height) >= 600;
     const isTablet = width >= 680;
     const isWide = width >= 1000;
     const isCompact = !isTablet;
@@ -45,6 +51,8 @@ export function useResponsiveLayout(): ResponsiveLayout {
       width,
       height,
       isLandscape,
+      isCompactLandscape,
+      isRealTablet,
       isCompact,
       isTablet,
       isWide,

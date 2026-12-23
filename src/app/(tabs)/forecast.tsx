@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { WindProfileChart } from '@/components/charts/WindProfileChart';
 import { DailyForecastCard } from '@/components/forecast/DailyForecastCard';
@@ -29,6 +30,7 @@ import { useSettingsStore } from '@/store/settings';
 import { COLORS, SPACING, TYPOGRAPHY } from '@/theme';
 
 export default function ForecastScreen() {
+  const insets = useSafeAreaInsets();
   const layout = useResponsiveLayout();
   const defaultAltitude = useSettingsStore((s) => s.defaultAltitude);
   const windUnit = useSettingsStore((s) => s.windUnit);
@@ -98,7 +100,11 @@ export default function ForecastScreen() {
         contentContainerStyle={[
           styles.container,
           {
-            paddingHorizontal: layout.horizontalPadding,
+            paddingHorizontal: Math.max(
+              layout.horizontalPadding,
+              insets.left + 12,
+              insets.right + 12
+            ),
             maxWidth: layout.contentMaxWidth,
           },
         ]}

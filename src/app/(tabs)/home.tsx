@@ -144,7 +144,11 @@ export default function DashboardScreen() {
           styles.container,
           {
             paddingTop: insets.top + SPACING.md,
-            paddingHorizontal: layout.horizontalPadding,
+            paddingHorizontal: Math.max(
+              layout.horizontalPadding,
+              insets.left + 12,
+              insets.right + 12
+            ),
             maxWidth: layout.contentMaxWidth,
           },
         ]}
