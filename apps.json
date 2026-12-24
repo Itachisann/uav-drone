@@ -12,14 +12,14 @@
       "name": "UAV Drone",
       "bundleIdentifier": "it.vitor.uavdrone",
       "developerName": "Vitor",
-      "version": "1.1.0",
-      "versionDate": "2026-12-23",
-      "versionDescription": "### Mappa iOS 26 Liquid Glass, Radio 3D Fresnel, Ghiaccio & Finestre di Volo\n- **Nuova interfaccia Mappa Apple Maps iOS 26**: pulsanti Liquid Glass Callstack unificati, pannelli flottanti *Visualizzazione* e *Quota di volo* con chiusura swipe-down nativa, card telemetria espandibile a 120fps, bussola vento dinamica e persistenza automatica di tutti i layer attivi (incluso radar pioggia).\n- **Portata Radio 3D (Fresnel 2.4 GHz) & Scie Vento**: calcolo istantaneo del terreno 3D con zona di Fresnel al 60%, curvatura terrestre e cache DEM locale; scie del vento e pin colorati in base all'intensità reale del vento e raggi azimutali solari a lunghezza fissa.\n- **Autonomia Reale & Rischio Ghiaccio/Condensa**: stima minuti reali di volo in base a temperatura in quota, vento e riserva RTH; nuova car",
+      "version": "1.2.0",
+      "versionDate": "2026-12-24",
+      "versionDescription": "### Aggiornamento obbligatorio · Supporto completo iPad, Rotazione & Bussola compensata\n- **Aggiornamento obbligatorio (bloccante)** per includere il supporto nativo iPad, la rotazione libera e il modulo nativo di orientamento schermo per la bussola.\n- **Supporto iPad & schermi larghi**: abilitati `supportsTablet: true` e rotazione libera (`orientation: 'default'`), griglia metriche 4×2 su iPad, card affiancate (*Autonomia* + *Ghiaccio/Condensa*, *Stazione locale* + *METAR*, *Migliori finestre* + *Luce fotografica*) e sfondi meteo dinamici reattivi alla rotazione.\n- **Mappa ottimizzata per Landscape & iPad**: gestione completa della Dynamic Island e safe area su bussola e pulsanti, card telemetria centrata sopra la tab bar senza sovrapposizioni.\n- **Bussola compensata per orientamento sche",
       "downloadURL": "https://github.com/Itachisann/uav-drone/releases/latest/download/UAV-Drone.ipa",
       "localizedDescription": "Monitoraggio meteo ad alta risoluzione per l'Italia (ICON-2I, ICON-D2, ICON-EU, ECMWF), vento e raffiche in quota, indice Kp NOAA, METAR/TAF, satelliti GNSS e pianificazione volo UAS.",
       "iconURL": "https://raw.githubusercontent.com/Itachisann/uav-drone/main/assets/icon.png",
       "tintColor": "0A84FF",
-      "size": 14545243,
+      "size": 15524898,
       "screenshotURLs": []
     }
   ],
