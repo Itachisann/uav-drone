@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti di **UAV Drone**. Il testo della sezione della vers
 
 > **Regola di rilascio:** a ogni nuova versione aggiornare `version` in `package.json` e aggiungere qui una sezione `## x.y.z` _prima_ del push su `main`.
 
+## 1.2.0
+
+### Aggiornamento obbligatorio · Supporto completo iPad, Rotazione & Bussola compensata
+- **Aggiornamento obbligatorio (bloccante)** per includere il supporto nativo iPad, la rotazione libera e il modulo nativo di orientamento schermo per la bussola.
+- **Supporto iPad & schermi larghi**: abilitati `supportsTablet: true` e rotazione libera (`orientation: 'default'`), griglia metriche 4×2 su iPad, card affiancate (*Autonomia* + *Ghiaccio/Condensa*, *Stazione locale* + *METAR*, *Migliori finestre* + *Luce fotografica*) e sfondi meteo dinamici reattivi alla rotazione.
+- **Mappa ottimizzata per Landscape & iPad**: gestione completa della Dynamic Island e safe area su bussola e pulsanti, card telemetria centrata sopra la tab bar senza sovrapposizioni.
+- **Bussola compensata per orientamento schermo**: integrazione nativa `expo-screen-orientation` per allineare correttamente la bussola vento (±90° / 180°) quando il dispositivo è ruotato su iPhone e iPad.
+
 ## 1.1.1
 
 ### Fix navigazione iOS, GPS al primo avvio & Home più pulita

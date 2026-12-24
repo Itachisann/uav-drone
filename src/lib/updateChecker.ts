@@ -37,7 +37,7 @@ export interface AppUpdateInfo {
  * Qualsiasi versione installata precedente a una di queste riceverà l'aggiornamento
  * come bloccante, anche se nel frattempo è uscita una versione successiva non bloccante.
  */
-export const KNOWN_BLOCKING_VERSIONS: readonly string[] = [];
+export const KNOWN_BLOCKING_VERSIONS: readonly string[] = ['1.2.0'];
 
 /**
  * Confronta due stringhe di versione semver (es. "1.2.0" vs "1.1.0").
