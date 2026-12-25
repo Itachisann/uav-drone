@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -22,13 +22,15 @@ interface WindMapOverlayProps {
   windSpeedKmh: number;
   /** Optional explicit color override (unused when multi-sector colors are active) */
   color?: string;
-  /** 5-sector spatial wind field (Center, N, E, S, W) covering the entire green RF circle */
+  /** Spatial wind field sectors covering the entire green RF circle */
   sectors?: readonly SpatialWindSector[];
-  /** Exact screen-space X center of the active flight spot (px) */
-  centerX: number;
-  /** Exact screen-space Y center of the active flight spot (px) */
-  centerY: number;
-  /** Exact screen-space diameter matching the green RF circle (px) */
+  /** Live screen-space X center of the active flight spot (px), updated during gestures */
+  centerXSV: SharedValue<number>;
+  /** Live screen-space Y center of the active flight spot (px), updated during gestures */
+  centerYSV: SharedValue<number>;
+  /** Live screen-space diameter matching the green RF circle (px), updated during gestures */
+  diameterPxSV: SharedValue<number>;
+  /** Settled screen-space diameter (px) used only to select the Retina SVG resolution bucket */
   diameterPx: number;
 }
 
@@ -262,8 +264,9 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
   windSpeedKmh,
   sectors,
-  centerX,
-  centerY,
+  centerXSV,
+  centerYSV,
+  diameterPxSV,
   diameterPx,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
@@ -330,52 +333,23 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   // Adaptive Retina SVG resolution buckets so iOS never upscales a low-res bitmap on zoom-in
   const renderSize = diameterPx <= 420 ? 420 : diameterPx <= 720 ? 720 : 1024;
   const strokeScale = renderSize === 420 ? 0.95 : renderSize === 720 ? 0.62 : 0.45;
-  const targetScale = Math.max(0.05, Math.min(3.5, diameterPx / renderSize));
-  const targetOpacity = diameterPx < 20 ? 0 : 1;
-
-  const cxSV = useSharedValue(centerX);
-  const cySV = useSharedValue(centerY);
-  const scaleSV = useSharedValue(targetScale);
   const renderSizeSV = useSharedValue(renderSize);
-  const opacitySV = useSharedValue(targetOpacity);
-  const prevRenderSizeRef = useRef(renderSize);
 
   useEffect(() => {
-    const cfg = { duration: 150, easing: Easing.out(Easing.cubic) };
-    const sizeChanged = prevRenderSizeRef.current !== renderSize;
-    prevRenderSizeRef.current = renderSize;
-
-    cxSV.set(withTiming(centerX, cfg));
-    cySV.set(withTiming(centerY, cfg));
-    if (sizeChanged) {
-      // Snap scale & renderSize together so bucket upgrades are visually seamless
-      renderSizeSV.set(renderSize);
-      scaleSV.set(targetScale);
-    } else {
-      scaleSV.set(withTiming(targetScale, cfg));
-    }
-    opacitySV.set(withTiming(targetOpacity, { duration: 150 }));
-  }, [
-    centerX,
-    centerY,
-    renderSize,
-    targetScale,
-    targetOpacity,
-    cxSV,
-    cySV,
-    renderSizeSV,
-    scaleSV,
-    opacitySV,
-  ]);
+    renderSizeSV.set(renderSize);
+  }, [renderSize, renderSizeSV]);
 
   const containerStyle = useAnimatedStyle(() => {
-    const half = renderSizeSV.get() / 2;
+    const d = diameterPxSV.get();
+    const rSize = renderSizeSV.get();
+    const half = rSize / 2;
+    const scale = Math.max(0.05, Math.min(4.5, d / rSize));
     return {
-      opacity: opacitySV.get(),
+      opacity: d < 20 ? 0 : 1,
       transform: [
-        { translateX: cxSV.get() - half },
-        { translateY: cySV.get() - half },
-        { scale: scaleSV.get() },
+        { translateX: centerXSV.get() - half },
+        { translateY: centerYSV.get() - half },
+        { scale },
       ],
     };
   });

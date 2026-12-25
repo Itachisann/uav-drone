@@ -698,6 +698,58 @@ export default function MapScreen() {
     diameterPx: number;
   } | null>(null);
 
+  const windCenterXSV = useSharedValue(195);
+  const windCenterYSV = useSharedValue(400);
+  const windDiameterPxSV = useSharedValue(280);
+
+  const projectWindZoneMercator = useCallback(
+    (reg: Region) => {
+      const latDelta = Math.max(0.0005, reg.latitudeDelta);
+      const lonDelta = Math.max(0.0005, reg.longitudeDelta);
+      const mercY = (latDeg: number) => {
+        const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
+        return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+      };
+
+      const topY = mercY(reg.latitude + latDelta / 2);
+      const botY = mercY(reg.latitude - latDelta / 2);
+      const spanY = Math.max(1e-6, topY - botY);
+
+      const relX =
+        (activeLocation.longitude - (reg.longitude - lonDelta / 2)) / lonDelta;
+      const relY = (topY - mercY(activeLocation.latitude)) / spanY;
+
+      const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+      const edgeRelY = (topY - mercY(northEdge.latitude)) / spanY;
+      const radiusPx = Math.abs(relY - edgeRelY) * mapSize.height;
+
+      return {
+        centerX: relX * mapSize.width,
+        centerY: relY * mapSize.height,
+        diameterPx: radiusPx * 2,
+      };
+    },
+    [activeLocation, windCircleRadiusM, mapSize]
+  );
+
+  // Live zero-rerender projection update on every pinch-zoom / pan frame
+  const handleMapRegionChange = useCallback(
+    (reg: Region) => {
+      if (!windVectorsEnabled) return;
+      const proj = projectWindZoneMercator(reg);
+      windCenterXSV.set(proj.centerX);
+      windCenterYSV.set(proj.centerY);
+      windDiameterPxSV.set(proj.diameterPx);
+    },
+    [
+      windVectorsEnabled,
+      projectWindZoneMercator,
+      windCenterXSV,
+      windCenterYSV,
+      windDiameterPxSV,
+    ]
+  );
+
   const syncWindScreenProjection = useCallback(() => {
     const map = mapRef.current;
     if (!map || !windVectorsEnabled) return;
@@ -718,15 +770,26 @@ export default function MapScreen() {
           edgePt.y - centerPt.y
         );
         if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
+          const diameterPx = radiusPx * 2;
+          windCenterXSV.set(centerPt.x);
+          windCenterYSV.set(centerPt.y);
+          windDiameterPxSV.set(diameterPx);
           setNativeWindScreen({
             centerX: centerPt.x,
             centerY: centerPt.y,
-            diameterPx: radiusPx * 2,
+            diameterPx,
           });
         }
       })
       .catch(() => undefined);
-  }, [activeLocation, windCircleRadiusM, windVectorsEnabled]);
+  }, [
+    activeLocation,
+    windCircleRadiusM,
+    windVectorsEnabled,
+    windCenterXSV,
+    windCenterYSV,
+    windDiameterPxSV,
+  ]);
 
   useEffect(() => {
     syncWindScreenProjection();
@@ -735,32 +798,14 @@ export default function MapScreen() {
   // Exact Web Mercator fallback before native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
     if (nativeWindScreen) return nativeWindScreen;
+    return projectWindZoneMercator(mapRegion);
+  }, [nativeWindScreen, projectWindZoneMercator, mapRegion]);
 
-    const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
-    const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
-    const mercY = (latDeg: number) => {
-      const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
-      return Math.log(Math.tan(Math.PI / 4 + rad / 2));
-    };
-
-    const topY = mercY(mapRegion.latitude + latDelta / 2);
-    const botY = mercY(mapRegion.latitude - latDelta / 2);
-    const spanY = Math.max(1e-6, topY - botY);
-
-    const relX =
-      (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
-    const relY = (topY - mercY(activeLocation.latitude)) / spanY;
-
-    const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
-    const edgeRelY = (topY - mercY(northEdge.latitude)) / spanY;
-    const radiusPx = Math.abs(relY - edgeRelY) * mapSize.height;
-
-    return {
-      centerX: relX * mapSize.width,
-      centerY: relY * mapSize.height,
-      diameterPx: radiusPx * 2,
-    };
-  }, [nativeWindScreen, activeLocation, mapRegion, mapSize, windCircleRadiusM]);
+  useEffect(() => {
+    windCenterXSV.set(windZoneScreen.centerX);
+    windCenterYSV.set(windZoneScreen.centerY);
+    windDiameterPxSV.set(windZoneScreen.diameterPx);
+  }, [windZoneScreen, windCenterXSV, windCenterYSV, windDiameterPxSV]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -858,6 +903,7 @@ export default function MapScreen() {
         showsUserLocation
         showsCompass={false}
         initialRegion={mapRegion}
+        onRegionChange={handleMapRegionChange}
         onRegionChangeComplete={(reg) => setMapRegion(reg)}
         onPress={(e) => {
           if (!routeMode) return;
@@ -1159,8 +1205,9 @@ export default function MapScreen() {
           windSpeedKmh={wind.speedKmh ?? 8}
           color={windColor}
           sectors={spatialWind?.sectors}
-          centerX={windZoneScreen.centerX}
-          centerY={windZoneScreen.centerY}
+          centerXSV={windCenterXSV}
+          centerYSV={windCenterYSV}
+          diameterPxSV={windDiameterPxSV}
           diameterPx={windZoneScreen.diameterPx}
         />
       )}
