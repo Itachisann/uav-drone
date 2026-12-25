@@ -30,6 +30,7 @@ import Animated, {
   FadeOutUp,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -46,6 +47,7 @@ import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { MapWindCompass } from '@/components/map/MapWindCompass';
 import {
+  WIND_MASTER_CYCLE_MS,
   WindMapOverlay,
   windSpeedToColor,
 } from '@/components/map/WindMapOverlay';
@@ -387,17 +389,40 @@ export default function MapScreen() {
   };
 
   const windGestureOpacitySV = useSharedValue(1);
+  const windMasterPhaseSV = useSharedValue(0);
   const isMapMovingRef = useRef(false);
   const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncWindProjectionRef = useRef<(shouldRestart?: boolean) => void>(() => {});
+
+  const startWindClock = useCallback(() => {
+    cancelAnimation(windMasterPhaseSV);
+    windMasterPhaseSV.set(0);
+    windMasterPhaseSV.set(
+      withRepeat(
+        withTiming(1, { duration: WIND_MASTER_CYCLE_MS, easing: Easing.linear }),
+        -1,
+        false
+      )
+    );
+  }, [windMasterPhaseSV]);
+
+  useEffect(() => {
+    if (windVectorsEnabled) {
+      startWindClock();
+    } else {
+      cancelAnimation(windMasterPhaseSV);
+    }
+  }, [windVectorsEnabled, startWindClock, windMasterPhaseSV]);
 
   const beginWindCameraTransition = useCallback(
     (restoreAfterMs = 550) => {
       if (!windVectorsEnabled) return;
       if (!isMapMovingRef.current) {
         isMapMovingRef.current = true;
+        // Stop all 92 SVG redraws immediately so MKMapView gets 100% GPU for 120fps pan/zoom
+        cancelAnimation(windMasterPhaseSV);
         windGestureOpacitySV.set(
-          withTiming(0, { duration: 80, easing: Easing.out(Easing.quad) })
+          withTiming(0, { duration: 70, easing: Easing.out(Easing.quad) })
         );
       }
       if (gestureRestoreTimerRef.current) {
@@ -408,7 +433,7 @@ export default function MapScreen() {
         syncWindProjectionRef.current(true);
       }, restoreAfterMs);
     },
-    [windVectorsEnabled, windGestureOpacitySV]
+    [windVectorsEnabled, windGestureOpacitySV, windMasterPhaseSV]
   );
 
   const animateTo = useCallback(
@@ -736,7 +761,6 @@ export default function MapScreen() {
   } | null>(null);
 
   const windDiameterPxSV = useSharedValue(280);
-  const [windRestartKey, setWindRestartKey] = useState(0);
   const mapRegionRef = useRef<Region>(mapRegion);
 
   // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
@@ -758,7 +782,7 @@ export default function MapScreen() {
     [activeLocation, windCircleRadiusM, mapSize.width]
   );
 
-  // Measure exact native MapKit diameter when settled, restart trails from 0, and fade back in
+  // Measure exact native MapKit diameter when settled, restart all trails together from 0, and fade back in
   const syncWindProjection = useCallback(
     (shouldRestart = false) => {
       const map = mapRef.current;
@@ -790,16 +814,19 @@ export default function MapScreen() {
             });
             if (!isMapMovingRef.current) {
               if (shouldRestart) {
-                setWindRestartKey((k) => k + 1);
+                startWindClock();
               }
               windGestureOpacitySV.set(
-                withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) })
+                withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) })
               );
             }
           }
         })
         .catch(() => {
           if (!isMapMovingRef.current) {
+            if (shouldRestart) {
+              startWindClock();
+            }
             windGestureOpacitySV.set(withTiming(1, { duration: 200 }));
           }
         });
@@ -810,6 +837,7 @@ export default function MapScreen() {
       windVectorsEnabled,
       windDiameterPxSV,
       windGestureOpacitySV,
+      startWindClock,
     ]
   );
 
@@ -1027,8 +1055,8 @@ export default function MapScreen() {
               sectors={spatialWind?.sectors}
               diameterPxSV={windDiameterPxSV}
               gestureOpacitySV={windGestureOpacitySV}
+              masterPhaseSV={windMasterPhaseSV}
               diameterPx={windZoneScreen.diameterPx}
-              restartKey={windRestartKey}
             />
           </Marker>
         )}
@@ -1216,10 +1244,11 @@ export default function MapScreen() {
 
               return (
                 <Marker
-                  key={`wind-mini-${sector.id}`}
+                  key={`wind-mini-${sector.id}-${speedDisp}-${Math.round(blowToDeg)}-${isMax ? 'max' : isMin ? 'min' : 'std'}`}
                   coordinate={sector.coordinate}
                   anchor={{ x: 0.5, y: 0.5 }}
                   zIndex={isMax || isMin ? 8 : 7}
+                  tracksViewChanges={false}
                   onPress={() => {
                     if (hapticsEnabled) void Haptics.selectionAsync();
                     const tag = isMax ? ' · MAX' : isMin ? ' · MIN' : '';

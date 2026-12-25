@@ -1,19 +1,16 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
-  cancelAnimation,
-  Easing,
   useAnimatedProps,
   useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { SpatialWindSector } from '@/hooks/useSpatialWindField';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+export const WIND_MASTER_CYCLE_MS = 22000;
 
 interface WindMapOverlayProps {
   /** Fallback meteorological direction wind blows FROM (degrees, 0 = N, 90 = E) */
@@ -28,10 +25,10 @@ interface WindMapOverlayProps {
   diameterPxSV: SharedValue<number>;
   /** Smooth gesture opacity (fades out during pan/zoom, fades in when settled) */
   gestureOpacitySV: SharedValue<number>;
+  /** Master phase clock [0..1] owned by parent so pan/zoom pauses all 92 SVG redraws immediately */
+  masterPhaseSV: SharedValue<number>;
   /** Settled screen-space diameter (px) used to make trails finer when zoomed in */
   diameterPx: number;
-  /** Incremented on map settle so streamlines restart cleanly from the beginning */
-  restartKey: number;
 }
 
 // Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (46+)
@@ -67,12 +64,11 @@ export function windSpeedToColor(windSpeedKmh: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
-// Fixed base SVG canvas (360×360); rendered at 720pt Retina and scaled cleanly
+// Fixed base SVG canvas (360×360); rendered at 540pt Retina (1620px @3x) for 120fps headroom
 const BASE_SIZE = 360;
 const HALF = BASE_SIZE / 2;
 const STREAMLINE_COUNT = 92;
 const GOLDEN_ANGLE = 2.399963229728653; // pi * (3 - sqrt(5))
-const MASTER_CYCLE_MS = 22000;
 
 interface SectorVector {
   x: number; // normalized [-1..1]
@@ -88,10 +84,8 @@ interface StreamlineSpec {
   dashLen: number;
   strokeWidth: number;
   color: string;
-  /** Integer harmonic cycles per MASTER_CYCLE_MS (2 = slow calm, 9 = fast strong) */
+  /** Integer harmonic cycles per WIND_MASTER_CYCLE_MS (2 = slow calm, 9 = fast strong) */
   cycles: number;
-  /** Organic stagger delay in [0..0.72) so trails visibly emerge from p=0 on restart */
-  startDelay: number;
   baseOpacity: number;
 }
 
@@ -219,7 +213,6 @@ function buildCurvedStreamlines(
       color: windSpeedToColor(centerSample.speed),
       // Temporarily store raw local speed; converted to harmonic cycles right below
       cycles: centerSample.speed,
-      startDelay: ((i * 0.61803398875) % 1) * 0.72,
       baseOpacity: i % 3 === 0 ? 0.98 : 0.84,
     });
   }
@@ -251,23 +244,15 @@ function buildCurvedStreamlines(
 const AnimatedStreamline = React.memo(function AnimatedStreamline({
   spec,
   masterPhaseSV,
-  introDoneSV,
   strokeScale,
 }: {
   spec: StreamlineSpec;
   masterPhaseSV: SharedValue<number>;
-  introDoneSV: SharedValue<number>;
   strokeScale: number;
 }) {
   const gapLen = spec.length + 32;
   const animatedProps = useAnimatedProps(() => {
-    const raw = masterPhaseSV.get() * spec.cycles - spec.startDelay;
-    if (introDoneSV.get() < 1 && raw < 0) {
-      return {
-        strokeDashoffset: spec.dashLen,
-        strokeOpacity: 0,
-      };
-    }
+    const raw = masterPhaseSV.get() * spec.cycles;
     const p = raw - Math.floor(raw);
     const fade = p < 0.18 ? p / 0.18 : p > 0.78 ? (1 - p) / 0.22 : 1;
     return {
@@ -292,7 +277,7 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
 /**
  * Windy / Apple Weather-style continuous curved streamline wind field covering the entire
  * green RF circle. Mounted inside a low-zIndex native MapKit <Marker> at activeLocation
- * so it stays strictly behind all pins and translates at 120fps with zero pan drift.
+ * so it stays strictly behind all pins and pauses GPU redraws while panning/zooming.
  */
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
@@ -300,8 +285,8 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   sectors,
   diameterPxSV,
   gestureOpacitySV,
+  masterPhaseSV,
   diameterPx,
-  restartKey,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
@@ -328,34 +313,9 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [resolvedSectors]
   );
 
-  // Single continuous master clock driving all 92 streamlines at their local harmonic speeds.
-  // Restarts genuinely from p=0 whenever the map settles after a pan, zoom, or GPS flight.
-  const masterPhaseSV = useSharedValue(0);
-  const introDoneSV = useSharedValue(0);
-
-  useEffect(() => {
-    cancelAnimation(masterPhaseSV);
-    cancelAnimation(introDoneSV);
-    masterPhaseSV.set(0);
-    introDoneSV.set(0);
-    masterPhaseSV.set(
-      withRepeat(
-        withTiming(1, { duration: MASTER_CYCLE_MS, easing: Easing.linear }),
-        -1,
-        false
-      )
-    );
-    introDoneSV.set(
-      withTiming(1, {
-        duration: Math.round(MASTER_CYCLE_MS * 0.45),
-        easing: Easing.linear,
-      })
-    );
-  }, [masterPhaseSV, introDoneSV, restartKey]);
-
-  // Fixed 720pt Retina SVG canvas (2160px @3x): razor-sharp on zoom without flashes.
+  // Fixed 540pt Retina SVG canvas (1620px @3x): razor-sharp on zoom with 44% less GPU fill-rate.
   // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
-  const RENDER_SIZE = 720;
+  const RENDER_SIZE = 540;
   const strokeScale = Math.max(
     0.32,
     Math.min(0.9, 340 / Math.max(260, diameterPx))
@@ -392,13 +352,12 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
             />
           ))}
 
-          {/* 92 continuously gliding curved wind streamlines with local speeds */}
+          {/* 92 continuously gliding curved wind streamlines starting together from p=0 */}
           {streamlines.map((spec) => (
             <AnimatedStreamline
               key={spec.id}
               spec={spec}
               masterPhaseSV={masterPhaseSV}
-              introDoneSV={introDoneSV}
               strokeScale={strokeScale}
             />
           ))}
@@ -416,11 +375,11 @@ const styles = StyleSheet.create({
   },
   clipCircle: {
     position: 'absolute',
-    top: -359,
-    left: -359,
-    width: 720,
-    height: 720,
-    borderRadius: 360,
+    top: -269,
+    left: -269,
+    width: 540,
+    height: 540,
+    borderRadius: 270,
     overflow: 'hidden',
   },
 });

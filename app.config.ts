@@ -18,6 +18,7 @@ const config: ExpoConfig = {
       NSLocationWhenInUseUsageDescription:
         'La posizione serve per mostrare il meteo, il vento in quota e il giudizio di volo nel punto in cui ti trovi.',
       ITSAppUsesNonExemptEncryption: false,
+      CADisableMinimumFrameDurationOnPhone: true,
     },
   },
   android: {
