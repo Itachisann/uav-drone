@@ -182,8 +182,10 @@ export default function MapScreen() {
 
   const activeLocation = useSpotsStore((s) => s.activeLocation);
   const spots = useSpotsStore((s) => s.spots);
+  const routeTarget = useSpotsStore((s) => s.routeTarget);
   const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
   const setAutoGps = useSpotsStore((s) => s.setAutoGps);
+  const setRouteTarget = useSpotsStore((s) => s.setRouteTarget);
   const addSpot = useSpotsStore((s) => s.addSpot);
   const removeSpot = useSpotsStore((s) => s.removeSpot);
 
@@ -230,10 +232,6 @@ export default function MapScreen() {
     setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [altitudeSheetOpen, setAltitudeSheetOpen] = useState(false);
-  const [routeTarget, setRouteTarget] = useState<{
-    latitude: number;
-    longitude: number;
-  } | null>(null);
   const [routeMode, setRouteMode] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const expandProgressSV = useSharedValue(0);
@@ -436,6 +434,15 @@ export default function MapScreen() {
     );
   }, [expandProgressSV]);
 
+  const openSearchRouteTarget = () => {
+    setRouteMode(true);
+    if (hapticsEnabled) void Haptics.selectionAsync();
+    router.push({
+      pathname: '/location-search',
+      params: { mode: 'routeTarget' },
+    });
+  };
+
   const handleToggleRouteMode = () => {
     if (routeMode || routeTarget) {
       setRouteTarget(null);
@@ -445,7 +452,7 @@ export default function MapScreen() {
     } else {
       setRouteMode(true);
       if (hapticsEnabled) void Haptics.selectionAsync();
-      showToast('Tocca sulla mappa per aggiungere il punto B');
+      showToast('Tocca la mappa o premi "Cerca B" per il punto B');
     }
   };
 
@@ -462,6 +469,30 @@ export default function MapScreen() {
     }
     expandBottomSheet();
   };
+
+  // When Point B is selected via location-search (has label), frame A & B cleanly and open card
+  const lastSearchedTargetKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!routeTarget?.label) return;
+    const key = `${routeTarget.latitude.toFixed(5)},${routeTarget.longitude.toFixed(5)}`;
+    if (lastSearchedTargetKeyRef.current === key) return;
+    lastSearchedTargetKeyRef.current = key;
+
+    const timer = setTimeout(() => {
+      expandBottomSheet();
+      mapRef.current?.fitToCoordinates(
+        [
+          { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
+          { latitude: routeTarget.latitude, longitude: routeTarget.longitude },
+        ],
+        {
+          edgePadding: { top: 110, right: 80, bottom: 320, left: 80 },
+          animated: true,
+        }
+      );
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [routeTarget, activeLocation.latitude, activeLocation.longitude, expandBottomSheet]);
 
   const handleSaveSpot = () => {
     const trimmed = spotName.trim();
@@ -1095,6 +1126,22 @@ export default function MapScreen() {
                         : formatCoords(activeLocation, 4)}
                     </Text>
                   </Pressable>
+
+                  {routeMode && !routeTarget && (
+                    <LiquidGlassButton
+                      onPress={openSearchRouteTarget}
+                      variant="primary"
+                      borderRadius={RADIUS.pill}
+                      contentStyle={styles.searchRouteBtn}
+                    >
+                      <SymbolView
+                        name="magnifyingglass"
+                        size={13}
+                        tintColor="#FFFFFF"
+                      />
+                      <Text style={styles.searchRouteBtnText}>Cerca B</Text>
+                    </LiquidGlassButton>
+                  )}
                 </View>
 
                 {/* Always-mounted expandable body driven smoothly 1:1 at 120fps */}
@@ -1131,19 +1178,36 @@ export default function MapScreen() {
                                 size={12}
                                 tintColor={routeColor}
                               />
-                              <Text style={styles.routeBoxTitle}>
+                              <Text style={styles.routeBoxTitle} numberOfLines={1}>
                                 ROTTA A → B · {formatKm(routeAnalysis.distanceM)} ·{' '}
                                 {degreesToCompass(routeAnalysis.bearingDeg)}{' '}
                                 {routeAnalysis.bearingDeg}°
                               </Text>
                             </View>
-                            <Pressable onPress={handleClearRoute} hitSlop={8}>
-                              <SymbolView
-                                name="xmark.circle.fill"
-                                size={15}
-                                tintColor="rgba(255,255,255,0.45)"
-                              />
-                            </Pressable>
+                            <View style={styles.routeBoxActions}>
+                              <Pressable
+                                onPress={openSearchRouteTarget}
+                                hitSlop={8}
+                                accessibilityLabel="Cerca località punto B"
+                              >
+                                <SymbolView
+                                  name="magnifyingglass.circle.fill"
+                                  size={17}
+                                  tintColor="#64D2FF"
+                                />
+                              </Pressable>
+                              <Pressable
+                                onPress={handleClearRoute}
+                                hitSlop={8}
+                                accessibilityLabel="Rimuovi rotta punto B"
+                              >
+                                <SymbolView
+                                  name="xmark.circle.fill"
+                                  size={17}
+                                  tintColor="rgba(255,255,255,0.45)"
+                                />
+                              </Pressable>
+                            </View>
                           </View>
 
                           <View style={styles.telemetryGrid}>
@@ -2199,6 +2263,18 @@ const styles = StyleSheet.create({
     borderRightColor: 'transparent',
     marginTop: -1,
   },
+  searchRouteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  searchRouteBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   routeBox: {
     gap: 7,
     paddingBottom: 6,
@@ -2209,6 +2285,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  routeBoxActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   routeBoxTitleRow: {

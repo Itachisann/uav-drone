@@ -14,8 +14,10 @@ interface SpotsState {
   activeLocation: GeoPoint;
   useAutoGps: boolean;
   spots: Spot[];
+  routeTarget: GeoPoint | null;
   setActiveLocation: (point: GeoPoint, opts?: { keepAutoGps?: boolean }) => void;
   setAutoGps: (enabled: boolean) => void;
+  setRouteTarget: (point: GeoPoint | null) => void;
   addSpot: (name: string, point: GeoPoint, notes?: string) => Spot;
   removeSpot: (id: string) => void;
   updateSpot: (id: string, patch: Partial<Pick<Spot, 'name' | 'notes'>>) => void;
@@ -27,6 +29,7 @@ export const useSpotsStore = create<SpotsState>()(
       activeLocation: DEFAULT_ITALY_LOCATION,
       useAutoGps: true,
       spots: [],
+      routeTarget: null,
 
       setActiveLocation: (activeLocation, opts) =>
         set((state) => ({
@@ -35,6 +38,8 @@ export const useSpotsStore = create<SpotsState>()(
         })),
 
       setAutoGps: (useAutoGps) => set({ useAutoGps }),
+
+      setRouteTarget: (routeTarget) => set({ routeTarget }),
 
       addSpot: (name, point, notes) => {
         const trimmed = name.trim();
@@ -69,6 +74,11 @@ export const useSpotsStore = create<SpotsState>()(
     {
       name: 'uav-drone:spots:v1',
       storage: createJSONStorage(() => AsyncStorage),
+      partialize: (state) => ({
+        activeLocation: state.activeLocation,
+        useAutoGps: state.useAutoGps,
+        spots: state.spots,
+      }),
     }
   )
 );
