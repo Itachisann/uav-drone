@@ -911,6 +911,8 @@ export default function MapScreen() {
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass={false}
+        legalLabelInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
+        appleLogoInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
         initialRegion={mapRegion}
         onRegionChange={handleMapRegionChange}
         onRegionChangeComplete={handleMapRegionChangeComplete}
