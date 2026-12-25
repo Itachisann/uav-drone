@@ -1827,9 +1827,7 @@ export default function MapScreen() {
                               <SymbolView
                                 name="wind"
                                 size={12}
-                                tintColor={
-                                  spatialWind.hasAnomaly ? '#FF9F0A' : '#64D2FF'
-                                }
+                                tintColor="#64D2FF"
                               />
                               <Text style={styles.tileLabel}>VELOCITÀ VENTO</Text>
                             </View>
@@ -1911,7 +1909,7 @@ export default function MapScreen() {
                               <SymbolView
                                 name="cloud.rain.fill"
                                 size={12}
-                                tintColor={rainStatus.color}
+                                tintColor="#0A84FF"
                               />
                               <Text style={styles.tileLabel}>PIOGGIA</Text>
                             </View>

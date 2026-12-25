@@ -392,9 +392,20 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [resolvedSectors, maxWindKmh]
   );
 
-  // Fixed 440pt Retina SVG canvas (1320px @3x): crisp on zoom with ~34% less GPU fill-rate.
-  // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
-  const RENDER_SIZE = 440;
+  // Adaptive zoom-tiered SVG canvas (440 / 720 / 1024 pt): keeps zoomed-in trails crisp
+  // on Retina displays without blowing up backing-store memory or redrawing mid-gesture.
+  const renderSize = diameterPx > 880 ? 1024 : diameterPx > 520 ? 720 : 440;
+  const clipBoundsStyle = useMemo(() => {
+    const halfRender = renderSize / 2;
+    return {
+      top: 1 - halfRender,
+      left: 1 - halfRender,
+      width: renderSize,
+      height: renderSize,
+      borderRadius: halfRender,
+    };
+  }, [renderSize]);
+
   const strokeScale = Math.max(
     0.32,
     Math.min(0.9, 340 / Math.max(260, diameterPx))
@@ -403,19 +414,19 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
 
   const containerStyle = useAnimatedStyle(() => {
     const d = diameterPxSV.get();
-    const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
+    const scale = Math.max(0.05, Math.min(4.5, d / renderSize));
     return {
       opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
       transform: [{ scale }],
     };
-  });
+  }, [renderSize]);
 
   return (
     <View style={styles.anchorRoot} pointerEvents="none">
-      <Animated.View style={[styles.clipCircle, containerStyle]}>
+      <Animated.View style={[styles.clipCircle, clipBoundsStyle, containerStyle]}>
         <Svg
-          width={RENDER_SIZE}
-          height={RENDER_SIZE}
+          width={renderSize}
+          height={renderSize}
           viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
         >
           {/* Batched faint flow guide lines (~6 paths instead of 92) */}
@@ -454,11 +465,6 @@ const styles = StyleSheet.create({
   },
   clipCircle: {
     position: 'absolute',
-    top: -219,
-    left: -219,
-    width: 440,
-    height: 440,
-    borderRadius: 220,
     overflow: 'hidden',
   },
 });
