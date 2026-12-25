@@ -419,8 +419,9 @@ export default function MapScreen() {
       if (!windVectorsEnabled) return;
       if (!isMapMovingRef.current) {
         isMapMovingRef.current = true;
-        // Stop all 92 SVG redraws immediately so MKMapView gets 100% GPU for 120fps pan/zoom
+        // Stop all 92 SVG redraws immediately and pre-reset phase to 0 for synchronized launch
         cancelAnimation(windMasterPhaseSV);
+        windMasterPhaseSV.set(0);
         windGestureOpacitySV.set(
           withTiming(0, { duration: 70, easing: Easing.out(Easing.quad) })
         );

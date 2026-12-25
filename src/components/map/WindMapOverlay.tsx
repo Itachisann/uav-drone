@@ -250,16 +250,16 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
   masterPhaseSV: SharedValue<number>;
   strokeScale: number;
 }) {
-  // Periodic dash+gap pattern shorter than curve length: launches together at p=0
-  // on restart, then glides continuously forever with zero blank/empty moments.
-  const gapLen = Math.max(24, Math.round(spec.length * 0.65));
+  // At p=0, offset=+dashLen hides the dash right behind the tail so all 92 trails
+  // visibly emerge from 0 together on restart, then loop seamlessly with zero blank gaps.
+  const gapLen = Math.max(24, Math.round(spec.length * 0.92));
   const period = spec.dashLen + gapLen;
 
   const animatedProps = useAnimatedProps(() => {
     const raw = masterPhaseSV.get() * spec.cycles;
     const p = raw - Math.floor(raw);
     return {
-      strokeDashoffset: -p * period,
+      strokeDashoffset: spec.dashLen - p * period,
     };
   });
 
