@@ -65,12 +65,6 @@ export function windSpeedToColor(windSpeedKmh: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
-// Slightly darker (~18%) tone for wind streamlines so they read crisper on the map
-function windSpeedToTrailColor(windSpeedKmh: number): string {
-  const [r, g, b] = windSpeedToRgb(windSpeedKmh);
-  return `rgb(${Math.round(r * 0.82)},${Math.round(g * 0.82)},${Math.round(b * 0.82)})`;
-}
-
 // Fixed base SVG canvas (360×360); scaled smoothly via Reanimated transform
 const BASE_SIZE = 360;
 const HALF = BASE_SIZE / 2;
@@ -216,10 +210,10 @@ function buildCurvedStreamlines(
       d,
       length: Math.max(24, Math.round(totalLen)),
       dashLen,
-      strokeWidth: i % 3 === 0 ? 2.6 : 1.9,
-      color: windSpeedToTrailColor(centerSample.speed),
+      strokeWidth: i % 3 === 0 ? 3.1 : 2.3,
+      color: windSpeedToColor(centerSample.speed),
       bucket: i % PHASE_BUCKETS,
-      baseOpacity: i % 3 === 0 ? 0.92 : 0.72,
+      baseOpacity: i % 3 === 0 ? 0.98 : 0.84,
     });
   }
 
@@ -341,7 +335,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   // resizing or re-rasterizing the CoreAnimation backing store (zero flashes).
   const RENDER_SIZE = 720;
   const HALF_RENDER = RENDER_SIZE / 2;
-  const STROKE_SCALE = 0.78;
+  const STROKE_SCALE = 0.88;
 
   const containerStyle = useAnimatedStyle(() => {
     const d = diameterPxSV.get();
@@ -371,8 +365,8 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               d={spec.d}
               fill="none"
               stroke={spec.color}
-              strokeWidth={0.75}
-              strokeOpacity={0.14}
+              strokeWidth={0.95}
+              strokeOpacity={0.22}
               strokeLinecap="round"
             />
           ))}

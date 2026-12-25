@@ -711,7 +711,7 @@ export default function MapScreen() {
   const projectWindZoneMercator = useCallback(
     (reg: Region) => {
       const latDelta = Math.max(0.0005, reg.latitudeDelta);
-      const lonDelta = Math.max(0.0005, reg.longitudeDelta);
+      const mercX = (lonDeg: number) => (lonDeg * Math.PI) / 180;
       const mercY = (latDeg: number) => {
         const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
         return Math.log(Math.tan(Math.PI / 4 + rad / 2));
@@ -719,26 +719,30 @@ export default function MapScreen() {
 
       const topY = mercY(reg.latitude + latDelta / 2);
       const botY = mercY(reg.latitude - latDelta / 2);
-      const spanY = Math.max(1e-6, topY - botY);
+      const pxPerMerc = mapSize.height / Math.max(1e-6, topY - botY);
 
-      const relX =
-        (activeLocation.longitude - (reg.longitude - lonDelta / 2)) / lonDelta;
-      const relY = (topY - mercY(activeLocation.latitude)) / spanY;
+      const centerX =
+        mapSize.width / 2 +
+        (mercX(activeLocation.longitude) - mercX(reg.longitude)) * pxPerMerc;
+      const centerY =
+        mapSize.height / 2 +
+        (mercY(reg.latitude) - mercY(activeLocation.latitude)) * pxPerMerc;
 
       const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
-      const edgeRelY = (topY - mercY(northEdge.latitude)) / spanY;
-      const radiusPx = Math.abs(relY - edgeRelY) * mapSize.height;
+      const radiusPx =
+        Math.abs(mercY(northEdge.latitude) - mercY(activeLocation.latitude)) *
+        pxPerMerc;
 
       return {
-        centerX: relX * mapSize.width,
-        centerY: relY * mapSize.height,
+        centerX,
+        centerY,
         diameterPx: radiusPx * 2,
       };
     },
     [activeLocation, windCircleRadiusM, mapSize]
   );
 
-  // Calibrate Mercator offset against exact native MapKit coordinates whenever settled
+  // Calibrate conformal Mercator against exact native MapKit coordinates when settled
   const syncWindProjection = useCallback(
     (settledReg?: Region) => {
       const map = mapRef.current;
@@ -771,10 +775,16 @@ export default function MapScreen() {
                   ? Math.max(0.5, Math.min(2.0, diameterPx / merc.diameterPx))
                   : 1,
             };
-            const cfg = { duration: 60, easing: Easing.out(Easing.cubic) };
-            windCenterXSV.set(withTiming(centerPt.x, cfg));
-            windCenterYSV.set(withTiming(centerPt.y, cfg));
-            windDiameterPxSV.set(withTiming(diameterPx, cfg));
+            // Only ease if residual difference is noticeable (>1.5px), avoiding any snap/flash
+            const dx = Math.abs(windCenterXSV.get() - centerPt.x);
+            const dy = Math.abs(windCenterYSV.get() - centerPt.y);
+            const dd = Math.abs(windDiameterPxSV.get() - diameterPx);
+            if (dx > 1.5 || dy > 1.5 || dd > 2) {
+              const cfg = { duration: 160, easing: Easing.out(Easing.cubic) };
+              windCenterXSV.set(withTiming(centerPt.x, cfg));
+              windCenterYSV.set(withTiming(centerPt.y, cfg));
+              windDiameterPxSV.set(withTiming(diameterPx, cfg));
+            }
             setNativeWindScreen({
               centerX: centerPt.x,
               centerY: centerPt.y,
@@ -795,8 +805,7 @@ export default function MapScreen() {
     ]
   );
 
-  // Synchronous, MapKit-calibrated live tracking during pinch-zoom / pan:
-  // zero fade-out, zero async bridge roundtrip lag, zero jump at gesture start.
+  // Synchronous, MapKit-calibrated live tracking during pinch-zoom / pan
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
@@ -816,14 +825,10 @@ export default function MapScreen() {
     ]
   );
 
-  const handleMapRegionChangeComplete = useCallback(
-    (reg: Region) => {
-      mapRegionRef.current = reg;
-      setMapRegion(reg);
-      syncWindProjection(reg);
-    },
-    [syncWindProjection]
-  );
+  const handleMapRegionChangeComplete = useCallback((reg: Region) => {
+    mapRegionRef.current = reg;
+    setMapRegion(reg);
+  }, []);
 
   useEffect(() => {
     mapRegionRef.current = mapRegion;
