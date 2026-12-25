@@ -205,6 +205,7 @@ export default function MapScreen() {
     nowMs,
     spec,
     verdict,
+    forecast,
     currentHour,
     localStation,
     metar,
@@ -630,6 +631,65 @@ export default function MapScreen() {
     wind,
     windVectorsEnabled
   );
+
+  // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
+  const rainStatus = useMemo(() => {
+    const liveMm =
+      localStation?.rainRateMmH != null
+        ? localStation.rainRateMmH
+        : (currentHour?.precipitationMm ?? 0);
+    const probNow = Math.round(currentHour?.precipitationProbabilityPct ?? 0);
+
+    if (liveMm >= 0.1) {
+      const label =
+        liveMm >= 4
+          ? 'Pioggia forte'
+          : liveMm < 1
+            ? 'Pioggia debole'
+            : 'Piove ora';
+      return {
+        title: label,
+        subtitle: `${liveMm.toFixed(1)} mm/h · Prob. ${probNow}%`,
+        color: liveMm >= 4 ? '#FF9F0A' : '#64D2FF',
+      };
+    }
+
+    const hourly = forecast?.hourly ?? [];
+    const horizonMs = nowMs + 12 * 3600_000;
+    const nextRain = hourly.find(
+      (h) =>
+        h.epochMs > nowMs &&
+        h.epochMs <= horizonMs &&
+        ((h.precipitationMm ?? 0) >= 0.2 ||
+          (h.precipitationProbabilityPct ?? 0) >= 45)
+    );
+
+    if (nextRain) {
+      const timeStr = new Date(nextRain.epochMs).toLocaleTimeString('it-IT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return {
+        title: 'Asciutto ora',
+        subtitle: `Pioggia prevista alle ${timeStr}`,
+        color: '#FFD60A',
+      };
+    }
+
+    if (probNow >= 30) {
+      return {
+        title: 'Asciutto ora',
+        subtitle: `Rischio pioggia ${probNow}%`,
+        color: '#FFD60A',
+      };
+    }
+
+    return {
+      title: 'Nessuna pioggia',
+      subtitle: 'Asciutto prossime 12h',
+      color: '#30D158',
+    };
+  }, [currentHour, localStation, forecast?.hourly, nowMs]);
 
   // Native Apple MapKit screen projection (zero drift at any zoom/rotation/tilt)
   const [nativeWindScreen, setNativeWindScreen] = useState<{
@@ -1672,23 +1732,18 @@ export default function MapScreen() {
                               <SymbolView
                                 name="cloud.rain.fill"
                                 size={12}
-                                tintColor="#64D2FF"
+                                tintColor={rainStatus.color}
                               />
-                              <Text style={styles.tileLabel}>RADAR LIVE</Text>
+                              <Text style={styles.tileLabel}>RADAR PIOGGIA</Text>
                             </View>
-                            <Text style={styles.tileValue} numberOfLines={1}>
-                              {radar
-                                ? new Date(radar.updatedAtMs).toLocaleTimeString(
-                                    'it-IT',
-                                    {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    }
-                                  )
-                                : 'Carico...'}
+                            <Text
+                              style={[styles.tileValue, { color: rainStatus.color }]}
+                              numberOfLines={1}
+                            >
+                              {rainStatus.title}
                             </Text>
                             <Text style={styles.tileSub} numberOfLines={1}>
-                              Precipitazioni
+                              {rainStatus.subtitle}
                             </Text>
                           </View>
                         )}
