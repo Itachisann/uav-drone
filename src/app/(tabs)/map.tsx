@@ -24,6 +24,8 @@ import MapView, {
   type Region,
 } from 'react-native-maps';
 import Animated, {
+  cancelAnimation,
+  Easing,
   FadeInUp,
   FadeOutUp,
   useAnimatedStyle,
@@ -241,6 +243,10 @@ export default function MapScreen() {
   const expandProgressSV = useSharedValue(0);
   const sheetStartProgressSV = useSharedValue(0);
   const bodyHeightSV = useSharedValue(180);
+  const routeRevealSV = useSharedValue(1);
+  const routeBoxHeightSV = useSharedValue(0);
+  const isDismissingRouteRef = useRef(false);
+  const hasMeasuredBodyRef = useRef(false);
 
   const openLayersSheet = () => {
     setLayersMenuOpen(true);
@@ -313,10 +319,37 @@ export default function MapScreen() {
 
   const sheetBodyAnimStyle = useAnimatedStyle(() => {
     const p = expandProgressSV.get();
+    const r = routeRevealSV.get();
+    const routeH = routeBoxHeightSV.get();
+    const collapsedDelta = routeH > 0 ? (1 - r) * (routeH + 7) : 0;
+    const effectiveH = Math.max(0, bodyHeightSV.get() - collapsedDelta);
     return {
-      height: p * bodyHeightSV.get(),
+      height: p * effectiveH,
       opacity: Math.max(0, Math.min(1, (p - 0.12) / 0.88)),
       marginTop: p * 7,
+    };
+  });
+
+  const routeBoxAnimStyle = useAnimatedStyle(() => {
+    const r = routeRevealSV.get();
+    const routeH = routeBoxHeightSV.get();
+    return {
+      opacity: Math.max(0, Math.min(1, (r - 0.12) / 0.88)),
+      maxHeight: r >= 0.999 || routeH <= 0 ? 1000 : Math.max(0, routeH * r),
+      marginBottom: r >= 0.999 ? 0 : -7 * (1 - r),
+      transform: [
+        { scale: 0.95 + 0.05 * r },
+        { translateY: (1 - r) * -6 },
+      ],
+      overflow: 'hidden',
+    };
+  });
+
+  const routePinAnimStyle = useAnimatedStyle(() => {
+    const r = routeRevealSV.get();
+    return {
+      opacity: r,
+      transform: [{ scale: 0.55 + 0.45 * r }],
     };
   });
 
@@ -450,12 +483,47 @@ export default function MapScreen() {
     });
   };
 
+  const finalizeClearRoute = useCallback(() => {
+    const routeH = routeBoxHeightSV.get();
+    if (routeH > 0) {
+      bodyHeightSV.set(Math.max(20, bodyHeightSV.get() - (routeH + 7)));
+    }
+    routeRevealSV.set(1);
+    routeBoxHeightSV.set(0);
+    isDismissingRouteRef.current = false;
+    setRouteTarget(null);
+    setRouteMode(false);
+  }, [bodyHeightSV, routeBoxHeightSV, routeRevealSV, setRouteTarget]);
+
+  const animateClearRoute = useCallback(() => {
+    if (isDismissingRouteRef.current) return;
+    if (!routeTarget) {
+      setRouteMode(false);
+      return;
+    }
+    isDismissingRouteRef.current = true;
+    routeRevealSV.set(
+      withTiming(
+        0,
+        {
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+        },
+        (finished) => {
+          'worklet';
+          if (finished) {
+            scheduleOnRN(finalizeClearRoute);
+          }
+        }
+      )
+    );
+  }, [finalizeClearRoute, routeRevealSV, routeTarget]);
+
   const handleToggleRouteMode = () => {
     if (routeMode || routeTarget) {
-      setRouteTarget(null);
-      setRouteMode(false);
       if (hapticsEnabled) void Haptics.selectionAsync();
       showToast('Rotta punto B rimossa');
+      animateClearRoute();
     } else {
       setRouteMode(true);
       if (hapticsEnabled) void Haptics.selectionAsync();
@@ -464,12 +532,14 @@ export default function MapScreen() {
   };
 
   const handleClearRoute = () => {
-    setRouteTarget(null);
-    setRouteMode(false);
     if (hapticsEnabled) void Haptics.selectionAsync();
+    animateClearRoute();
   };
 
   const handlePlaceRouteTarget = (latitude: number, longitude: number) => {
+    cancelAnimation(routeRevealSV);
+    routeRevealSV.set(1);
+    isDismissingRouteRef.current = false;
     setRouteTarget({ latitude, longitude });
     if (hapticsEnabled) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -898,7 +968,7 @@ export default function MapScreen() {
               anchor={{ x: 0.5, y: 1 }}
               zIndex={11}
             >
-              <View style={styles.routePinWrap}>
+              <Animated.View style={[styles.routePinWrap, routePinAnimStyle]}>
                 <View
                   style={[
                     styles.routePinBubble,
@@ -923,7 +993,7 @@ export default function MapScreen() {
                     { borderTopColor: STATUS_COLORS[routeAnalysis.status].solid },
                   ]}
                 />
-              </View>
+              </Animated.View>
             </Marker>
           </>
         )}
@@ -1243,8 +1313,20 @@ export default function MapScreen() {
                   <View
                     style={styles.sheetBodyInner}
                     onLayout={(e) => {
+                      if (isDismissingRouteRef.current) return;
                       const h = Math.ceil(e.nativeEvent.layout.height);
-                      if (h > 20) bodyHeightSV.set(h);
+                      if (h <= 20) return;
+                      if (!hasMeasuredBodyRef.current || expandProgressSV.get() <= 0.05) {
+                        hasMeasuredBodyRef.current = true;
+                        bodyHeightSV.set(h);
+                      } else {
+                        bodyHeightSV.set(
+                          withTiming(h, {
+                            duration: 220,
+                            easing: Easing.out(Easing.cubic),
+                          })
+                        );
+                      }
                     }}
                   >
                     {/* Active Route A -> B Distance & Wind Analysis */}
@@ -1261,7 +1343,15 @@ export default function MapScreen() {
                       const routeColor = STATUS_COLORS[routeAnalysis.status].solid;
 
                       return (
-                        <View style={styles.routeBox}>
+                        <Animated.View style={routeBoxAnimStyle}>
+                          <View
+                            style={styles.routeBox}
+                            onLayout={(e) => {
+                              if (isDismissingRouteRef.current) return;
+                              const h = Math.ceil(e.nativeEvent.layout.height);
+                              if (h > 10) routeBoxHeightSV.set(h);
+                            }}
+                          >
                           <View style={styles.routeBoxHeader}>
                             <View style={styles.routeBoxTitleRow}>
                               <SymbolView
@@ -1395,7 +1485,8 @@ export default function MapScreen() {
                           <Text style={styles.routeAdvice}>
                             {routeAnalysis.advice}
                           </Text>
-                        </View>
+                          </View>
+                        </Animated.View>
                       );
                     })()}
 
