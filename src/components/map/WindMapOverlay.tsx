@@ -1,262 +1,464 @@
-import React, { useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing,
+  useAnimatedProps,
   useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withRepeat,
-  withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
+import type { SpatialWindSector } from '@/hooks/useSpatialWindField';
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+export const WIND_MASTER_CYCLE_MS = 22000;
 
 interface WindMapOverlayProps {
-  /** Meteorological direction wind blows FROM (degrees, 0 = N, 90 = E) */
+  /** Fallback meteorological direction wind blows FROM (degrees, 0 = N, 90 = E) */
   windFromDeg: number;
-  /** Wind speed in km/h (controls particle color, length, and drift speed) */
+  /** Fallback wind speed in km/h */
   windSpeedKmh: number;
-  /** Optional explicit color override; when omitted, derived continuously from windSpeedKmh */
+  /** Optional explicit color override (unused when multi-sector colors are active) */
   color?: string;
-  /** Screen-space X center of the active flight spot (px) */
-  centerX: number;
-  /** Screen-space Y center of the active flight spot (px) */
-  centerY: number;
-  /** Screen-space diameter of the local wind zone (px), smoothly animated on zoom */
+  /** Spatial wind field sectors covering the entire green RF circle */
+  sectors?: readonly SpatialWindSector[];
+  /** Live screen-space diameter matching the green RF circle (px) */
+  diameterPxSV: SharedValue<number>;
+  /** Smooth gesture opacity (fades out during pan/zoom, fades in when settled) */
+  gestureOpacitySV: SharedValue<number>;
+  /** Master phase clock [0..1] owned by parent so pan/zoom pauses all 92 SVG redraws immediately */
+  masterPhaseSV: SharedValue<number>;
+  /** Settled screen-space diameter (px) used to make trails finer when zoomed in */
   diameterPx: number;
+  /** Selected drone sustained wind limit (km/h); >=100% turns full red */
+  maxWindKmh?: number;
 }
 
-// Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (45+)
+// Drone-limit-relative wind color ramp:
+// <=50% green -> 75% yellow -> 90% orange -> >=100% red (exceeds drone limit)
 const WIND_COLOR_STOPS: readonly {
-  kmh: number;
+  ratio: number;
   rgb: readonly [number, number, number];
 }[] = [
-  { kmh: 0, rgb: [48, 209, 88] },    // #30D158 green (calm / light)
-  { kmh: 15, rgb: [48, 209, 88] },   // #30D158 green (11 km/h = pure green)
-  { kmh: 25, rgb: [255, 214, 10] },  // #FFD60A yellow (moderate)
-  { kmh: 35, rgb: [255, 159, 10] },  // #FF9F0A orange (strong)
-  { kmh: 46, rgb: [255, 69, 58] },   // #FF453A red (very strong)
+  { ratio: 0, rgb: [48, 209, 88] },
+  { ratio: 0.5, rgb: [48, 209, 88] },
+  { ratio: 0.75, rgb: [255, 214, 10] },
+  { ratio: 0.9, rgb: [255, 159, 10] },
+  { ratio: 1.0, rgb: [255, 69, 58] },
 ];
 
-export function windSpeedToColor(windSpeedKmh: number): string {
-  const speed = Math.max(0, windSpeedKmh);
+function windSpeedToRgb(
+  windSpeedKmh: number,
+  maxWindKmh = 36
+): readonly [number, number, number] {
+  const limit = Math.max(10, maxWindKmh);
+  const ratio = Math.max(0, windSpeedKmh) / limit;
   for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
     const a = WIND_COLOR_STOPS[i];
     const b = WIND_COLOR_STOPS[i + 1];
-    if (speed <= b.kmh) {
-      const local = (speed - a.kmh) / Math.max(0.0001, b.kmh - a.kmh);
+    if (ratio <= b.ratio) {
+      const local = (ratio - a.ratio) / Math.max(0.0001, b.ratio - a.ratio);
       const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
       const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
       const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
-      return `rgb(${r},${g},${bl})`;
+      return [r, g, bl];
     }
   }
-  const last = WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
-  return `rgb(${last[0]},${last[1]},${last[2]})`;
+  return WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
 }
 
-interface NeedleSpec {
-  id: number;
-  laneFrac: number;
-  startFrac: number;
-  length: number;
-  thickness: number;
-  durationFactor: number;
-  delayFrac: number;
-  opacity: number;
+export function windSpeedToColor(
+  windSpeedKmh: number,
+  maxWindKmh = 36
+): string {
+  const [r, g, b] = windSpeedToRgb(windSpeedKmh, maxWindKmh);
+  return `rgb(${r},${g},${b})`;
 }
 
-// Fixed base canvas size (320×320); scaled smoothly via Reanimated transform so particles NEVER restart!
-const BASE_SIZE = 320;
-const NEEDLE_COUNT = 26;
+// Fixed base SVG canvas (360×360); rendered at 540pt Retina (1620px @3x) for 120fps headroom
+const BASE_SIZE = 360;
+const HALF = BASE_SIZE / 2;
+const STREAMLINE_COUNT = 92;
+const GOLDEN_ANGLE = 2.399963229728653; // pi * (3 - sqrt(5))
 
-const STATIC_NEEDLES: readonly NeedleSpec[] = Array.from(
-  { length: NEEDLE_COUNT },
-  (_, i) => ({
-    id: i,
-    laneFrac: (i + 0.5) / NEEDLE_COUNT,
-    startFrac: 0.22 + ((i * 0.61803398875) % 0.72),
-    length: 40 + (i % 4) * 10,
-    thickness: i % 3 === 0 ? 3.5 : 2.6,
-    durationFactor: 0.85 + (i % 4) * 0.1,
-    delayFrac: (i * 0.173) % 1,
-    opacity: i % 3 === 0 ? 0.98 : 0.82,
-  })
-);
+interface SectorVector {
+  x: number; // normalized [-1..1]
+  y: number; // normalized [-1..1]
+  u: number; // km/h East (+x)
+  v: number; // km/h South (+y in SVG coords)
+  speed: number; // scalar wind speed (km/h)
+}
 
-const WindStreakParticle = React.memo(function WindStreakParticle({
-  spec,
-  color,
-  baseDuration,
-  lengthScale,
-}: {
-  spec: NeedleSpec;
+interface StreamlineBatch {
+  key: string;
+  /** Combined SVG path string containing all streamlines sharing this speed & color bucket */
+  d: string;
+  avgLength: number;
+  dashLen: number;
+  strokeWidth: number;
   color: string;
-  baseDuration: number;
-  lengthScale: number;
-}) {
-  const progress = useSharedValue(0);
+  /** Integer harmonic cycles per WIND_MASTER_CYCLE_MS (2 = slow calm, 9 = fast strong) */
+  cycles: number;
+  baseOpacity: number;
+}
 
-  useEffect(() => {
-    const dur = Math.round(baseDuration * spec.durationFactor);
-    const delay = Math.round(spec.delayFrac * dur);
-    progress.set(
-      withDelay(
-        delay,
-        withRepeat(
-          withTiming(1, { duration: dur, easing: Easing.linear }),
-          -1,
-          false
-        )
-      )
-    );
-  }, [progress, baseDuration, spec.durationFactor, spec.delayFrac]);
+/**
+ * Smooth Inverse-Distance-Weighted (IDW) 2D wind field across the unit circle.
+ * Interpolates vector direction (u, v) and scalar speed separately so opposing
+ * mountain/valley wind directions never cancel out local wind speed magnitudes.
+ */
+function sampleVectorField(
+  nx: number,
+  ny: number,
+  vectors: readonly SectorVector[]
+): { u: number; v: number; dirMag: number; speed: number } {
+  const eps = 0.035;
+  let sumW = 0;
+  let sumU = 0;
+  let sumV = 0;
+  let sumSpd = 0;
 
-  const startY = spec.startFrac * BASE_SIZE;
-  const travel = BASE_SIZE * 0.62;
-  const streakLen = Math.round(spec.length * lengthScale);
+  for (let i = 0; i < vectors.length; i++) {
+    const sv = vectors[i];
+    const dx = nx - sv.x;
+    const dy = ny - sv.y;
+    const w = 1 / (dx * dx + dy * dy + eps);
+    sumW += w;
+    sumU += w * sv.u;
+    sumV += w * sv.v;
+    sumSpd += w * sv.speed;
+  }
 
-  const animStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    const fade =
-      p < 0.18 ? p / 0.18 : p > 0.8 ? (1 - p) / 0.2 : 1;
+  const u = sumW > 0 ? sumU / sumW : 0;
+  const v = sumW > 0 ? sumV / sumW : -1;
+  const dirMag = Math.hypot(u, v);
+  const speed = sumW > 0 ? sumSpd / sumW : dirMag;
+  return { u, v, dirMag, speed };
+}
+
+function buildCurvedStreamlines(
+  sectors: readonly SpatialWindSector[],
+  maxWindKmh: number
+): StreamlineBatch[] {
+  const vectors: SectorVector[] = sectors.map((s) => {
+    const flowRad = ((((s.directionDeg + 180) % 360) + 360) % 360) * (Math.PI / 180);
+    const spd = Math.max(0.5, s.speedKmh);
     return {
-      opacity: fade * spec.opacity,
-      transform: [{ translateY: startY - p * travel }],
+      x: s.offsetX,
+      y: s.offsetY,
+      u: spd * Math.sin(flowRad),
+      v: -spd * Math.cos(flowRad),
+      speed: s.speedKmh,
     };
   });
 
-  const gradId = `wmp-${spec.id}`;
+  const stepNorm = 0.055; // ~10 px per RK2 step in 360px canvas
+  const halfSteps = 3; // 3 backward + 3 forward = 6 segments (~60 px curve)
+  const rawLines: {
+    d: string;
+    length: number;
+    dashLen: number;
+    speed: number;
+    colorBucket: number;
+    color: string;
+    cycles: number;
+  }[] = [];
+
+  for (let i = 0; i < STREAMLINE_COUNT; i++) {
+    // Vogel's golden-angle spiral: uniform coverage inside the circle with zero clumping
+    const r = 0.86 * Math.sqrt((i + 0.5) / STREAMLINE_COUNT);
+    const theta = i * GOLDEN_ANGLE;
+    const seedX = r * Math.cos(theta);
+    const seedY = r * Math.sin(theta);
+
+    const centerSample = sampleVectorField(seedX, seedY, vectors);
+
+    // Integrate backward 3 steps (RK2 midpoint)
+    const backPts: { x: number; y: number }[] = [];
+    let bx = seedX;
+    let by = seedY;
+    for (let s = 0; s < halfSteps; s++) {
+      const v1 = sampleVectorField(bx, by, vectors);
+      if (v1.dirMag < 0.05) break;
+      const mx = bx - (v1.u / v1.dirMag) * (stepNorm * 0.5);
+      const my = by - (v1.v / v1.dirMag) * (stepNorm * 0.5);
+      const v2 = sampleVectorField(mx, my, vectors);
+      if (v2.dirMag < 0.05) break;
+      bx -= (v2.u / v2.dirMag) * stepNorm;
+      by -= (v2.v / v2.dirMag) * stepNorm;
+      backPts.push({ x: bx, y: by });
+    }
+    backPts.reverse();
+
+    // Integrate forward 3 steps (RK2 midpoint)
+    const fwdPts: { x: number; y: number }[] = [];
+    let fx = seedX;
+    let fy = seedY;
+    for (let s = 0; s < halfSteps; s++) {
+      const v1 = sampleVectorField(fx, fy, vectors);
+      if (v1.dirMag < 0.05) break;
+      const mx = fx + (v1.u / v1.dirMag) * (stepNorm * 0.5);
+      const my = fy + (v1.v / v1.dirMag) * (stepNorm * 0.5);
+      const v2 = sampleVectorField(mx, my, vectors);
+      if (v2.dirMag < 0.05) break;
+      fx += (v2.u / v2.dirMag) * stepNorm;
+      fy += (v2.v / v2.dirMag) * stepNorm;
+      fwdPts.push({ x: fx, y: fy });
+    }
+
+    const pts = [...backPts, { x: seedX, y: seedY }, ...fwdPts].map((p) => ({
+      x: HALF + p.x * HALF,
+      y: HALF + p.y * HALF,
+    }));
+
+    if (pts.length < 3) continue;
+
+    // Build smooth quadratic Bezier SVG path + measure exact curve length
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    let totalLen = 0;
+    for (let j = 1; j < pts.length - 1; j++) {
+      const midX = (pts[j].x + pts[j + 1].x) / 2;
+      const midY = (pts[j].y + pts[j + 1].y) / 2;
+      d += ` Q ${pts[j].x.toFixed(1)} ${pts[j].y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`;
+      totalLen += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
+    }
+    const last = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+    totalLen += Math.hypot(last.x - prev.x, last.y - prev.y);
+
+    const limit = Math.max(10, maxWindKmh);
+    const speedRatio = Math.min(1, centerSample.speed / limit);
+    const dashLen = Math.round(16 + speedRatio * 14); // 16..30 px glowing wind streak
+    const colorBucket = Math.min(5, Math.floor(speedRatio * 5.99));
+    // Quantize representative speed for bucket color so paths sharing a bucket batch cleanly
+    const bucketRatio = colorBucket / 5;
+    const bucketColor = windSpeedToColor(bucketRatio * limit, limit);
+
+    rawLines.push({
+      d,
+      length: Math.max(24, Math.round(totalLen)),
+      dashLen,
+      speed: centerSample.speed,
+      colorBucket,
+      color: bucketColor,
+      cycles: 2,
+    });
+  }
+
+  // Assign per-streamline integer harmonic cycles (2..9 per 22s master loop)
+  // combining absolute wind speed AND local relative contrast across the circle
+  // so faster pockets visibly glide faster than calmer pockets even when all are green.
+  if (rawLines.length > 0) {
+    let minSpd = rawLines[0].speed;
+    let maxSpd = rawLines[0].speed;
+    for (const s of rawLines) {
+      if (s.speed < minSpd) minSpd = s.speed;
+      if (s.speed > maxSpd) maxSpd = s.speed;
+    }
+    const spread = maxSpd - minSpd;
+
+    for (const s of rawLines) {
+      const absCycles = 2 + Math.min(6, (s.speed / 42) * 6);
+      const relBoost =
+        spread >= 0.6 ? ((s.speed - minSpd) / spread - 0.5) * 2.4 : 0;
+      s.cycles = Math.max(2, Math.min(9, Math.round(absCycles + relBoost)));
+    }
+  }
+
+  // Group all 92 streamlines into combined SVG paths by (cycles, colorBucket):
+  // cuts native RNSVGPath views & Reanimated worklets by ~12x while keeping all 92 trails intact.
+  const groups = new Map<
+    string,
+    {
+      dParts: string[];
+      lenSum: number;
+      dashSum: number;
+      count: number;
+      color: string;
+      cycles: number;
+    }
+  >();
+
+  for (const s of rawLines) {
+    const key = `${s.cycles}-${s.colorBucket}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.dParts.push(s.d);
+      existing.lenSum += s.length;
+      existing.dashSum += s.dashLen;
+      existing.count += 1;
+    } else {
+      groups.set(key, {
+        dParts: [s.d],
+        lenSum: s.length,
+        dashSum: s.dashLen,
+        count: 1,
+        color: s.color,
+        cycles: s.cycles,
+      });
+    }
+  }
+
+  const batches: StreamlineBatch[] = [];
+  for (const [key, g] of groups.entries()) {
+    batches.push({
+      key,
+      d: g.dParts.join(' '),
+      avgLength: Math.round(g.lenSum / g.count),
+      dashLen: Math.round(g.dashSum / g.count),
+      strokeWidth: 2.6,
+      color: g.color,
+      cycles: g.cycles,
+      baseOpacity: 0.9,
+    });
+  }
+
+  return batches;
+}
+
+const AnimatedStreamlineBatch = React.memo(function AnimatedStreamlineBatch({
+  batch,
+  masterPhaseSV,
+  strokeScale,
+}: {
+  batch: StreamlineBatch;
+  masterPhaseSV: SharedValue<number>;
+  strokeScale: number;
+}) {
+  // At p=0, offset=+dashLen hides the dash right behind the tail so all 92 trails
+  // visibly emerge from 0 together on restart, then loop seamlessly with zero blank gaps.
+  const gapLen = Math.max(24, Math.round(batch.avgLength * 0.92));
+  const period = batch.dashLen + gapLen;
+
+  const animatedProps = useAnimatedProps(() => {
+    const raw = masterPhaseSV.get() * batch.cycles;
+    const p = raw - Math.floor(raw);
+    return {
+      strokeDashoffset: batch.dashLen - p * period,
+    };
+  });
 
   return (
-    <Animated.View
-      style={[styles.particle, { left: spec.laneFrac * BASE_SIZE }, animStyle]}
-    >
-      <Svg width={Math.ceil(spec.thickness + 2)} height={streakLen}>
-        <Defs>
-          <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.65" />
-            <Stop offset="0.16" stopColor={color} stopOpacity="1" />
-            <Stop offset="0.68" stopColor={color} stopOpacity="0.55" />
-            <Stop offset="1" stopColor={color} stopOpacity="0" />
-          </LinearGradient>
-        </Defs>
-        <Rect
-          x={1}
-          y={0}
-          width={spec.thickness}
-          height={streakLen}
-          rx={spec.thickness / 2}
-          fill={`url(#${gradId})`}
-        />
-      </Svg>
-    </Animated.View>
+    <AnimatedPath
+      d={batch.d}
+      fill="none"
+      stroke={batch.color}
+      strokeWidth={batch.strokeWidth * strokeScale}
+      strokeOpacity={batch.baseOpacity}
+      strokeLinecap="round"
+      strokeDasharray={`${batch.dashLen} ${gapLen}`}
+      animatedProps={animatedProps}
+    />
   );
 });
 
 /**
- * Geographically anchored animated wind flow zone around the active flight spot.
- * Uses a fixed 320×320 particle canvas scaled & translated smoothly via Reanimated
- * so zooming/panning glides smoothly with ZERO particle resets and NO full-screen color wash.
- * Streak color, length, and drift speed scale continuously with wind speed.
+ * Windy / Apple Weather-style continuous curved streamline wind field covering the entire
+ * green RF circle. Batches all 92 curved paths by (speed, color) into ~6-10 native SVG
+ * paths so CoreGraphics & Reanimated run ~12x lighter while keeping every trail intact.
  */
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
   windSpeedKmh,
-  color,
-  centerX,
-  centerY,
+  sectors,
+  diameterPxSV,
+  gestureOpacitySV,
+  masterPhaseSV,
   diameterPx,
+  maxWindKmh = 36,
 }: WindMapOverlayProps) {
-  const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
-  const clampedKmh = Math.max(2, Math.min(60, windSpeedKmh));
-  // Smooth continuous drift duration: ~4.2s at 2 km/h -> ~2.1s at 16 km/h -> ~1.1s at 35 km/h -> ~0.64s at 60 km/h
-  const baseDuration =
-    Math.round(4600 / (1 + Math.pow(clampedKmh / 14, 1.25)) / 50) * 50;
-  const lengthScale = 0.75 + Math.min(0.65, clampedKmh / 55);
-  const resolvedColor = color ?? windSpeedToColor(windSpeedKmh);
+  const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
+    () =>
+      sectors && sectors.length > 0
+        ? sectors
+        : [
+            {
+              id: 'center',
+              label: 'Centro',
+              coordinate: { latitude: 0, longitude: 0 },
+              isCardinal: false,
+              offsetX: 0,
+              offsetY: 0,
+              speedKmh: windSpeedKmh,
+              gustKmh: windSpeedKmh,
+              directionDeg: windFromDeg,
+            },
+          ],
+    [sectors, windSpeedKmh, windFromDeg]
+  );
 
-  const targetScale = Math.max(0.12, Math.min(1.65, diameterPx / BASE_SIZE));
-  const targetOpacity = diameterPx < 24 ? 0 : 1;
+  const batches = useMemo(
+    () => buildCurvedStreamlines(resolvedSectors, maxWindKmh),
+    [resolvedSectors, maxWindKmh]
+  );
 
-  const cxSV = useSharedValue(centerX);
-  const cySV = useSharedValue(centerY);
-  const scaleSV = useSharedValue(targetScale);
-  const opacitySV = useSharedValue(targetOpacity);
-  const bearingSV = useSharedValue(flowBearing);
+  // Fixed 440pt Retina SVG canvas (1320px @3x): crisp on zoom with ~34% less GPU fill-rate.
+  // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
+  const RENDER_SIZE = 440;
+  const strokeScale = Math.max(
+    0.32,
+    Math.min(0.9, 340 / Math.max(260, diameterPx))
+  );
+  const bgStrokeWidth = Math.max(0.4, 0.92 * strokeScale);
 
-  useEffect(() => {
-    const cfg = { duration: 240, easing: Easing.out(Easing.cubic) };
-    cxSV.set(withTiming(centerX, cfg));
-    cySV.set(withTiming(centerY, cfg));
-    scaleSV.set(withTiming(targetScale, cfg));
-    opacitySV.set(withTiming(targetOpacity, { duration: 200 }));
-  }, [centerX, centerY, targetScale, targetOpacity, cxSV, cySV, scaleSV, opacitySV]);
-
-  useEffect(() => {
-    bearingSV.set(
-      withTiming(flowBearing, {
-        duration: 340,
-        easing: Easing.out(Easing.cubic),
-      })
-    );
-  }, [flowBearing, bearingSV]);
-
-  const containerStyle = useAnimatedStyle(() => ({
-    opacity: opacitySV.get(),
-    transform: [
-      { translateX: cxSV.get() - BASE_SIZE / 2 },
-      { translateY: cySV.get() - BASE_SIZE / 2 },
-      { scale: scaleSV.get() },
-    ],
-  }));
-
-  const flowStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${bearingSV.get()}deg` }],
-  }));
+  const containerStyle = useAnimatedStyle(() => {
+    const d = diameterPxSV.get();
+    const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
+    return {
+      opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
+      transform: [{ scale }],
+    };
+  });
 
   return (
-    <View style={styles.root} pointerEvents="none">
+    <View style={styles.anchorRoot} pointerEvents="none">
       <Animated.View style={[styles.clipCircle, containerStyle]}>
-        <Animated.View style={[styles.flowField, flowStyle]}>
-          {STATIC_NEEDLES.map((spec) => (
-            <WindStreakParticle
-              key={spec.id}
-              spec={spec}
-              color={resolvedColor}
-              baseDuration={baseDuration}
-              lengthScale={lengthScale}
+        <Svg
+          width={RENDER_SIZE}
+          height={RENDER_SIZE}
+          viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
+        >
+          {/* Batched faint flow guide lines (~6 paths instead of 92) */}
+          {batches.map((batch) => (
+            <Path
+              key={`bg-${batch.key}`}
+              d={batch.d}
+              fill="none"
+              stroke={batch.color}
+              strokeWidth={bgStrokeWidth}
+              strokeOpacity={0.2}
+              strokeLinecap="round"
             />
           ))}
-        </Animated.View>
+
+          {/* Batched animated curved wind streamlines (~6-10 AnimatedPaths instead of 92) */}
+          {batches.map((batch) => (
+            <AnimatedStreamlineBatch
+              key={batch.key}
+              batch={batch}
+              masterPhaseSV={masterPhaseSV}
+              strokeScale={strokeScale}
+            />
+          ))}
+        </Svg>
       </Animated.View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
-  root: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'hidden',
+  anchorRoot: {
+    width: 2,
+    height: 2,
+    overflow: 'visible',
   },
   clipCircle: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    width: BASE_SIZE,
-    height: BASE_SIZE,
-    borderRadius: BASE_SIZE / 2,
+    top: -219,
+    left: -219,
+    width: 440,
+    height: 440,
+    borderRadius: 220,
     overflow: 'hidden',
-  },
-  flowField: {
-    width: BASE_SIZE,
-    height: BASE_SIZE,
-  },
-  particle: {
-    position: 'absolute',
-    top: 0,
   },
 });

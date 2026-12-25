@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { searchLocationsItaly, type GeocodingResult } from '@/api';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -21,6 +21,9 @@ import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '@/theme';
 const MODAL_BG = COLORS.background;
 
 export default function LocationSearchModal() {
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const isRouteTargetMode = mode === 'routeTarget';
+
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -32,6 +35,7 @@ export default function LocationSearchModal() {
   const spots = useSpotsStore((s) => s.spots);
   const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
   const setAutoGps = useSpotsStore((s) => s.setAutoGps);
+  const setRouteTarget = useSpotsStore((s) => s.setRouteTarget);
   const addSpot = useSpotsStore((s) => s.addSpot);
   const removeSpot = useSpotsStore((s) => s.removeSpot);
 
@@ -139,7 +143,7 @@ export default function LocationSearchModal() {
     <>
       <Stack.Screen
         options={{
-          title: 'Seleziona località',
+          title: isRouteTargetMode ? 'Cerca punto B' : 'Seleziona località',
           headerShadowVisible: false,
           headerTintColor: '#FFFFFF',
           headerTitleStyle: { color: '#FFFFFF' },
@@ -147,7 +151,9 @@ export default function LocationSearchModal() {
           contentStyle: { backgroundColor: MODAL_BG },
           headerSearchBarOptions: {
             placement: 'stacked',
-            placeholder: 'Via, civico, comune o località...',
+            placeholder: isRouteTargetMode
+              ? 'Destinazione punto B (via, comune, località)...'
+              : 'Via, civico, comune o località...',
             textColor: '#ffffff',
             tintColor: '#64D2FF',
             headerIconColor: '#8e8e93',
@@ -165,43 +171,45 @@ export default function LocationSearchModal() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.container}
       >
-        {/* Auto-updating GPS card */}
-        <Pressable onPress={handleEnableAutoGps} disabled={gpsLoading}>
-          <GlassCard interactive>
-            <View style={styles.row}>
-              <SymbolView
-                name="location.fill"
-                size={20}
-                tintColor={useAutoGps ? '#30D158' : COLORS.accent}
-              />
-              <View style={styles.rowText}>
-                <View style={styles.titleLine}>
-                  <Text style={styles.rowTitle}>Posizione attuale</Text>
-                  {useAutoGps && (
-                    <View style={styles.activeBadge}>
-                      <Text style={styles.activeBadgeText}>Auto</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.rowSubtitle}>
-                  {gpsError ??
-                    (useAutoGps
-                      ? 'Si aggiorna ad ogni avvio e mentre ti sposti'
-                      : 'Aggiorna GPS in automatico ad ogni avvio e spostamento')}
-                </Text>
-              </View>
-              {gpsLoading ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : useAutoGps ? (
+        {/* Auto-updating GPS card (only when picking Point A / active location) */}
+        {!isRouteTargetMode && (
+          <Pressable onPress={handleEnableAutoGps} disabled={gpsLoading}>
+            <GlassCard interactive>
+              <View style={styles.row}>
                 <SymbolView
-                  name="checkmark.circle.fill"
+                  name="location.fill"
                   size={20}
-                  tintColor="#30D158"
+                  tintColor={useAutoGps ? '#30D158' : COLORS.accent}
                 />
-              ) : null}
-            </View>
-          </GlassCard>
-        </Pressable>
+                <View style={styles.rowText}>
+                  <View style={styles.titleLine}>
+                    <Text style={styles.rowTitle}>Posizione attuale</Text>
+                    {useAutoGps && (
+                      <View style={styles.activeBadge}>
+                        <Text style={styles.activeBadgeText}>Auto</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.rowSubtitle}>
+                    {gpsError ??
+                      (useAutoGps
+                        ? 'Si aggiorna ad ogni avvio e mentre ti sposti'
+                        : 'Aggiorna GPS in automatico ad ogni avvio e spostamento')}
+                  </Text>
+                </View>
+                {gpsLoading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : useAutoGps ? (
+                  <SymbolView
+                    name="checkmark.circle.fill"
+                    size={20}
+                    tintColor="#30D158"
+                  />
+                ) : null}
+              </View>
+            </GlassCard>
+          </Pressable>
+        )}
 
         {searching && (
           <View style={styles.searchingRow}>
@@ -227,7 +235,11 @@ export default function LocationSearchModal() {
                   >
                     <Pressable
                       onPress={() => {
-                        setActiveLocation(item.point);
+                        if (isRouteTargetMode) {
+                          setRouteTarget(item.point);
+                        } else {
+                          setActiveLocation(item.point);
+                        }
                         void Haptics.selectionAsync();
                         router.back();
                       }}
@@ -284,6 +296,7 @@ export default function LocationSearchModal() {
             <View>
               {spots.map((spot) => {
                 const isCurrent =
+                  !isRouteTargetMode &&
                   !useAutoGps &&
                   Math.abs(activeLocation.latitude - spot.point.latitude) < 0.0005 &&
                   Math.abs(activeLocation.longitude - spot.point.longitude) < 0.0005;
@@ -292,7 +305,11 @@ export default function LocationSearchModal() {
                   <SwipeToDeleteCard
                     key={spot.id}
                     onPress={() => {
-                      setActiveLocation({ ...spot.point, label: spot.name });
+                      if (isRouteTargetMode) {
+                        setRouteTarget({ ...spot.point, label: spot.name });
+                      } else {
+                        setActiveLocation({ ...spot.point, label: spot.name });
+                      }
                       void Haptics.selectionAsync();
                       router.back();
                     }}

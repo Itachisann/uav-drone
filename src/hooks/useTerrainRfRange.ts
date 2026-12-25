@@ -16,26 +16,28 @@ interface CachedTerrainGrid {
   elevations: number[];
 }
 
-const STORAGE_PREFIX = 'uav-rf-dem-v4:';
+const STORAGE_PREFIX = 'uav-rf-dem-v5:';
 
 /**
  * Computes a terrain-aware 3D Line-of-Sight radio coverage polygon around `point`
- * at `altitude` AGL in a single instant 97-point DEM request, cached in AsyncStorage
- * so revisits and altitude switches render instantaneously.
+ * at `altitude` AGL up to `maxRangeM` (based on the selected drone's CE RF link)
+ * in a single instant 97-point DEM request, cached in AsyncStorage.
  */
 export function useTerrainRfRange(
   point: GeoPoint,
   altitude: AltitudeAGL,
-  enabled = true
+  enabled = true,
+  maxRangeM = 6000
 ) {
   const latKey = point.latitude.toFixed(4);
   const lonKey = point.longitude.toFixed(4);
-  const cacheKey = `${STORAGE_PREFIX}${latKey},${lonKey}`;
+  const rangeKey = Math.round(maxRangeM);
+  const cacheKey = `${STORAGE_PREFIX}${latKey},${lonKey},${rangeKey}`;
 
   const query = useQuery<CachedTerrainGrid>({
-    queryKey: ['terrain-rf-dem-v4', latKey, lonKey],
+    queryKey: ['terrain-rf-dem-v5', latKey, lonKey, rangeKey],
     queryFn: async ({ signal }) => {
-      const grid = buildRfSamplingGrid(point, 2500);
+      const grid = buildRfSamplingGrid(point, rangeKey);
 
       // 1. Instant disk cache lookup (terrain elevation doesn't change!)
       try {

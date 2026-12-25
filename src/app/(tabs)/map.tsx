@@ -24,8 +24,13 @@ import MapView, {
   type Region,
 } from 'react-native-maps';
 import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInUp,
+  FadeOutUp,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -41,7 +46,9 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { MapWindCompass } from '@/components/map/MapWindCompass';
+import { MapWindTimeSlider } from '@/components/map/MapWindTimeSlider';
 import {
+  WIND_MASTER_CYCLE_MS,
   WindMapOverlay,
   windSpeedToColor,
 } from '@/components/map/WindMapOverlay';
@@ -49,10 +56,12 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   computeDailySun,
+  computeRouteWindAnalysis,
   computeRthPolygon,
   convertWind,
   degreesToCompass,
   destinationPoint,
+  estimateDroneRfRangeM,
   formatCoords,
   formatLocalIsoMinute,
   formatWind,
@@ -65,9 +74,9 @@ import {
   useFlightDashboard,
   useLiveRadar,
   useResponsiveLayout,
+  useSpatialWindField,
   useTerrainRfRange,
 } from '@/hooks';
-import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
 import { COLORS, RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
@@ -182,8 +191,10 @@ export default function MapScreen() {
 
   const activeLocation = useSpotsStore((s) => s.activeLocation);
   const spots = useSpotsStore((s) => s.spots);
+  const routeTarget = useSpotsStore((s) => s.routeTarget);
   const setActiveLocation = useSpotsStore((s) => s.setActiveLocation);
   const setAutoGps = useSpotsStore((s) => s.setAutoGps);
+  const setRouteTarget = useSpotsStore((s) => s.setRouteTarget);
   const addSpot = useSpotsStore((s) => s.addSpot);
   const removeSpot = useSpotsStore((s) => s.removeSpot);
 
@@ -192,16 +203,31 @@ export default function MapScreen() {
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
+  const [windOffsetMin, setWindOffsetMin] = useState(0);
+  const [anchorMinuteMs, setAnchorMinuteMs] = useState(
+    () => Math.floor(Date.now() / 60_000) * 60_000
+  );
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setAnchorMinuteMs(Math.floor(Date.now() / 60_000) * 60_000);
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const selectedWindEpochMs =
+    windOffsetMin > 0 ? anchorMinuteMs + windOffsetMin * 60_000 : undefined;
 
   const {
     nowMs,
     spec,
     verdict,
+    forecast,
     currentHour,
     localStation,
     metar,
     limits,
-  } = useFlightDashboard(altitude);
+  } = useFlightDashboard(altitude, selectedWindEpochMs);
 
   const mapLayers = useSettingsStore((s) => s.mapLayers);
   const setMapLayer = useSettingsStore((s) => s.setMapLayer);
@@ -230,10 +256,15 @@ export default function MapScreen() {
     setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [altitudeSheetOpen, setAltitudeSheetOpen] = useState(false);
+  const [routeMode, setRouteMode] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const expandProgressSV = useSharedValue(0);
   const sheetStartProgressSV = useSharedValue(0);
   const bodyHeightSV = useSharedValue(180);
+  const routeRevealSV = useSharedValue(1);
+  const routeBoxHeightSV = useSharedValue(0);
+  const isDismissingRouteRef = useRef(false);
+  const hasMeasuredBodyRef = useRef(false);
 
   const openLayersSheet = () => {
     setLayersMenuOpen(true);
@@ -306,10 +337,37 @@ export default function MapScreen() {
 
   const sheetBodyAnimStyle = useAnimatedStyle(() => {
     const p = expandProgressSV.get();
+    const r = routeRevealSV.get();
+    const routeH = routeBoxHeightSV.get();
+    const collapsedDelta = routeH > 0 ? (1 - r) * (routeH + 7) : 0;
+    const effectiveH = Math.max(0, bodyHeightSV.get() - collapsedDelta);
     return {
-      height: p * bodyHeightSV.get(),
+      height: p * effectiveH,
       opacity: Math.max(0, Math.min(1, (p - 0.12) / 0.88)),
       marginTop: p * 7,
+    };
+  });
+
+  const routeBoxAnimStyle = useAnimatedStyle(() => {
+    const r = routeRevealSV.get();
+    const routeH = routeBoxHeightSV.get();
+    return {
+      opacity: Math.max(0, Math.min(1, (r - 0.12) / 0.88)),
+      maxHeight: r >= 0.999 || routeH <= 0 ? 1000 : Math.max(0, routeH * r),
+      marginBottom: r >= 0.999 ? 0 : -7 * (1 - r),
+      transform: [
+        { scale: 0.95 + 0.05 * r },
+        { translateY: (1 - r) * -6 },
+      ],
+      overflow: 'hidden',
+    };
+  });
+
+  const routePinAnimStyle = useAnimatedStyle(() => {
+    const r = routeRevealSV.get();
+    return {
+      opacity: r,
+      transform: [{ scale: 0.55 + 0.45 * r }],
     };
   });
 
@@ -325,33 +383,95 @@ export default function MapScreen() {
     longitudeDelta: 0.06,
   });
 
+  const droneRfSpec = useMemo(() => estimateDroneRfRangeM(spec), [spec]);
+
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
     activeLocation,
     altitude,
-    rfEnabled
+    rfEnabled,
+    droneRfSpec.maxRangeM
   );
 
   const [saveModalVisible, setSaveModalVisible] = useState(false);
   const [spotName, setSpotName] = useState('');
   const [spotNotes, setSpotNotes] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const durationMs = msg.includes('\n') || msg.length > 48 ? 4200 : 2600;
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, durationMs);
   };
 
-  const animateTo = (lat: number, lon: number, delta = 0.055) => {
-    const nextRegion: Region = {
-      latitude: lat,
-      longitude: lon,
-      latitudeDelta: delta,
-      longitudeDelta: delta,
-    };
-    setMapRegion(nextRegion);
-    mapRef.current?.animateToRegion(nextRegion, 450);
-  };
+  const windGestureOpacitySV = useSharedValue(1);
+  const windMasterPhaseSV = useSharedValue(0);
+  const isMapMovingRef = useRef(false);
+  const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncWindProjectionRef = useRef<(shouldRestart?: boolean) => void>(() => {});
+
+  const startWindClock = useCallback(() => {
+    cancelAnimation(windMasterPhaseSV);
+    windMasterPhaseSV.set(0);
+    windMasterPhaseSV.set(
+      withRepeat(
+        withTiming(1, { duration: WIND_MASTER_CYCLE_MS, easing: Easing.linear }),
+        -1,
+        false
+      )
+    );
+  }, [windMasterPhaseSV]);
+
+  useEffect(() => {
+    if (windVectorsEnabled) {
+      startWindClock();
+    } else {
+      cancelAnimation(windMasterPhaseSV);
+    }
+  }, [windVectorsEnabled, startWindClock, windMasterPhaseSV]);
+
+  const beginWindCameraTransition = useCallback(
+    (restoreAfterMs = 550) => {
+      if (!windVectorsEnabled) return;
+      if (!isMapMovingRef.current) {
+        isMapMovingRef.current = true;
+        // Stop all 92 SVG redraws immediately and pre-reset phase to 0 for synchronized launch
+        cancelAnimation(windMasterPhaseSV);
+        windMasterPhaseSV.set(0);
+        windGestureOpacitySV.set(
+          withTiming(0, { duration: 70, easing: Easing.out(Easing.quad) })
+        );
+      }
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+      gestureRestoreTimerRef.current = setTimeout(() => {
+        isMapMovingRef.current = false;
+        syncWindProjectionRef.current(true);
+      }, restoreAfterMs);
+    },
+    [windVectorsEnabled, windGestureOpacitySV, windMasterPhaseSV]
+  );
+
+  const animateTo = useCallback(
+    (lat: number, lon: number, delta = 0.055) => {
+      const nextRegion: Region = {
+        latitude: lat,
+        longitude: lon,
+        latitudeDelta: delta,
+        longitudeDelta: delta,
+      };
+      beginWindCameraTransition(550);
+      setMapRegion(nextRegion);
+      mapRef.current?.animateToRegion(nextRegion, 450);
+    },
+    [beginWindCameraTransition]
+  );
 
   // Automatically fly map camera when user picks a new location from Search or Home
   useEffect(() => {
@@ -360,7 +480,7 @@ export default function MapScreen() {
       animateTo(activeLocation.latitude, activeLocation.longitude);
     }
     lastCameraKeyRef.current = key;
-  }, [activeLocation.latitude, activeLocation.longitude]);
+  }, [activeLocation.latitude, activeLocation.longitude, animateTo]);
 
   const handleSelectCoord = async (
     latitude: number,
@@ -400,6 +520,7 @@ export default function MapScreen() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      beginWindCameraTransition(550);
       mapRef.current?.animateCamera(
         {
           center: {
@@ -420,10 +541,120 @@ export default function MapScreen() {
     }
   };
 
-  const handleOpenDFlight = async () => {
-    const coords = await openDFlightForPoint(activeLocation);
-    showToast(`Coordinate copiate (${coords}) · Aperto D-Flight`);
+  const expandBottomSheet = useCallback(() => {
+    setSheetExpanded(true);
+    expandProgressSV.set(
+      withSpring(1, {
+        damping: 26,
+        stiffness: 260,
+        mass: 0.75,
+      })
+    );
+  }, [expandProgressSV]);
+
+  const openSearchRouteTarget = () => {
+    setRouteMode(true);
+    if (hapticsEnabled) void Haptics.selectionAsync();
+    router.push({
+      pathname: '/location-search',
+      params: { mode: 'routeTarget' },
+    });
   };
+
+  const finalizeClearRoute = useCallback(() => {
+    const routeH = routeBoxHeightSV.get();
+    if (routeH > 0) {
+      bodyHeightSV.set(Math.max(20, bodyHeightSV.get() - (routeH + 7)));
+    }
+    routeRevealSV.set(1);
+    routeBoxHeightSV.set(0);
+    isDismissingRouteRef.current = false;
+    setRouteTarget(null);
+    setRouteMode(false);
+  }, [bodyHeightSV, routeBoxHeightSV, routeRevealSV, setRouteTarget]);
+
+  const animateClearRoute = useCallback(() => {
+    if (isDismissingRouteRef.current) return;
+    if (!routeTarget) {
+      setRouteMode(false);
+      return;
+    }
+    isDismissingRouteRef.current = true;
+    routeRevealSV.set(
+      withTiming(
+        0,
+        {
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+        },
+        (finished) => {
+          'worklet';
+          if (finished) {
+            scheduleOnRN(finalizeClearRoute);
+          }
+        }
+      )
+    );
+  }, [finalizeClearRoute, routeRevealSV, routeTarget]);
+
+  const handleToggleRouteMode = () => {
+    if (routeMode || routeTarget) {
+      if (hapticsEnabled) void Haptics.selectionAsync();
+      showToast('Rotta punto B rimossa');
+      animateClearRoute();
+    } else {
+      setRouteMode(true);
+      if (hapticsEnabled) void Haptics.selectionAsync();
+      showToast('Tocca la mappa o premi "Cerca B" per il punto B');
+    }
+  };
+
+  const handleClearRoute = () => {
+    if (hapticsEnabled) void Haptics.selectionAsync();
+    animateClearRoute();
+  };
+
+  const handlePlaceRouteTarget = (latitude: number, longitude: number) => {
+    cancelAnimation(routeRevealSV);
+    routeRevealSV.set(1);
+    isDismissingRouteRef.current = false;
+    setRouteTarget({ latitude, longitude });
+    if (hapticsEnabled) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    expandBottomSheet();
+  };
+
+  // When Point B is selected via location-search (has label), frame A & B cleanly and open card
+  const lastSearchedTargetKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!routeTarget?.label) return;
+    const key = `${routeTarget.latitude.toFixed(5)},${routeTarget.longitude.toFixed(5)}`;
+    if (lastSearchedTargetKeyRef.current === key) return;
+    lastSearchedTargetKeyRef.current = key;
+
+    const timer = setTimeout(() => {
+      expandBottomSheet();
+      beginWindCameraTransition(550);
+      mapRef.current?.fitToCoordinates(
+        [
+          { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
+          { latitude: routeTarget.latitude, longitude: routeTarget.longitude },
+        ],
+        {
+          edgePadding: { top: 110, right: 80, bottom: 320, left: 80 },
+          animated: true,
+        }
+      );
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [
+    routeTarget,
+    activeLocation.latitude,
+    activeLocation.longitude,
+    expandBottomSheet,
+    beginWindCameraTransition,
+  ]);
 
   const handleSaveSpot = () => {
     const trimmed = spotName.trim();
@@ -441,29 +672,252 @@ export default function MapScreen() {
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
   const wind = currentHour?.wind[altitude];
 
+  const routeAnalysis = useMemo(() => {
+    if (!routeTarget) return null;
+    const maxSpeedKmh =
+      spec?.maxHorizontalSpeedMs != null
+        ? spec.maxHorizontalSpeedMs * 3.6
+        : limits.maxHorizontalSpeedKmh ?? 50;
+    return computeRouteWindAnalysis({
+      origin: activeLocation,
+      target: routeTarget,
+      windSpeedKmh: wind?.speedKmh ?? null,
+      gustKmh: wind?.gustKmh ?? null,
+      windFromDeg: wind?.directionDeg ?? null,
+      maxHorizontalSpeedKmh: maxSpeedKmh,
+      nominalFlightTimeMin: spec?.maxFlightTimeMin ?? 30,
+    });
+  }, [
+    routeTarget,
+    activeLocation,
+    wind?.speedKmh,
+    wind?.gustKmh,
+    wind?.directionDeg,
+    spec?.maxHorizontalSpeedMs,
+    spec?.maxFlightTimeMin,
+    limits.maxHorizontalSpeedKmh,
+  ]);
+
   const windColor = useMemo(
-    () => windSpeedToColor(wind?.speedKmh ?? 0),
-    [wind?.speedKmh]
+    () => windSpeedToColor(wind?.speedKmh ?? 0, limits.maxWindKmh),
+    [wind?.speedKmh, limits.maxWindKmh]
   );
 
-  // Project activeLocation + 1200 m radius to screen pixels (animated smoothly in WindMapOverlay)
+  // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
+  const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
+
+  // 9-sector spatial wind field (Center + 8 perimeter points) across the whole green circle
+  const { data: spatialWind } = useSpatialWindField(
+    activeLocation,
+    windCircleRadiusM,
+    altitude,
+    currentHour?.wind[10],
+    wind,
+    windVectorsEnabled,
+    windOffsetMin
+  );
+
+  // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
+  const rainStatus = useMemo(() => {
+    const liveMm =
+      localStation?.rainRateMmH != null
+        ? localStation.rainRateMmH
+        : (currentHour?.precipitationMm ?? 0);
+    const probNow = Math.round(currentHour?.precipitationProbabilityPct ?? 0);
+
+    if (liveMm >= 0.1) {
+      const label =
+        liveMm >= 4
+          ? 'Pioggia forte'
+          : liveMm < 1
+            ? 'Pioggia debole'
+            : 'Piove ora';
+      return {
+        title: label,
+        subtitle: `${liveMm.toFixed(1)} mm/h · Prob. ${probNow}%`,
+        color: liveMm >= 4 ? '#FF9F0A' : '#64D2FF',
+      };
+    }
+
+    const hourly = forecast?.hourly ?? [];
+    const horizonMs = nowMs + 12 * 3600_000;
+    const nextRain = hourly.find(
+      (h) =>
+        h.epochMs > nowMs &&
+        h.epochMs <= horizonMs &&
+        ((h.precipitationMm ?? 0) >= 0.2 ||
+          (h.precipitationProbabilityPct ?? 0) >= 45)
+    );
+
+    if (nextRain) {
+      const timeStr = new Date(nextRain.epochMs).toLocaleTimeString('it-IT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return {
+        title: 'Asciutto ora',
+        subtitle: `Pioggia prevista alle ${timeStr}`,
+        color: '#FFD60A',
+      };
+    }
+
+    if (probNow >= 30) {
+      return {
+        title: 'Asciutto ora',
+        subtitle: `Rischio pioggia ${probNow}%`,
+        color: '#FFD60A',
+      };
+    }
+
+    return {
+      title: 'Nessuna pioggia',
+      subtitle: 'Asciutto prossime 12h',
+      color: '#30D158',
+    };
+  }, [currentHour, localStation, forecast?.hourly, nowMs]);
+
+  // Native Apple MapKit screen projection (zero drift at any zoom/rotation/tilt)
+  const [nativeWindScreen, setNativeWindScreen] = useState<{
+    centerX: number;
+    centerY: number;
+    diameterPx: number;
+  } | null>(null);
+
+  const windDiameterPxSV = useSharedValue(280);
+  const mapRegionRef = useRef<Region>(mapRegion);
+
+  // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
+  const projectWindDiameterPx = useCallback(
+    (reg: Region) => {
+      const lonDelta = Math.max(0.0005, reg.longitudeDelta);
+      const mercY = (latDeg: number) => {
+        const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
+        return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+      };
+      const lonSpanRad = Math.max(1e-6, (lonDelta * Math.PI) / 180);
+      const pxPerMerc = mapSize.width / lonSpanRad;
+      const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+      const radiusPx =
+        Math.abs(mercY(northEdge.latitude) - mercY(activeLocation.latitude)) *
+        pxPerMerc;
+      return radiusPx * 2;
+    },
+    [activeLocation, windCircleRadiusM, mapSize.width]
+  );
+
+  // Measure exact native MapKit diameter when settled, restart all trails together from 0, and fade back in
+  const syncWindProjection = useCallback(
+    (shouldRestart = false) => {
+      const map = mapRef.current;
+      if (!map || !windVectorsEnabled) return;
+      const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+      void Promise.all([
+        map.pointForCoordinate({
+          latitude: activeLocation.latitude,
+          longitude: activeLocation.longitude,
+        }),
+        map.pointForCoordinate({
+          latitude: northEdge.latitude,
+          longitude: northEdge.longitude,
+        }),
+      ])
+        .then(([centerPt, edgePt]) => {
+          const radiusPx = Math.hypot(
+            edgePt.x - centerPt.x,
+            edgePt.y - centerPt.y
+          );
+          if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
+            const diameterPx = radiusPx * 2;
+            // Snap scale while faded out (zero jump / zero flash)
+            windDiameterPxSV.set(diameterPx);
+            setNativeWindScreen({
+              centerX: centerPt.x,
+              centerY: centerPt.y,
+              diameterPx,
+            });
+            if (!isMapMovingRef.current) {
+              if (shouldRestart) {
+                startWindClock();
+              }
+              windGestureOpacitySV.set(
+                withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) })
+              );
+            }
+          }
+        })
+        .catch(() => {
+          if (!isMapMovingRef.current) {
+            if (shouldRestart) {
+              startWindClock();
+            }
+            windGestureOpacitySV.set(withTiming(1, { duration: 200 }));
+          }
+        });
+    },
+    [
+      activeLocation,
+      windCircleRadiusM,
+      windVectorsEnabled,
+      windDiameterPxSV,
+      windGestureOpacitySV,
+      startWindClock,
+    ]
+  );
+
+  useEffect(() => {
+    syncWindProjectionRef.current = syncWindProjection;
+  }, [syncWindProjection]);
+
+  // Fade out wind trails during any pan / zoom gesture, then restart from 0 when stationary
+  const handleMapRegionChange = useCallback(
+    (reg: Region) => {
+      mapRegionRef.current = reg;
+      beginWindCameraTransition(450);
+    },
+    [beginWindCameraTransition]
+  );
+
+  const handleMapRegionChangeComplete = useCallback(
+    (reg: Region) => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+        gestureRestoreTimerRef.current = null;
+      }
+      isMapMovingRef.current = false;
+      mapRegionRef.current = reg;
+      setMapRegion(reg);
+      syncWindProjection(true);
+    },
+    [syncWindProjection]
+  );
+
+  useEffect(() => {
+    mapRegionRef.current = mapRegion;
+    syncWindProjection(false);
+  }, [syncWindProjection, mapRegion, mapSize]);
+
+  useEffect(() => {
+    return () => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Exact Web Mercator fallback before first native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
-    const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
-    const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
+    if (nativeWindScreen) return nativeWindScreen;
+    return {
+      centerX: mapSize.width / 2,
+      centerY: mapSize.height / 2,
+      diameterPx: projectWindDiameterPx(mapRegion),
+    };
+  }, [nativeWindScreen, projectWindDiameterPx, mapRegion, mapSize.width, mapSize.height]);
 
-    const relX =
-      (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
-    const relY =
-      (mapRegion.latitude + latDelta / 2 - activeLocation.latitude) / latDelta;
-
-    const centerX = relX * mapSize.width;
-    const centerY = relY * mapSize.height;
-
-    const diameterDeg = 2400 / 111_320;
-    const diameterPx = (diameterDeg / latDelta) * mapSize.height;
-
-    return { centerX, centerY, diameterPx };
-  }, [activeLocation, mapRegion, mapSize]);
+  useEffect(() => {
+    if (nativeWindScreen) return;
+    windDiameterPxSV.set(windZoneScreen.diameterPx);
+  }, [nativeWindScreen, windZoneScreen, windDiameterPxSV]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -560,8 +1014,16 @@ export default function MapScreen() {
         mapType={hybridMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass={false}
+        legalLabelInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
+        appleLogoInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
         initialRegion={mapRegion}
-        onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        onRegionChange={handleMapRegionChange}
+        onRegionChangeComplete={handleMapRegionChangeComplete}
+        onPress={(e) => {
+          if (!routeMode) return;
+          const { latitude, longitude } = e.nativeEvent.coordinate;
+          handlePlaceRouteTarget(latitude, longitude);
+        }}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -600,6 +1062,29 @@ export default function MapScreen() {
           />
         )}
 
+        {/* Geographically anchored curved wind field — zIndex=1 keeps it strictly behind all pins */}
+        {windVectorsEnabled && wind?.directionDeg != null && (
+          <Marker
+            coordinate={activeLocation}
+            anchor={{ x: 0.5, y: 0.5 }}
+            zIndex={1}
+            tappable={false}
+            pointerEvents="none"
+          >
+            <WindMapOverlay
+              windFromDeg={wind.directionDeg}
+              windSpeedKmh={wind.speedKmh ?? 8}
+              color={windColor}
+              sectors={spatialWind?.sectors}
+              diameterPxSV={windDiameterPxSV}
+              gestureOpacitySV={windGestureOpacitySV}
+              masterPhaseSV={windMasterPhaseSV}
+              diameterPx={windZoneScreen.diameterPx}
+              maxWindKmh={limits.maxWindKmh}
+            />
+          </Marker>
+        )}
+
         {/* Solar Azimuth Overlay: Sunrise, Sunset, and Live Sun direction rays */}
         {solarOverlay && (
           <>
@@ -625,6 +1110,7 @@ export default function MapScreen() {
             <Marker
               coordinate={solarOverlay.sunriseEnd}
               anchor={{ x: 0.5, y: 0.5 }}
+              zIndex={5}
               tracksViewChanges={false}
               pointerEvents="none"
             >
@@ -635,6 +1121,7 @@ export default function MapScreen() {
             <Marker
               coordinate={solarOverlay.sunsetEnd}
               anchor={{ x: 0.5, y: 0.5 }}
+              zIndex={5}
               tracksViewChanges={false}
               pointerEvents="none"
             >
@@ -646,6 +1133,7 @@ export default function MapScreen() {
               <Marker
                 coordinate={solarOverlay.sunEnd}
                 anchor={{ x: 0.5, y: 0.5 }}
+                zIndex={5}
                 tracksViewChanges={false}
                 pointerEvents="none"
               >
@@ -667,6 +1155,7 @@ export default function MapScreen() {
             title={liveStationPin.title}
             description={liveStationPin.description}
             pinColor="#FF9F0A"
+            zIndex={6}
           />
         )}
 
@@ -706,6 +1195,136 @@ export default function MapScreen() {
           </View>
         </Marker>
 
+        {/* Point A -> Point B Straight-Line Route & Draggable Target Pin */}
+        {routeTarget && routeAnalysis && (
+          <>
+            <Polyline
+              coordinates={[activeLocation, routeTarget]}
+              strokeColor={STATUS_COLORS[routeAnalysis.status].solid}
+              strokeWidth={3}
+              lineDashPattern={[8, 6]}
+              zIndex={9}
+            />
+            <Marker
+              coordinate={routeTarget}
+              draggable
+              onDragEnd={(e) => {
+                const { latitude, longitude } = e.nativeEvent.coordinate;
+                handlePlaceRouteTarget(latitude, longitude);
+              }}
+              anchor={{ x: 0.5, y: 1 }}
+              zIndex={11}
+            >
+              <Animated.View style={[styles.routePinWrap, routePinAnimStyle]}>
+                <View
+                  style={[
+                    styles.routePinBubble,
+                    { borderColor: STATUS_COLORS[routeAnalysis.status].solid },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.routePinBadge,
+                      { backgroundColor: STATUS_COLORS[routeAnalysis.status].solid },
+                    ]}
+                  >
+                    B
+                  </Text>
+                  <Text style={styles.routePinDist}>
+                    {formatKm(routeAnalysis.distanceM)}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.routePinPointer,
+                    { borderTopColor: STATUS_COLORS[routeAnalysis.status].solid },
+                  ]}
+                />
+              </Animated.View>
+            </Marker>
+          </>
+        )}
+
+        {/* Subtle spatial wind mini-pins (N, E, S, W + MAX/MIN outliers) */}
+        {windVectorsEnabled &&
+          spatialWind &&
+          windZoneScreen.diameterPx >= 145 &&
+          spatialWind.sectors
+            .filter(
+              (s) =>
+                s.id !== 'center' &&
+                (s.isCardinal ||
+                  s.id === spatialWind.fastestOuterId ||
+                  s.id === spatialWind.calmestOuterId)
+            )
+            .map((sector) => {
+              const isMax = sector.id === spatialWind.fastestOuterId;
+              const isMin = sector.id === spatialWind.calmestOuterId;
+              const localColor = windSpeedToColor(
+                sector.speedKmh,
+                limits.maxWindKmh
+              );
+              const blowToDeg = (sector.directionDeg + 180) % 360;
+              const speedDisp = Math.round(convertWind(sector.speedKmh, windUnit));
+              const gustDisp = Math.round(convertWind(sector.gustKmh, windUnit));
+              const u = windUnitLabel(windUnit);
+
+              return (
+                <Marker
+                  key={`wind-mini-${sector.id}-${speedDisp}-${Math.round(blowToDeg)}-${isMax ? 'max' : isMin ? 'min' : 'std'}-${limits.maxWindKmh}`}
+                  coordinate={sector.coordinate}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  zIndex={isMax || isMin ? 8 : 7}
+                  tracksViewChanges={false}
+                  onPress={() => {
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                    const tag = isMax ? ' · MAX' : isMin ? ' · MIN' : '';
+                    showToast(
+                      `${sector.label}${tag}: ${speedDisp} ${u} (raffiche ${gustDisp}) · da ${degreesToCompass(sector.directionDeg)}`
+                    );
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.windMiniPill,
+                      {
+                        borderColor: isMax
+                          ? '#FF9F0A'
+                          : isMin
+                            ? '#30D158'
+                            : localColor,
+                        borderWidth: isMax || isMin ? 1.35 : 1,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        transform: [{ rotate: `${blowToDeg}deg` }],
+                      }}
+                    >
+                      <SymbolView
+                        name="arrow.up"
+                        size={9}
+                        weight="bold"
+                        tintColor={localColor}
+                      />
+                    </View>
+                    <Text style={styles.windMiniSpeed}>{speedDisp}</Text>
+                    {isMax && (
+                      <Text style={[styles.windMiniTag, styles.windMiniTagMax]}>
+                        MAX
+                      </Text>
+                    )}
+                    {isMin && (
+                      <Text style={[styles.windMiniTag, styles.windMiniTagMin]}>
+                        MIN
+                      </Text>
+                    )}
+                  </View>
+                </Marker>
+              );
+            })}
+
         {spots.map((spot) => (
           <Marker
             key={spot.id}
@@ -716,6 +1335,7 @@ export default function MapScreen() {
             title={spot.name}
             description={spot.notes || formatCoords(spot.point, 4)}
             pinColor="#5E5CE6"
+            zIndex={9}
             onPress={() => {
               setActiveLocation({ ...spot.point, label: spot.name });
               if (hapticsEnabled) void Haptics.selectionAsync();
@@ -723,18 +1343,6 @@ export default function MapScreen() {
           />
         ))}
       </MapView>
-
-      {/* Smoothly transitioning geographically anchored wind flow (no full-screen wash!) */}
-      {windVectorsEnabled && wind?.directionDeg != null && (
-        <WindMapOverlay
-          windFromDeg={wind.directionDeg}
-          windSpeedKmh={wind.speedKmh ?? 8}
-          color={windColor}
-          centerX={windZoneScreen.centerX}
-          centerY={windZoneScreen.centerY}
-          diameterPx={windZoneScreen.diameterPx}
-        />
-      )}
 
       {/* Top-left floating Liquid Glass Wind Compass (tap to toggle live heading vs North-up) */}
       <View
@@ -826,6 +1434,25 @@ export default function MapScreen() {
           </Pressable>
         );
 
+        const routeActive = routeMode || routeTarget != null;
+        const routeTrigger = (
+          <Pressable
+            onPress={handleToggleRouteMode}
+            style={styles.glassCirclePressable}
+            accessibilityLabel={
+              routeActive
+                ? 'Rimuovi rotta punto B'
+                : 'Misura rotta e vento verso punto B'
+            }
+          >
+            <SymbolView
+              name="point.topleft.down.to.point.bottomright.curvepath"
+              size={iconSize}
+              tintColor={routeActive ? '#64D2FF' : '#FFFFFF'}
+            />
+          </Pressable>
+        );
+
         return isLiquidGlassSupported ? (
           <LiquidGlassContainerView
             spacing={layout.isCompactLandscape ? 6 : 8}
@@ -857,6 +1484,15 @@ export default function MapScreen() {
             >
               {altitudeTrigger}
             </LiquidGlassView>
+
+            <LiquidGlassView
+              interactive
+              effect="regular"
+              colorScheme="dark"
+              style={styles.glassCircleBtn}
+            >
+              {routeTrigger}
+            </LiquidGlassView>
           </LiquidGlassContainerView>
         ) : (
           <View style={[styles.topControls, topControlsPos]}>
@@ -869,49 +1505,78 @@ export default function MapScreen() {
             <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
               {altitudeTrigger}
             </GlassCard>
+            <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
+              {routeTrigger}
+            </GlassCard>
           </View>
         );
       })()}
 
       {toast && (
-        <View
+        <Animated.View
+          pointerEvents="none"
+          entering={FadeInUp.duration(200)}
+          exiting={FadeOutUp.duration(180)}
           style={[
-            styles.toast,
+            styles.toastHost,
             {
-              top: Math.max(insets.top + 108, 120),
-              left: Math.max(insets.left + 12, SPACING.md),
-              right: Math.max(insets.right + 72, 72),
+              top: Math.max(insets.top + 10, 14),
+              paddingLeft: insets.left + 106,
+              paddingRight: insets.right + 68,
             },
           ]}
         >
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
+          {isLiquidGlassSupported ? (
+            <LiquidGlassView
+              effect="regular"
+              colorScheme="dark"
+              style={styles.toastGlass}
+            >
+              <Text style={styles.toastText}>{toast}</Text>
+            </LiquidGlassView>
+          ) : (
+            <GlassCard style={styles.toastGlass} contentStyle={styles.toastFallbackContent}>
+              <Text style={styles.toastText}>{toast}</Text>
+            </GlassCard>
+          )}
+        </Animated.View>
       )}
 
-      {/* Bottom floating telemetry card — centered above floating tab bar on Landscape & iPad */}
-      <GestureDetector gesture={sheetPanGesture}>
-        <Animated.View
-          style={[
-            styles.bottomSheet,
-            layout.isTablet && (() => {
-              const sideClearance = Math.max(insets.left, insets.right) + 114;
-              const maxCenteredW = Math.max(280, layout.width - sideClearance * 2);
-              const cardW = Math.min(
-                layout.isCompactLandscape ? 420 : 460,
-                maxCenteredW
-              );
-              return {
-                left: Math.round((layout.width - cardW) / 2),
-                right: undefined,
-                width: cardW,
-                bottom: layout.isCompactLandscape
-                  ? Math.max(insets.bottom + 64, 68)
-                  : Math.max(insets.bottom + 76, 88),
-              };
-            })(),
-            sheetRadiusAnimStyle,
-          ]}
-        >
+      {/* Bottom floating dock: wind forecast time slider (Ora -> +1h) + telemetry card */}
+      <View
+        style={[
+          styles.bottomDock,
+          layout.isTablet && (() => {
+            const sideClearance = Math.max(insets.left, insets.right) + 114;
+            const maxCenteredW = Math.max(280, layout.width - sideClearance * 2);
+            const cardW = Math.min(
+              layout.isCompactLandscape ? 420 : 460,
+              maxCenteredW
+            );
+            return {
+              left: Math.round((layout.width - cardW) / 2),
+              right: undefined,
+              width: cardW,
+              bottom: layout.isCompactLandscape
+                ? Math.max(insets.bottom + 64, 68)
+                : Math.max(insets.bottom + 76, 88),
+            };
+          })(),
+        ]}
+        pointerEvents="box-none"
+      >
+        {windVectorsEnabled && (
+          <MapWindTimeSlider
+            offsetMin={windOffsetMin}
+            nowMs={nowMs}
+            accentColor={windColor}
+            hapticsEnabled={hapticsEnabled}
+            onChangeOffset={setWindOffsetMin}
+          />
+        )}
+
+        <GestureDetector gesture={sheetPanGesture}>
+          <Animated.View style={[styles.bottomSheet, sheetRadiusAnimStyle]}>
           {(() => {
             const innerContent = (
               <View style={styles.sheetContent}>
@@ -927,7 +1592,7 @@ export default function MapScreen() {
                   <View style={styles.sheetGrabber} />
                 </Pressable>
 
-                {/* Row 1: Spot header + Flight verdict/altitude + D-Flight action */}
+                {/* Row 1: Spot header + Flight verdict/altitude */}
                 <View style={styles.sheetHeader}>
                   <Pressable
                     onPress={toggleSheetExpanded}
@@ -939,22 +1604,23 @@ export default function MapScreen() {
                         {activeLocation.label || formatCoords(activeLocation, 4)}
                       </Text>
                     </View>
-                    <Text style={styles.spotSubtitle} numberOfLines={1}>
-                      {verdict
-                        ? `${verdict.status === 'GO' ? 'Volo consigliato' : verdict.status === 'CAUTION' ? 'Attenzione' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ''}`
-                        : formatCoords(activeLocation, 4)}
-                    </Text>
                   </Pressable>
 
-                  <LiquidGlassButton
-                    onPress={() => void handleOpenDFlight()}
-                    variant="primary"
-                    borderRadius={RADIUS.pill}
-                    contentStyle={styles.dflightBtn}
-                  >
-                    <SymbolView name="shield.checkered" size={14} tintColor="#FFFFFF" />
-                    <Text style={styles.dflightText}>D-Flight</Text>
-                  </LiquidGlassButton>
+                  {routeMode && !routeTarget && (
+                    <LiquidGlassButton
+                      onPress={openSearchRouteTarget}
+                      variant="primary"
+                      borderRadius={RADIUS.pill}
+                      contentStyle={styles.searchRouteBtn}
+                    >
+                      <SymbolView
+                        name="magnifyingglass"
+                        size={13}
+                        tintColor="#FFFFFF"
+                      />
+                      <Text style={styles.searchRouteBtnText}>Cerca B</Text>
+                    </LiquidGlassButton>
+                  )}
                 </View>
 
                 {/* Always-mounted expandable body driven smoothly 1:1 at 120fps */}
@@ -965,13 +1631,210 @@ export default function MapScreen() {
                   <View
                     style={styles.sheetBodyInner}
                     onLayout={(e) => {
+                      if (isDismissingRouteRef.current) return;
                       const h = Math.ceil(e.nativeEvent.layout.height);
-                      if (h > 20) bodyHeightSV.set(h);
+                      if (h <= 20) return;
+                      if (!hasMeasuredBodyRef.current || expandProgressSV.get() <= 0.05) {
+                        hasMeasuredBodyRef.current = true;
+                        bodyHeightSV.set(h);
+                      } else {
+                        bodyHeightSV.set(
+                          withTiming(h, {
+                            duration: 220,
+                            easing: Easing.out(Easing.cubic),
+                          })
+                        );
+                      }
                     }}
                   >
+                    {/* Active Route A -> B Distance & Wind Analysis */}
+                    {routeAnalysis && (() => {
+                      const u = windUnitLabel(windUnit);
+                      const fmtWindComp = (headKmh: number) => {
+                        const val = Math.round(convertWind(Math.abs(headKmh), windUnit));
+                        if (val < 1) return `Calmo`;
+                        return headKmh > 0 ? `Contro ${val} ${u}` : `Coda ${val} ${u}`;
+                      };
+                      const crossVal = Math.round(
+                        convertWind(routeAnalysis.crosswindKmh, windUnit)
+                      );
+                      const routeColor = STATUS_COLORS[routeAnalysis.status].solid;
+
+                      return (
+                        <Animated.View style={routeBoxAnimStyle}>
+                          <View
+                            style={styles.routeBox}
+                            onLayout={(e) => {
+                              if (isDismissingRouteRef.current) return;
+                              const h = Math.ceil(e.nativeEvent.layout.height);
+                              if (h > 10) routeBoxHeightSV.set(h);
+                            }}
+                          >
+                          <View style={styles.routeBoxHeader}>
+                            <View style={styles.routeBoxTitleRow}>
+                              <SymbolView
+                                name="point.topleft.down.to.point.bottomright.curvepath"
+                                size={12}
+                                tintColor={routeColor}
+                              />
+                              <Text style={styles.routeBoxTitle} numberOfLines={1}>
+                                ROTTA A → B · {formatKm(routeAnalysis.distanceM)} ·{' '}
+                                {degreesToCompass(routeAnalysis.bearingDeg)}{' '}
+                                {routeAnalysis.bearingDeg}°
+                              </Text>
+                            </View>
+                            <View style={styles.routeBoxActions}>
+                              <Pressable
+                                onPress={openSearchRouteTarget}
+                                hitSlop={8}
+                                accessibilityLabel="Cerca località punto B"
+                              >
+                                <SymbolView
+                                  name="magnifyingglass.circle.fill"
+                                  size={17}
+                                  tintColor="#64D2FF"
+                                />
+                              </Pressable>
+                              <Pressable
+                                onPress={handleClearRoute}
+                                hitSlop={8}
+                                accessibilityLabel="Rimuovi rotta punto B"
+                              >
+                                <SymbolView
+                                  name="xmark.circle.fill"
+                                  size={17}
+                                  tintColor="rgba(255,255,255,0.45)"
+                                />
+                              </Pressable>
+                            </View>
+                          </View>
+
+                          <View style={styles.telemetryGrid}>
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="arrow.up.right"
+                                  size={11}
+                                  tintColor={
+                                    routeAnalysis.headwindOutKmh > 12
+                                      ? '#FF9F0A'
+                                      : '#30D158'
+                                  }
+                                />
+                                <Text style={styles.tileLabel}>ANDATA</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {fmtWindComp(routeAnalysis.headwindOutKmh)}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.outboundMin != null
+                                  ? `~${routeAnalysis.outboundMin} min · ${Math.round(convertWind(routeAnalysis.groundSpeedOutKmh, windUnit))} ${u}`
+                                  : 'Vento troppo forte'}
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="arrow.down.left"
+                                  size={11}
+                                  tintColor={
+                                    routeAnalysis.headwindReturnKmh >= 15
+                                      ? '#FF453A'
+                                      : routeAnalysis.headwindReturnKmh > 5
+                                        ? '#FFD60A'
+                                        : '#30D158'
+                                  }
+                                />
+                                <Text style={styles.tileLabel}>RITORNO</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {fmtWindComp(routeAnalysis.headwindReturnKmh)}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.returnMin != null
+                                  ? `~${routeAnalysis.returnMin} min · ${Math.round(convertWind(routeAnalysis.groundSpeedReturnKmh, windUnit))} ${u}`
+                                  : 'Rientro impossibile'}
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="wind"
+                                  size={11}
+                                  tintColor="#64D2FF"
+                                />
+                                <Text style={styles.tileLabel}>TRAVERSO</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {crossVal} {u}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                Quota {altitude} m AGL
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="battery.75percent"
+                                  size={11}
+                                  tintColor={routeColor}
+                                />
+                                <Text style={styles.tileLabel}>BATTERIA A+R</Text>
+                              </View>
+                              <Text
+                                style={[styles.tileValue, { color: routeColor }]}
+                                numberOfLines={1}
+                              >
+                                {routeAnalysis.roundTripBatteryPct != null
+                                  ? `-${routeAnalysis.roundTripBatteryPct}% · ${routeAnalysis.roundTripMin} min`
+                                  : 'N/D'}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.remainingBatteryAtHomePct != null
+                                  ? `Rientri col ~${routeAnalysis.remainingBatteryAtHomePct}%`
+                                  : 'Fuori portata'}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <Text style={styles.routeAdvice}>
+                            {routeAnalysis.advice}
+                          </Text>
+                          </View>
+                        </Animated.View>
+                      );
+                    })()}
+
                     {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
-                    {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
+                    {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled || (windVectorsEnabled && spatialWind)) && (
                       <View style={styles.telemetryGrid}>
+                        {windVectorsEnabled && spatialWind && (
+                          <View style={styles.telemetryTile}>
+                            <View style={styles.tileHeader}>
+                              <SymbolView
+                                name="wind"
+                                size={12}
+                                tintColor="#64D2FF"
+                              />
+                              <Text style={styles.tileLabel}>VELOCITÀ VENTO</Text>
+                            </View>
+                            <Text style={styles.tileValue} numberOfLines={1}>
+                              Max{' '}
+                              {Math.round(
+                                convertWind(spatialWind.maxSpeedKmh, windUnit)
+                              )}
+                              /
+                              {Math.round(
+                                convertWind(spatialWind.maxGustKmh, windUnit)
+                              )}{' '}
+                              {windUnitLabel(windUnit)}
+                            </Text>
+                          </View>
+                        )}
+
                         {rfEnabled && (
                           <View style={styles.telemetryTile}>
                             <View style={styles.tileHeader}>
@@ -980,7 +1843,7 @@ export default function MapScreen() {
                                 size={12}
                                 tintColor="#30D158"
                               />
-                              <Text style={styles.tileLabel}>RADIO 3D</Text>
+                              <Text style={styles.tileLabel}>SEGNALE RADIO</Text>
                             </View>
                             <Text style={styles.tileValue} numberOfLines={1}>
                               {rfLoading && !rfCoverage
@@ -988,13 +1851,6 @@ export default function MapScreen() {
                                 : rfCoverage
                                   ? `${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}`
                                   : 'N/D'}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              {rfCoverage
-                                ? rfCoverage.blockedDirectionsCount > 0
-                                  ? `${rfCoverage.blockedDirectionsCount} rilievi`
-                                  : 'Orizzonte libero'
-                                : 'Stima LOS'}
                             </Text>
                           </View>
                         )}
@@ -1012,9 +1868,6 @@ export default function MapScreen() {
                             <Text style={styles.tileValue} numberOfLines={1}>
                               {formatKm(rthEnvelope.upwindRangeM)} /{' '}
                               {formatKm(rthEnvelope.downwindRangeM)}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              Contro / a favore
                             </Text>
                           </View>
                         )}
@@ -1046,23 +1899,15 @@ export default function MapScreen() {
                               <SymbolView
                                 name="cloud.rain.fill"
                                 size={12}
-                                tintColor="#64D2FF"
+                                tintColor="#54B4FF"
                               />
-                              <Text style={styles.tileLabel}>RADAR LIVE</Text>
+                              <Text style={styles.tileLabel}>PIOGGIA</Text>
                             </View>
-                            <Text style={styles.tileValue} numberOfLines={1}>
-                              {radar
-                                ? new Date(radar.updatedAtMs).toLocaleTimeString(
-                                    'it-IT',
-                                    {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    }
-                                  )
-                                : 'Carico...'}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              Precipitazioni
+                            <Text
+                              style={[styles.tileValue, { color: rainStatus.color }]}
+                              numberOfLines={1}
+                            >
+                              {rainStatus.title}
                             </Text>
                           </View>
                         )}
@@ -1132,7 +1977,8 @@ export default function MapScreen() {
             );
           })()}
         </Animated.View>
-      </GestureDetector>
+        </GestureDetector>
+      </View>
 
       {/* Apple Maps iOS 26-style draggable Liquid Glass "Visualizzazione" sheet */}
       <DraggableGlassSheet
@@ -1341,7 +2187,10 @@ export default function MapScreen() {
                   level?.gustKmh != null
                     ? Math.round(convertWind(level.gustKmh, windUnit))
                     : null;
-                const levelColor = windSpeedToColor(level?.speedKmh ?? 0);
+                const levelColor = windSpeedToColor(
+                  level?.speedKmh ?? 0,
+                  limits.maxWindKmh
+                );
 
                 return (
                   <React.Fragment key={opt.value}>
@@ -1725,26 +2574,37 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
     marginVertical: 2,
   },
-  toast: {
+  toastHost: {
     position: 'absolute',
-    top: 158,
-    left: SPACING.md,
-    right: 72,
-    backgroundColor: 'rgba(15, 22, 34, 0.92)',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.md,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  toastGlass: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    overflow: 'hidden',
+    maxWidth: 300,
+  },
+  toastFallbackContent: {
+    padding: 0,
   },
   toastText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 16,
   },
-  bottomSheet: {
+  bottomDock: {
     position: 'absolute',
     left: 22,
     right: 22,
     bottom: 98,
+    gap: 8,
+  },
+  bottomSheet: {
     overflow: 'hidden',
   },
   sheetGlass: {
@@ -1880,15 +2740,132 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 0 },
   },
-  dflightBtn: {
-    gap: 6,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+  routePinWrap: {
+    alignItems: 'center',
   },
-  dflightText: {
+  routePinBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(10, 15, 26, 0.92)',
+    borderWidth: 2,
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  routePinBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    textAlign: 'center',
+    lineHeight: 18,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0A0F1A',
+    overflow: 'hidden',
+  },
+  routePinDist: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  routePinPointer: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderTopWidth: 8,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    marginTop: -1,
+  },
+  windMiniPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(10, 15, 26, 0.78)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  windMiniSpeed: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#F4F7FB',
+    fontVariant: ['tabular-nums'],
+  },
+  windMiniTag: {
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  windMiniTagMax: {
+    backgroundColor: 'rgba(255, 159, 10, 0.24)',
+    color: '#FFB340',
+  },
+  windMiniTagMin: {
+    backgroundColor: 'rgba(48, 209, 88, 0.22)',
+    color: '#5CE07B',
+  },
+  searchRouteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  searchRouteBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  routeBox: {
+    gap: 7,
+    paddingBottom: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  routeBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  routeBoxActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  routeBoxTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+  },
+  routeBoxTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: 'rgba(255, 255, 255, 0.82)',
+    fontVariant: ['tabular-nums'],
+  },
+  routeAdvice: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: 'rgba(255, 255, 255, 0.72)',
   },
   spotsScroll: {
     gap: SPACING.xs,
