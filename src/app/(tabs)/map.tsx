@@ -1731,7 +1731,7 @@ export default function MapScreen() {
                                       : '#30D158'
                                   }
                                 />
-                                <Text style={styles.tileLabel}>Andata</Text>
+                                <Text style={styles.tileLabel}>ANDATA</Text>
                               </View>
                               <Text style={styles.tileValue} numberOfLines={1}>
                                 {fmtWindComp(routeAnalysis.headwindOutKmh)}
@@ -1756,7 +1756,7 @@ export default function MapScreen() {
                                         : '#30D158'
                                   }
                                 />
-                                <Text style={styles.tileLabel}>Ritorno</Text>
+                                <Text style={styles.tileLabel}>RITORNO</Text>
                               </View>
                               <Text style={styles.tileValue} numberOfLines={1}>
                                 {fmtWindComp(routeAnalysis.headwindReturnKmh)}
@@ -1775,7 +1775,7 @@ export default function MapScreen() {
                                   size={11}
                                   tintColor="#64D2FF"
                                 />
-                                <Text style={styles.tileLabel}>Traverso</Text>
+                                <Text style={styles.tileLabel}>TRAVERSO</Text>
                               </View>
                               <Text style={styles.tileValue} numberOfLines={1}>
                                 {crossVal} {u}
@@ -1792,7 +1792,7 @@ export default function MapScreen() {
                                   size={11}
                                   tintColor={routeColor}
                                 />
-                                <Text style={styles.tileLabel}>Batteria A+R</Text>
+                                <Text style={styles.tileLabel}>BATTERIA A+R</Text>
                               </View>
                               <Text
                                 style={[styles.tileValue, { color: routeColor }]}
@@ -1831,7 +1831,7 @@ export default function MapScreen() {
                                   spatialWind.hasAnomaly ? '#FF9F0A' : '#64D2FF'
                                 }
                               />
-                              <Text style={styles.tileLabel}>VENTO AREA 360°</Text>
+                              <Text style={styles.tileLabel}>VELOCITÀ VENTO</Text>
                             </View>
                             <Text style={styles.tileValue} numberOfLines={1}>
                               Max{' '}
@@ -1844,9 +1844,6 @@ export default function MapScreen() {
                               )}{' '}
                               {windUnitLabel(windUnit)}
                             </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              {spatialWind.summary}
-                            </Text>
                           </View>
                         )}
 
@@ -1858,7 +1855,7 @@ export default function MapScreen() {
                                 size={12}
                                 tintColor="#30D158"
                               />
-                              <Text style={styles.tileLabel}>RADIO 3D</Text>
+                              <Text style={styles.tileLabel}>SEGNALE RADIO</Text>
                             </View>
                             <Text style={styles.tileValue} numberOfLines={1}>
                               {rfLoading && !rfCoverage
@@ -1866,13 +1863,6 @@ export default function MapScreen() {
                                 : rfCoverage
                                   ? `${formatKm(rfCoverage.minRangeM)}–${formatKm(rfCoverage.maxRangeM)}`
                                   : 'N/D'}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              {rfCoverage
-                                ? rfCoverage.blockedDirectionsCount > 0
-                                  ? `${droneRfSpec.linkLabel} · ${rfCoverage.blockedDirectionsCount} rilievi`
-                                  : `${droneRfSpec.linkLabel} · Orizzonte libero`
-                                : `${droneRfSpec.linkLabel} · Stima LOS`}
                             </Text>
                           </View>
                         )}
@@ -1890,9 +1880,6 @@ export default function MapScreen() {
                             <Text style={styles.tileValue} numberOfLines={1}>
                               {formatKm(rthEnvelope.upwindRangeM)} /{' '}
                               {formatKm(rthEnvelope.downwindRangeM)}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              Max andata con rientro
                             </Text>
                           </View>
                         )}
@@ -1926,16 +1913,13 @@ export default function MapScreen() {
                                 size={12}
                                 tintColor={rainStatus.color}
                               />
-                              <Text style={styles.tileLabel}>RADAR PIOGGIA</Text>
+                              <Text style={styles.tileLabel}>PIOGGIA</Text>
                             </View>
                             <Text
                               style={[styles.tileValue, { color: rainStatus.color }]}
                               numberOfLines={1}
                             >
                               {rainStatus.title}
-                            </Text>
-                            <Text style={styles.tileSub} numberOfLines={1}>
-                              {rainStatus.subtitle}
                             </Text>
                           </View>
                         )}
