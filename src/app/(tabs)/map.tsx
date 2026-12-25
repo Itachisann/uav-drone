@@ -703,30 +703,41 @@ export default function MapScreen() {
   const windDiameterPxSV = useSharedValue(280);
   const mapRegionRef = useRef<Region>(mapRegion);
   const mercCalibrationRef = useRef({
+    scaleFactor: 1,
     offsetX: 0,
     offsetY: 0,
-    diameterRatio: 1,
   });
 
+  // Conformal Web Mercator projection driven by horizontal longitudeDelta (unaffected
+  // by iOS vertical Dynamic Island / tab-bar safe-area insets) with unified scaleFactor
+  // applied identically to centerX, centerY, and diameterPx so vertical pan/zoom stays locked.
   const projectWindZoneMercator = useCallback(
-    (reg: Region) => {
-      const latDelta = Math.max(0.0005, reg.latitudeDelta);
+    (
+      reg: Region,
+      cal: { scaleFactor: number; offsetX: number; offsetY: number } = {
+        scaleFactor: 1,
+        offsetX: 0,
+        offsetY: 0,
+      }
+    ) => {
+      const lonDelta = Math.max(0.0005, reg.longitudeDelta);
       const mercX = (lonDeg: number) => (lonDeg * Math.PI) / 180;
       const mercY = (latDeg: number) => {
         const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
         return Math.log(Math.tan(Math.PI / 4 + rad / 2));
       };
 
-      const topY = mercY(reg.latitude + latDelta / 2);
-      const botY = mercY(reg.latitude - latDelta / 2);
-      const pxPerMerc = mapSize.height / Math.max(1e-6, topY - botY);
+      const lonSpanRad = Math.max(1e-6, (lonDelta * Math.PI) / 180);
+      const pxPerMerc = (mapSize.width / lonSpanRad) * cal.scaleFactor;
 
       const centerX =
         mapSize.width / 2 +
-        (mercX(activeLocation.longitude) - mercX(reg.longitude)) * pxPerMerc;
+        (mercX(activeLocation.longitude) - mercX(reg.longitude)) * pxPerMerc +
+        cal.offsetX;
       const centerY =
         mapSize.height / 2 +
-        (mercY(reg.latitude) - mercY(activeLocation.latitude)) * pxPerMerc;
+        (mercY(reg.latitude) - mercY(activeLocation.latitude)) * pxPerMerc +
+        cal.offsetY;
 
       const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
       const radiusPx =
@@ -742,7 +753,7 @@ export default function MapScreen() {
     [activeLocation, windCircleRadiusM, mapSize]
   );
 
-  // Calibrate conformal Mercator against exact native MapKit coordinates when settled
+  // Calibrate unified scaleFactor + layout-margin center offset against native MapKit
   const syncWindProjection = useCallback(
     (settledReg?: Region) => {
       const map = mapRef.current;
@@ -766,21 +777,30 @@ export default function MapScreen() {
           );
           if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
             const diameterPx = radiusPx * 2;
-            const merc = projectWindZoneMercator(refReg);
+            const uncalibrated = projectWindZoneMercator(refReg);
+            const scaleFactor =
+              uncalibrated.diameterPx > 1
+                ? Math.max(
+                    0.5,
+                    Math.min(2.0, diameterPx / uncalibrated.diameterPx)
+                  )
+                : 1;
+            const scaledOnly = projectWindZoneMercator(refReg, {
+              scaleFactor,
+              offsetX: 0,
+              offsetY: 0,
+            });
             mercCalibrationRef.current = {
-              offsetX: centerPt.x - merc.centerX,
-              offsetY: centerPt.y - merc.centerY,
-              diameterRatio:
-                merc.diameterPx > 1
-                  ? Math.max(0.5, Math.min(2.0, diameterPx / merc.diameterPx))
-                  : 1,
+              scaleFactor,
+              offsetX: centerPt.x - scaledOnly.centerX,
+              offsetY: centerPt.y - scaledOnly.centerY,
             };
-            // Only ease if residual difference is noticeable (>1.5px), avoiding any snap/flash
+            // Only ease if residual difference is noticeable (>1.5px)
             const dx = Math.abs(windCenterXSV.get() - centerPt.x);
             const dy = Math.abs(windCenterYSV.get() - centerPt.y);
             const dd = Math.abs(windDiameterPxSV.get() - diameterPx);
             if (dx > 1.5 || dy > 1.5 || dd > 2) {
-              const cfg = { duration: 160, easing: Easing.out(Easing.cubic) };
+              const cfg = { duration: 140, easing: Easing.out(Easing.cubic) };
               windCenterXSV.set(withTiming(centerPt.x, cfg));
               windCenterYSV.set(withTiming(centerPt.y, cfg));
               windDiameterPxSV.set(withTiming(diameterPx, cfg));
@@ -805,16 +825,15 @@ export default function MapScreen() {
     ]
   );
 
-  // Synchronous, MapKit-calibrated live tracking during pinch-zoom / pan
+  // Synchronous, MapKit-calibrated live tracking on every pan / pinch-zoom event
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
       if (!windVectorsEnabled) return;
-      const merc = projectWindZoneMercator(reg);
-      const cal = mercCalibrationRef.current;
-      windCenterXSV.set(merc.centerX + cal.offsetX);
-      windCenterYSV.set(merc.centerY + cal.offsetY);
-      windDiameterPxSV.set(merc.diameterPx * cal.diameterRatio);
+      const proj = projectWindZoneMercator(reg, mercCalibrationRef.current);
+      windCenterXSV.set(proj.centerX);
+      windCenterYSV.set(proj.centerY);
+      windDiameterPxSV.set(proj.diameterPx);
     },
     [
       windVectorsEnabled,
