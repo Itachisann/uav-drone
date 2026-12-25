@@ -1,9 +1,65 @@
 import { destinationPoint } from './geo';
-import type { GeoPoint } from './types';
+import type { DroneSpec, GeoPoint } from './types';
 
 export interface LatLng {
   latitude: number;
   longitude: number;
+}
+
+export interface DroneRfSpec {
+  /** Realistic maximum CE Line-of-Sight radio range in meters */
+  maxRangeM: number;
+  /** Short transmission link label (e.g. "O4 CE") */
+  linkLabel: string;
+}
+
+/**
+ * Estimates realistic European CE Line-of-Sight radio transmission range
+ * for the selected DJI drone model.
+ */
+export function estimateDroneRfRangeM(spec: DroneSpec | null | undefined): DroneRfSpec {
+  if (!spec) return { maxRangeM: 6000, linkLabel: 'O3 CE' };
+  const id = spec.id.toLowerCase();
+  const name = spec.name.toLowerCase();
+
+  // DJI O4 (10 km CE)
+  if (
+    id.includes('mini-4-pro') ||
+    id.includes('lito-1') ||
+    id.includes('air-3') ||
+    id.includes('avata-2') ||
+    name.includes('mini 4 pro') ||
+    name.includes('lito 1') ||
+    name.includes('air 3') ||
+    name.includes('avata 2')
+  ) {
+    return { maxRangeM: 10000, linkLabel: 'O4 CE' };
+  }
+
+  // DJI O3+ / O4 Enterprise / Flip (8 km CE)
+  if (
+    id.includes('mavic-3') ||
+    id.includes('matrice-350') ||
+    id.includes('flip') ||
+    spec.series === 'MAVIC' ||
+    spec.series === 'MATRICE' ||
+    spec.series === 'FLIP'
+  ) {
+    return { maxRangeM: 8000, linkLabel: 'O3+ CE' };
+  }
+
+  // DJI O3 / O4 Lite / O2 (6 km CE)
+  if (
+    id.includes('mini-3') ||
+    id.includes('mini-4k') ||
+    id.includes('neo') ||
+    spec.series === 'MINI' ||
+    spec.series === 'NEO'
+  ) {
+    return { maxRangeM: 6000, linkLabel: id.includes('neo') ? 'O4 CE' : 'O2/O3 CE' };
+  }
+
+  return { maxRangeM: 6000, linkLabel: 'O3 CE' };
 }
 
 export interface RfGridSpec {
@@ -49,9 +105,9 @@ function rfClearanceMarginM(d1: number, totalD: number): number {
  */
 export function buildRfSamplingGrid(
   center: GeoPoint,
-  maxRangeM = 2500
+  maxRangeM = 6000
 ): RfGridSpec {
-  const scale = Math.max(0.4, Math.min(2.0, maxRangeM / 2500));
+  const scale = Math.max(0.4, Math.min(4.8, maxRangeM / 2500));
   const ringsM = RF_RINGS_M.map((r) => Math.round(r * scale));
   const azimuthsDeg = Array.from(
     { length: RF_AZIMUTH_COUNT },
@@ -269,10 +325,11 @@ export function computeRthPolygon(
   maxFlightTimeMin = 30
 ): RthEnvelope {
   const flowBearing = (((windFromDeg + 180) % 360) + 360) % 360;
-  // Realistic cruise speed (~62% of max sport speed) and conservative 45% round-trip battery budget
-  const vCruiseKmh = Math.max(20, maxHorizontalSpeedKmh * 0.62);
-  const usableHours = (Math.max(10, maxFlightTimeMin) * 0.45) / 60;
-  const maxVisualCapM = 3200;
+  // Realistic cruise speed (~68% of max sport speed) and 60% round-trip battery budget
+  // (leaving 20% RTH safety reserve + 20% hovering/maneuvering margin)
+  const vCruiseKmh = Math.max(20, maxHorizontalSpeedKmh * 0.68);
+  const usableHours = (Math.max(10, maxFlightTimeMin) * 0.6) / 60;
+  const maxVisualCapM = 15000;
 
   const polygon: LatLng[] = [];
   let upwindRangeM = 0;

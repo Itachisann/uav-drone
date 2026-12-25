@@ -56,6 +56,7 @@ import {
   convertWind,
   degreesToCompass,
   destinationPoint,
+  estimateDroneRfRangeM,
   formatCoords,
   formatLocalIsoMinute,
   formatWind,
@@ -330,11 +331,14 @@ export default function MapScreen() {
     longitudeDelta: 0.06,
   });
 
+  const droneRfSpec = useMemo(() => estimateDroneRfRangeM(spec), [spec]);
+
   const { data: radar } = useLiveRadar(radarEnabled);
   const { data: rfCoverage, isFetching: rfLoading } = useTerrainRfRange(
     activeLocation,
     altitude,
-    rfEnabled
+    rfEnabled,
+    droneRfSpec.maxRangeM
   );
 
   const [saveModalVisible, setSaveModalVisible] = useState(false);
@@ -1351,9 +1355,9 @@ export default function MapScreen() {
                             <Text style={styles.tileSub} numberOfLines={1}>
                               {rfCoverage
                                 ? rfCoverage.blockedDirectionsCount > 0
-                                  ? `${rfCoverage.blockedDirectionsCount} rilievi`
-                                  : 'Orizzonte libero'
-                                : 'Stima LOS'}
+                                  ? `${droneRfSpec.linkLabel} · ${rfCoverage.blockedDirectionsCount} rilievi`
+                                  : `${droneRfSpec.linkLabel} · Orizzonte libero`
+                                : `${droneRfSpec.linkLabel} · Stima LOS`}
                             </Text>
                           </View>
                         )}
