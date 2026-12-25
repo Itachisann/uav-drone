@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -219,9 +219,11 @@ function buildCurvedStreamlines(
 const AnimatedStreamline = React.memo(function AnimatedStreamline({
   spec,
   phaseSV,
+  strokeScale,
 }: {
   spec: StreamlineSpec;
   phaseSV: SharedValue<number>;
+  strokeScale: number;
 }) {
   const gapLen = spec.length + 32;
   const animatedProps = useAnimatedProps(() => {
@@ -238,7 +240,7 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
       d={spec.d}
       fill="none"
       stroke={spec.color}
-      strokeWidth={spec.strokeWidth}
+      strokeWidth={spec.strokeWidth * strokeScale}
       strokeLinecap="round"
       strokeDasharray={`${spec.dashLen} ${gapLen}`}
       animatedProps={animatedProps}
@@ -325,35 +327,77 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
 
   const phaseList = [p0, p1, p2, p3, p4, p5];
 
-  const targetScale = Math.max(0.05, Math.min(5.5, diameterPx / BASE_SIZE));
+  // Adaptive Retina SVG resolution buckets so iOS never upscales a low-res bitmap on zoom-in
+  const renderSize = diameterPx <= 420 ? 420 : diameterPx <= 720 ? 720 : 1024;
+  const strokeScale = renderSize === 420 ? 0.95 : renderSize === 720 ? 0.62 : 0.45;
+  const targetScale = Math.max(0.05, Math.min(3.5, diameterPx / renderSize));
   const targetOpacity = diameterPx < 20 ? 0 : 1;
 
   const cxSV = useSharedValue(centerX);
   const cySV = useSharedValue(centerY);
   const scaleSV = useSharedValue(targetScale);
+  const renderSizeSV = useSharedValue(renderSize);
   const opacitySV = useSharedValue(targetOpacity);
+  const prevRenderSizeRef = useRef(renderSize);
 
   useEffect(() => {
     const cfg = { duration: 150, easing: Easing.out(Easing.cubic) };
+    const sizeChanged = prevRenderSizeRef.current !== renderSize;
+    prevRenderSizeRef.current = renderSize;
+
     cxSV.set(withTiming(centerX, cfg));
     cySV.set(withTiming(centerY, cfg));
-    scaleSV.set(withTiming(targetScale, cfg));
+    if (sizeChanged) {
+      // Snap scale & renderSize together so bucket upgrades are visually seamless
+      renderSizeSV.set(renderSize);
+      scaleSV.set(targetScale);
+    } else {
+      scaleSV.set(withTiming(targetScale, cfg));
+    }
     opacitySV.set(withTiming(targetOpacity, { duration: 150 }));
-  }, [centerX, centerY, targetScale, targetOpacity, cxSV, cySV, scaleSV, opacitySV]);
+  }, [
+    centerX,
+    centerY,
+    renderSize,
+    targetScale,
+    targetOpacity,
+    cxSV,
+    cySV,
+    renderSizeSV,
+    scaleSV,
+    opacitySV,
+  ]);
 
-  const containerStyle = useAnimatedStyle(() => ({
-    opacity: opacitySV.get(),
-    transform: [
-      { translateX: cxSV.get() - BASE_SIZE / 2 },
-      { translateY: cySV.get() - BASE_SIZE / 2 },
-      { scale: scaleSV.get() },
-    ],
-  }));
+  const containerStyle = useAnimatedStyle(() => {
+    const half = renderSizeSV.get() / 2;
+    return {
+      opacity: opacitySV.get(),
+      transform: [
+        { translateX: cxSV.get() - half },
+        { translateY: cySV.get() - half },
+        { scale: scaleSV.get() },
+      ],
+    };
+  });
 
   return (
     <View style={styles.root} pointerEvents="none">
-      <Animated.View style={[styles.clipCircle, containerStyle]}>
-        <Svg width={BASE_SIZE} height={BASE_SIZE} viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}>
+      <Animated.View
+        style={[
+          styles.clipCircle,
+          {
+            width: renderSize,
+            height: renderSize,
+            borderRadius: renderSize / 2,
+          },
+          containerStyle,
+        ]}
+      >
+        <Svg
+          width={renderSize}
+          height={renderSize}
+          viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
+        >
           {/* Subtle faint flow guide lines */}
           {streamlines.map((spec) => (
             <Path
@@ -361,7 +405,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               d={spec.d}
               fill="none"
               stroke={spec.color}
-              strokeWidth={1}
+              strokeWidth={Math.max(0.55, strokeScale)}
               strokeOpacity={0.14}
               strokeLinecap="round"
             />
@@ -373,6 +417,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               key={spec.id}
               spec={spec}
               phaseSV={phaseList[spec.bucket]}
+              strokeScale={strokeScale}
             />
           ))}
         </Svg>
@@ -394,9 +439,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    width: BASE_SIZE,
-    height: BASE_SIZE,
-    borderRadius: BASE_SIZE / 2,
     overflow: 'hidden',
   },
 });
