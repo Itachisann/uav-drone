@@ -12,3 +12,4 @@ export * from './interpolate';
 export * from './rfRange';
 export * from './battery';
 export * from './icing';
+export * from './routeWind';

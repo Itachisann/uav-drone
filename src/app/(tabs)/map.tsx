@@ -49,6 +49,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
   computeDailySun,
+  computeRouteWindAnalysis,
   computeRthPolygon,
   convertWind,
   degreesToCompass,
@@ -67,7 +68,6 @@ import {
   useResponsiveLayout,
   useTerrainRfRange,
 } from '@/hooks';
-import { openDFlightForPoint } from '@/lib/links';
 import { useSettingsStore } from '@/store/settings';
 import { useSpotsStore } from '@/store/spots';
 import { COLORS, RADIUS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
@@ -230,6 +230,11 @@ export default function MapScreen() {
     setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [altitudeSheetOpen, setAltitudeSheetOpen] = useState(false);
+  const [routeTarget, setRouteTarget] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [routeMode, setRouteMode] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const expandProgressSV = useSharedValue(0);
   const sheetStartProgressSV = useSharedValue(0);
@@ -420,9 +425,42 @@ export default function MapScreen() {
     }
   };
 
-  const handleOpenDFlight = async () => {
-    const coords = await openDFlightForPoint(activeLocation);
-    showToast(`Coordinate copiate (${coords}) · Aperto D-Flight`);
+  const expandBottomSheet = useCallback(() => {
+    setSheetExpanded(true);
+    expandProgressSV.set(
+      withSpring(1, {
+        damping: 26,
+        stiffness: 260,
+        mass: 0.75,
+      })
+    );
+  }, [expandProgressSV]);
+
+  const handleToggleRouteMode = () => {
+    if (routeMode || routeTarget) {
+      setRouteTarget(null);
+      setRouteMode(false);
+      if (hapticsEnabled) void Haptics.selectionAsync();
+      showToast('Rotta punto B rimossa');
+    } else {
+      setRouteMode(true);
+      if (hapticsEnabled) void Haptics.selectionAsync();
+      showToast('Tocca sulla mappa per aggiungere il punto B');
+    }
+  };
+
+  const handleClearRoute = () => {
+    setRouteTarget(null);
+    setRouteMode(false);
+    if (hapticsEnabled) void Haptics.selectionAsync();
+  };
+
+  const handlePlaceRouteTarget = (latitude: number, longitude: number) => {
+    setRouteTarget({ latitude, longitude });
+    if (hapticsEnabled) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    expandBottomSheet();
   };
 
   const handleSaveSpot = () => {
@@ -440,6 +478,32 @@ export default function MapScreen() {
 
   const statusColor = verdict ? STATUS_COLORS[verdict.status].solid : COLORS.accent;
   const wind = currentHour?.wind[altitude];
+
+  const routeAnalysis = useMemo(() => {
+    if (!routeTarget) return null;
+    const maxSpeedKmh =
+      spec?.maxHorizontalSpeedMs != null
+        ? spec.maxHorizontalSpeedMs * 3.6
+        : limits.maxHorizontalSpeedKmh ?? 50;
+    return computeRouteWindAnalysis({
+      origin: activeLocation,
+      target: routeTarget,
+      windSpeedKmh: wind?.speedKmh ?? null,
+      gustKmh: wind?.gustKmh ?? null,
+      windFromDeg: wind?.directionDeg ?? null,
+      maxHorizontalSpeedKmh: maxSpeedKmh,
+      nominalFlightTimeMin: spec?.maxFlightTimeMin ?? 30,
+    });
+  }, [
+    routeTarget,
+    activeLocation,
+    wind?.speedKmh,
+    wind?.gustKmh,
+    wind?.directionDeg,
+    spec?.maxHorizontalSpeedMs,
+    spec?.maxFlightTimeMin,
+    limits.maxHorizontalSpeedKmh,
+  ]);
 
   const windColor = useMemo(
     () => windSpeedToColor(wind?.speedKmh ?? 0),
@@ -562,6 +626,11 @@ export default function MapScreen() {
         showsCompass={false}
         initialRegion={mapRegion}
         onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        onPress={(e) => {
+          if (!routeMode) return;
+          const { latitude, longitude } = e.nativeEvent.coordinate;
+          handlePlaceRouteTarget(latitude, longitude);
+        }}
         onLongPress={(e) => {
           const { latitude, longitude } = e.nativeEvent.coordinate;
           void handleSelectCoord(latitude, longitude);
@@ -706,6 +775,56 @@ export default function MapScreen() {
           </View>
         </Marker>
 
+        {/* Point A -> Point B Straight-Line Route & Draggable Target Pin */}
+        {routeTarget && routeAnalysis && (
+          <>
+            <Polyline
+              coordinates={[activeLocation, routeTarget]}
+              strokeColor={STATUS_COLORS[routeAnalysis.status].solid}
+              strokeWidth={3}
+              lineDashPattern={[8, 6]}
+              zIndex={9}
+            />
+            <Marker
+              coordinate={routeTarget}
+              draggable
+              onDragEnd={(e) => {
+                const { latitude, longitude } = e.nativeEvent.coordinate;
+                handlePlaceRouteTarget(latitude, longitude);
+              }}
+              anchor={{ x: 0.5, y: 1 }}
+              zIndex={11}
+            >
+              <View style={styles.routePinWrap}>
+                <View
+                  style={[
+                    styles.routePinBubble,
+                    { borderColor: STATUS_COLORS[routeAnalysis.status].solid },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.routePinBadge,
+                      { backgroundColor: STATUS_COLORS[routeAnalysis.status].solid },
+                    ]}
+                  >
+                    B
+                  </Text>
+                  <Text style={styles.routePinDist}>
+                    {formatKm(routeAnalysis.distanceM)}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.routePinPointer,
+                    { borderTopColor: STATUS_COLORS[routeAnalysis.status].solid },
+                  ]}
+                />
+              </View>
+            </Marker>
+          </>
+        )}
+
         {spots.map((spot) => (
           <Marker
             key={spot.id}
@@ -826,6 +945,25 @@ export default function MapScreen() {
           </Pressable>
         );
 
+        const routeActive = routeMode || routeTarget != null;
+        const routeTrigger = (
+          <Pressable
+            onPress={handleToggleRouteMode}
+            style={styles.glassCirclePressable}
+            accessibilityLabel={
+              routeActive
+                ? 'Rimuovi rotta punto B'
+                : 'Misura rotta e vento verso punto B'
+            }
+          >
+            <SymbolView
+              name="point.topleft.down.to.point.bottomright.curvepath"
+              size={iconSize}
+              tintColor={routeActive ? '#64D2FF' : '#FFFFFF'}
+            />
+          </Pressable>
+        );
+
         return isLiquidGlassSupported ? (
           <LiquidGlassContainerView
             spacing={layout.isCompactLandscape ? 6 : 8}
@@ -857,6 +995,15 @@ export default function MapScreen() {
             >
               {altitudeTrigger}
             </LiquidGlassView>
+
+            <LiquidGlassView
+              interactive
+              effect="regular"
+              colorScheme="dark"
+              style={styles.glassCircleBtn}
+            >
+              {routeTrigger}
+            </LiquidGlassView>
           </LiquidGlassContainerView>
         ) : (
           <View style={[styles.topControls, topControlsPos]}>
@@ -868,6 +1015,9 @@ export default function MapScreen() {
             </GlassCard>
             <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
               {altitudeTrigger}
+            </GlassCard>
+            <GlassCard style={styles.pillStack} contentStyle={styles.circleFallbackContent}>
+              {routeTrigger}
             </GlassCard>
           </View>
         );
@@ -927,7 +1077,7 @@ export default function MapScreen() {
                   <View style={styles.sheetGrabber} />
                 </Pressable>
 
-                {/* Row 1: Spot header + Flight verdict/altitude + D-Flight action */}
+                {/* Row 1: Spot header + Flight verdict/altitude (+ optional active route distance chip) */}
                 <View style={styles.sheetHeader}>
                   <Pressable
                     onPress={toggleSheetExpanded}
@@ -946,15 +1096,33 @@ export default function MapScreen() {
                     </Text>
                   </Pressable>
 
-                  <LiquidGlassButton
-                    onPress={() => void handleOpenDFlight()}
-                    variant="primary"
-                    borderRadius={RADIUS.pill}
-                    contentStyle={styles.dflightBtn}
-                  >
-                    <SymbolView name="shield.checkered" size={14} tintColor="#FFFFFF" />
-                    <Text style={styles.dflightText}>D-Flight</Text>
-                  </LiquidGlassButton>
+                  {routeAnalysis && (
+                    <Pressable
+                      onPress={handleClearRoute}
+                      style={[
+                        styles.routeChip,
+                        {
+                          borderColor: STATUS_COLORS[routeAnalysis.status].solid,
+                          backgroundColor: STATUS_COLORS[routeAnalysis.status].soft,
+                        },
+                      ]}
+                      accessibilityLabel="Rimuovi rotta punto B"
+                    >
+                      <Text
+                        style={[
+                          styles.routeChipText,
+                          { color: STATUS_COLORS[routeAnalysis.status].solid },
+                        ]}
+                      >
+                        {formatKm(routeAnalysis.distanceM)}
+                      </Text>
+                      <SymbolView
+                        name="xmark"
+                        size={10}
+                        tintColor={STATUS_COLORS[routeAnalysis.status].solid}
+                      />
+                    </Pressable>
+                  )}
                 </View>
 
                 {/* Always-mounted expandable body driven smoothly 1:1 at 120fps */}
@@ -969,6 +1137,141 @@ export default function MapScreen() {
                       if (h > 20) bodyHeightSV.set(h);
                     }}
                   >
+                    {/* Active Route A -> B Distance & Wind Analysis */}
+                    {routeAnalysis && (() => {
+                      const u = windUnitLabel(windUnit);
+                      const fmtWindComp = (headKmh: number) => {
+                        const val = Math.round(convertWind(Math.abs(headKmh), windUnit));
+                        if (val < 1) return `Calmo`;
+                        return headKmh > 0 ? `Contro ${val} ${u}` : `Coda ${val} ${u}`;
+                      };
+                      const crossVal = Math.round(
+                        convertWind(routeAnalysis.crosswindKmh, windUnit)
+                      );
+                      const routeColor = STATUS_COLORS[routeAnalysis.status].solid;
+
+                      return (
+                        <View style={styles.routeBox}>
+                          <View style={styles.routeBoxHeader}>
+                            <View style={styles.routeBoxTitleRow}>
+                              <SymbolView
+                                name="point.topleft.down.to.point.bottomright.curvepath"
+                                size={12}
+                                tintColor={routeColor}
+                              />
+                              <Text style={styles.routeBoxTitle}>
+                                ROTTA A → B · {formatKm(routeAnalysis.distanceM)} ·{' '}
+                                {degreesToCompass(routeAnalysis.bearingDeg)}{' '}
+                                {routeAnalysis.bearingDeg}°
+                              </Text>
+                            </View>
+                            <Pressable onPress={handleClearRoute} hitSlop={8}>
+                              <SymbolView
+                                name="xmark.circle.fill"
+                                size={15}
+                                tintColor="rgba(255,255,255,0.45)"
+                              />
+                            </Pressable>
+                          </View>
+
+                          <View style={styles.telemetryGrid}>
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="arrow.up.right"
+                                  size={11}
+                                  tintColor={
+                                    routeAnalysis.headwindOutKmh > 12
+                                      ? '#FF9F0A'
+                                      : '#30D158'
+                                  }
+                                />
+                                <Text style={styles.tileLabel}>Andata (A→B)</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {fmtWindComp(routeAnalysis.headwindOutKmh)}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.outboundMin != null
+                                  ? `~${routeAnalysis.outboundMin} min · ${Math.round(convertWind(routeAnalysis.groundSpeedOutKmh, windUnit))} ${u}`
+                                  : 'Vento troppo forte'}
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="arrow.down.left"
+                                  size={11}
+                                  tintColor={
+                                    routeAnalysis.headwindReturnKmh >= 15
+                                      ? '#FF453A'
+                                      : routeAnalysis.headwindReturnKmh > 5
+                                        ? '#FFD60A'
+                                        : '#30D158'
+                                  }
+                                />
+                                <Text style={styles.tileLabel}>Ritorno (B→A)</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {fmtWindComp(routeAnalysis.headwindReturnKmh)}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.returnMin != null
+                                  ? `~${routeAnalysis.returnMin} min · ${Math.round(convertWind(routeAnalysis.groundSpeedReturnKmh, windUnit))} ${u}`
+                                  : 'Rientro impossibile'}
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="wind"
+                                  size={11}
+                                  tintColor="#64D2FF"
+                                />
+                                <Text style={styles.tileLabel}>Traverso</Text>
+                              </View>
+                              <Text style={styles.tileValue} numberOfLines={1}>
+                                {crossVal} {u}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                Quota {altitude} m AGL
+                              </Text>
+                            </View>
+
+                            <View style={styles.telemetryTile}>
+                              <View style={styles.tileHeader}>
+                                <SymbolView
+                                  name="battery.75percent"
+                                  size={11}
+                                  tintColor={routeColor}
+                                />
+                                <Text style={styles.tileLabel}>Stima A+R</Text>
+                              </View>
+                              <Text
+                                style={[styles.tileValue, { color: routeColor }]}
+                                numberOfLines={1}
+                              >
+                                {routeAnalysis.roundTripBatteryPct != null
+                                  ? `~${routeAnalysis.roundTripBatteryPct}% batt.`
+                                  : 'N/D'}
+                              </Text>
+                              <Text style={styles.tileSub} numberOfLines={1}>
+                                {routeAnalysis.roundTripMin != null
+                                  ? `${routeAnalysis.roundTripMin} min · RTH ≥${routeAnalysis.minReturnBatteryPct ?? 25}%`
+                                  : 'Fuori portata'}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <Text style={styles.routeAdvice}>
+                            {routeAnalysis.advice}
+                          </Text>
+                        </View>
+                      );
+                    })()}
+
                     {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
                     {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
                       <View style={styles.telemetryGrid}>
@@ -1880,15 +2183,93 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 0 },
   },
-  dflightBtn: {
-    gap: 6,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+  routePinWrap: {
+    alignItems: 'center',
   },
-  dflightText: {
+  routePinBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(10, 15, 26, 0.92)',
+    borderWidth: 2,
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  routePinBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    textAlign: 'center',
+    lineHeight: 18,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0A0F1A',
+    overflow: 'hidden',
+  },
+  routePinDist: {
+    fontSize: 12,
+    fontWeight: '800',
     color: '#FFFFFF',
-    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  routePinPointer: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderTopWidth: 8,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    marginTop: -1,
+  },
+  routeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  routeChipText: {
+    fontSize: 12,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  routeBox: {
+    gap: 7,
+    paddingBottom: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  routeBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  routeBoxTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+  },
+  routeBoxTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: 'rgba(255, 255, 255, 0.82)',
+    fontVariant: ['tabular-nums'],
+  },
+  routeAdvice: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: 'rgba(255, 255, 255, 0.72)',
   },
   spotsScroll: {
     gap: SPACING.xs,
