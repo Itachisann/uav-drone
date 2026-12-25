@@ -46,6 +46,7 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { MapWindCompass } from '@/components/map/MapWindCompass';
+import { MapWindTimeSlider } from '@/components/map/MapWindTimeSlider';
 import {
   WIND_MASTER_CYCLE_MS,
   WindMapOverlay,
@@ -202,6 +203,20 @@ export default function MapScreen() {
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
+  const [windOffsetMin, setWindOffsetMin] = useState(0);
+  const [anchorMinuteMs, setAnchorMinuteMs] = useState(
+    () => Math.floor(Date.now() / 60_000) * 60_000
+  );
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setAnchorMinuteMs(Math.floor(Date.now() / 60_000) * 60_000);
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const selectedWindEpochMs =
+    windOffsetMin > 0 ? anchorMinuteMs + windOffsetMin * 60_000 : undefined;
 
   const {
     nowMs,
@@ -212,7 +227,7 @@ export default function MapScreen() {
     localStation,
     metar,
     limits,
-  } = useFlightDashboard(altitude);
+  } = useFlightDashboard(altitude, selectedWindEpochMs);
 
   const mapLayers = useSettingsStore((s) => s.mapLayers);
   const setMapLayer = useSettingsStore((s) => s.setMapLayer);
@@ -685,14 +700,15 @@ export default function MapScreen() {
   // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
   const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
 
-  // 5-sector spatial wind field (Center, N, E, S, W) across the whole green circle
+  // 9-sector spatial wind field (Center + 8 perimeter points) across the whole green circle
   const { data: spatialWind } = useSpatialWindField(
     activeLocation,
     windCircleRadiusM,
     altitude,
     currentHour?.wind[10],
     wind,
-    windVectorsEnabled
+    windVectorsEnabled,
+    windOffsetMin
   );
 
   // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
@@ -1536,30 +1552,41 @@ export default function MapScreen() {
         </Animated.View>
       )}
 
-      {/* Bottom floating telemetry card — centered above floating tab bar on Landscape & iPad */}
-      <GestureDetector gesture={sheetPanGesture}>
-        <Animated.View
-          style={[
-            styles.bottomSheet,
-            layout.isTablet && (() => {
-              const sideClearance = Math.max(insets.left, insets.right) + 114;
-              const maxCenteredW = Math.max(280, layout.width - sideClearance * 2);
-              const cardW = Math.min(
-                layout.isCompactLandscape ? 420 : 460,
-                maxCenteredW
-              );
-              return {
-                left: Math.round((layout.width - cardW) / 2),
-                right: undefined,
-                width: cardW,
-                bottom: layout.isCompactLandscape
-                  ? Math.max(insets.bottom + 64, 68)
-                  : Math.max(insets.bottom + 76, 88),
-              };
-            })(),
-            sheetRadiusAnimStyle,
-          ]}
-        >
+      {/* Bottom floating dock: wind forecast time slider (Ora -> +1h) + telemetry card */}
+      <View
+        style={[
+          styles.bottomDock,
+          layout.isTablet && (() => {
+            const sideClearance = Math.max(insets.left, insets.right) + 114;
+            const maxCenteredW = Math.max(280, layout.width - sideClearance * 2);
+            const cardW = Math.min(
+              layout.isCompactLandscape ? 420 : 460,
+              maxCenteredW
+            );
+            return {
+              left: Math.round((layout.width - cardW) / 2),
+              right: undefined,
+              width: cardW,
+              bottom: layout.isCompactLandscape
+                ? Math.max(insets.bottom + 64, 68)
+                : Math.max(insets.bottom + 76, 88),
+            };
+          })(),
+        ]}
+        pointerEvents="box-none"
+      >
+        {windVectorsEnabled && (
+          <MapWindTimeSlider
+            offsetMin={windOffsetMin}
+            nowMs={nowMs}
+            accentColor={windColor}
+            hapticsEnabled={hapticsEnabled}
+            onChangeOffset={setWindOffsetMin}
+          />
+        )}
+
+        <GestureDetector gesture={sheetPanGesture}>
+          <Animated.View style={[styles.bottomSheet, sheetRadiusAnimStyle]}>
           {(() => {
             const innerContent = (
               <View style={styles.sheetContent}>
@@ -1983,7 +2010,8 @@ export default function MapScreen() {
             );
           })()}
         </Animated.View>
-      </GestureDetector>
+        </GestureDetector>
+      </View>
 
       {/* Apple Maps iOS 26-style draggable Liquid Glass "Visualizzazione" sheet */}
       <DraggableGlassSheet
@@ -2602,11 +2630,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 16,
   },
-  bottomSheet: {
+  bottomDock: {
     position: 'absolute',
     left: 22,
     right: 22,
     bottom: 98,
+    gap: 8,
+  },
+  bottomSheet: {
     overflow: 'hidden',
   },
   sheetGlass: {

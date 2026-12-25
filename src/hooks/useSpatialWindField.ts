@@ -58,6 +58,19 @@ interface OpenMeteoBatchItem {
     wind_direction_10m?: number;
     wind_gusts_10m?: number;
   };
+  minutely_15?: {
+    time?: string[];
+    wind_speed_10m?: (number | null)[];
+    wind_direction_10m?: (number | null)[];
+    wind_gusts_10m?: (number | null)[];
+  };
+}
+
+interface SectorMinutelySample {
+  epochMs: number;
+  speed10m: number;
+  gust10m: number;
+  dir10m: number;
 }
 
 const DIAG = 0.56 * Math.SQRT1_2;
@@ -86,10 +99,44 @@ function angularDiffDeg(a: number, b: number): number {
   return diff;
 }
 
+function lerpAngleDeg(a: number, b: number, t: number): number {
+  const delta = ((((b - a) % 360) + 540) % 360) - 180;
+  return (((a + delta * t) % 360) + 360) % 360;
+}
+
+function sampleSectorAtOffset(
+  base: { speed10m: number; gust10m: number; dir10m: number },
+  timeline: readonly SectorMinutelySample[],
+  offsetMin: number
+): { speed10m: number; gust10m: number; dir10m: number } {
+  if (offsetMin <= 0 || timeline.length === 0) return base;
+  const targetMs = Date.now() + offsetMin * 60_000;
+  if (targetMs <= timeline[0].epochMs) return timeline[0];
+  const last = timeline[timeline.length - 1];
+  if (targetMs >= last.epochMs) return last;
+
+  for (let i = 0; i < timeline.length - 1; i++) {
+    const a = timeline[i];
+    const b = timeline[i + 1];
+    if (targetMs >= a.epochMs && targetMs <= b.epochMs) {
+      const span = Math.max(1, b.epochMs - a.epochMs);
+      const t = (targetMs - a.epochMs) / span;
+      const speed10m = a.speed10m + (b.speed10m - a.speed10m) * t;
+      const gust10m = Math.max(
+        speed10m,
+        a.gust10m + (b.gust10m - a.gust10m) * t
+      );
+      const dir10m = lerpAngleDeg(a.dir10m, b.dir10m, t);
+      return { speed10m, gust10m, dir10m };
+    }
+  }
+  return base;
+}
+
 /**
  * Fetches a 9-sector spatial wind field (Center + 8 compass points around the perimeter)
- * covering the entire green RF circle in a SINGLE Open-Meteo batch request, then scales
- * each sector to the selected flight altitude AGL using the center's vertical wind-shear ratio.
+ * with current + next 2 hours of 15-minute forecast in a SINGLE Open-Meteo batch request,
+ * then interpolates to forecastOffsetMin (0..60) and scales to flight altitude AGL.
  */
 export function useSpatialWindField(
   center: GeoPoint,
@@ -97,7 +144,8 @@ export function useSpatialWindField(
   altitude: AltitudeAGL,
   centerWind10m: WindAtLevel | undefined,
   centerWindAtAlt: WindAtLevel | undefined,
-  enabled = true
+  enabled = true,
+  forecastOffsetMin = 0
 ) {
   const latKey = center.latitude.toFixed(3);
   const lonKey = center.longitude.toFixed(3);
@@ -115,9 +163,10 @@ export function useSpatialWindField(
       speed10m: number;
       gust10m: number;
       dir10m: number;
+      minutely15: readonly SectorMinutelySample[];
     }[]
   >({
-    queryKey: ['spatial-wind-v2', latKey, lonKey, distKey],
+    queryKey: ['spatial-wind-v3', latKey, lonKey, distKey],
     queryFn: async ({ signal }) => {
       const points = SECTOR_SPECS.map((s) =>
         s.bearingDeg == null
@@ -132,6 +181,8 @@ export function useSpatialWindField(
         `https://api.open-meteo.com/v1/forecast` +
         `?latitude=${lats}&longitude=${lons}` +
         `&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
+        `&minutely_15=wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
+        `&forecast_minutely_15=8` +
         `&wind_speed_unit=kmh&timezone=auto`;
 
       const raw = await fetchJson<OpenMeteoBatchItem | OpenMeteoBatchItem[]>(
@@ -141,10 +192,24 @@ export function useSpatialWindField(
       const list = Array.isArray(raw) ? raw : [raw];
 
       return SECTOR_SPECS.map((spec, idx) => {
-        const cur = list[idx]?.current;
+        const item = list[idx];
+        const cur = item?.current;
         const speed10m = Math.max(0, cur?.wind_speed_10m ?? 0);
         const gust10m = Math.max(speed10m, cur?.wind_gusts_10m ?? speed10m);
         const dir10m = ((cur?.wind_direction_10m ?? 0) % 360 + 360) % 360;
+
+        const m15 = item?.minutely_15;
+        const times = m15?.time ?? [];
+        const minutely15: SectorMinutelySample[] = [];
+        for (let k = 0; k < times.length; k++) {
+          const epochMs = Date.parse(times[k]);
+          if (!Number.isFinite(epochMs)) continue;
+          const s = Math.max(0, m15?.wind_speed_10m?.[k] ?? speed10m);
+          const g = Math.max(s, m15?.wind_gusts_10m?.[k] ?? s);
+          const d = (((m15?.wind_direction_10m?.[k] ?? dir10m) % 360) + 360) % 360;
+          minutely15.push({ epochMs, speed10m: s, gust10m: g, dir10m: d });
+        }
+
         return {
           id: spec.id,
           label: spec.label,
@@ -155,6 +220,7 @@ export function useSpatialWindField(
           speed10m,
           gust10m,
           dir10m,
+          minutely15,
         };
       });
     },
@@ -193,6 +259,7 @@ export function useSpatialWindField(
         : 0;
 
     const sectors: SpatialWindSector[] = rawSectors.map((s) => {
+      const sampled = sampleSectorAtOffset(s, s.minutely15, forecastOffsetMin);
       if (s.id === 'center' && centerWindAtAlt?.speedKmh != null) {
         const speedKmh = Math.round(centerWindAtAlt.speedKmh * 10) / 10;
         const gustKmh = Math.max(
@@ -202,7 +269,7 @@ export function useSpatialWindField(
         const directionDeg =
           centerWindAtAlt.directionDeg != null
             ? ((centerWindAtAlt.directionDeg % 360) + 360) % 360
-            : (((s.dir10m + dirShiftDeg) % 360) + 360) % 360;
+            : (((sampled.dir10m + dirShiftDeg) % 360) + 360) % 360;
         return {
           id: s.id,
           label: s.label,
@@ -215,12 +282,12 @@ export function useSpatialWindField(
           directionDeg,
         };
       }
-      const speedKmh = Math.round(s.speed10m * speedShearRatio * 10) / 10;
+      const speedKmh = Math.round(sampled.speed10m * speedShearRatio * 10) / 10;
       const gustKmh = Math.max(
         speedKmh,
-        Math.round(s.gust10m * gustShearRatio * 10) / 10
+        Math.round(sampled.gust10m * gustShearRatio * 10) / 10
       );
-      const directionDeg = (((s.dir10m + dirShiftDeg) % 360) + 360) % 360;
+      const directionDeg = (((sampled.dir10m + dirShiftDeg) % 360) + 360) % 360;
       return {
         id: s.id,
         label: s.label,
@@ -321,7 +388,14 @@ export function useSpatialWindField(
       hasAnomaly,
       summary,
     };
-  }, [query.data, radiusM, altitude, centerWind10m, centerWindAtAlt]);
+  }, [
+    query.data,
+    radiusM,
+    altitude,
+    centerWind10m,
+    centerWindAtAlt,
+    forecastOffsetMin,
+  ]);
 
   return {
     ...query,
