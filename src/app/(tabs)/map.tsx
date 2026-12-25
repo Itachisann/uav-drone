@@ -69,6 +69,7 @@ import {
   useFlightDashboard,
   useLiveRadar,
   useResponsiveLayout,
+  useSpatialWindField,
   useTerrainRfRange,
 } from '@/hooks';
 import { useSettingsStore } from '@/store/settings';
@@ -547,24 +548,89 @@ export default function MapScreen() {
     [wind?.speedKmh]
   );
 
-  // Project activeLocation + 1200 m radius to screen pixels (animated smoothly in WindMapOverlay)
+  // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
+  const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
+
+  // 5-sector spatial wind field (Center, N, E, S, W) across the whole green circle
+  const { data: spatialWind } = useSpatialWindField(
+    activeLocation,
+    windCircleRadiusM,
+    altitude,
+    currentHour?.wind[10],
+    wind,
+    windVectorsEnabled
+  );
+
+  // Native Apple MapKit screen projection (zero drift at any zoom/rotation/tilt)
+  const [nativeWindScreen, setNativeWindScreen] = useState<{
+    centerX: number;
+    centerY: number;
+    diameterPx: number;
+  } | null>(null);
+
+  const syncWindScreenProjection = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !windVectorsEnabled) return;
+    const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+    void Promise.all([
+      map.pointForCoordinate({
+        latitude: activeLocation.latitude,
+        longitude: activeLocation.longitude,
+      }),
+      map.pointForCoordinate({
+        latitude: northEdge.latitude,
+        longitude: northEdge.longitude,
+      }),
+    ])
+      .then(([centerPt, edgePt]) => {
+        const radiusPx = Math.hypot(
+          edgePt.x - centerPt.x,
+          edgePt.y - centerPt.y
+        );
+        if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
+          setNativeWindScreen({
+            centerX: centerPt.x,
+            centerY: centerPt.y,
+            diameterPx: radiusPx * 2,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, [activeLocation, windCircleRadiusM, windVectorsEnabled]);
+
+  useEffect(() => {
+    syncWindScreenProjection();
+  }, [syncWindScreenProjection, mapRegion, mapSize]);
+
+  // Exact Web Mercator fallback before native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
+    if (nativeWindScreen) return nativeWindScreen;
+
     const latDelta = Math.max(0.0005, mapRegion.latitudeDelta);
     const lonDelta = Math.max(0.0005, mapRegion.longitudeDelta);
+    const mercY = (latDeg: number) => {
+      const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
+      return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+    };
+
+    const topY = mercY(mapRegion.latitude + latDelta / 2);
+    const botY = mercY(mapRegion.latitude - latDelta / 2);
+    const spanY = Math.max(1e-6, topY - botY);
 
     const relX =
       (activeLocation.longitude - (mapRegion.longitude - lonDelta / 2)) / lonDelta;
-    const relY =
-      (mapRegion.latitude + latDelta / 2 - activeLocation.latitude) / latDelta;
+    const relY = (topY - mercY(activeLocation.latitude)) / spanY;
 
-    const centerX = relX * mapSize.width;
-    const centerY = relY * mapSize.height;
+    const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+    const edgeRelY = (topY - mercY(northEdge.latitude)) / spanY;
+    const radiusPx = Math.abs(relY - edgeRelY) * mapSize.height;
 
-    const diameterDeg = 2400 / 111_320;
-    const diameterPx = (diameterDeg / latDelta) * mapSize.height;
-
-    return { centerX, centerY, diameterPx };
-  }, [activeLocation, mapRegion, mapSize]);
+    return {
+      centerX: relX * mapSize.width,
+      centerY: relY * mapSize.height,
+      diameterPx: radiusPx * 2,
+    };
+  }, [nativeWindScreen, activeLocation, mapRegion, mapSize, windCircleRadiusM]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -880,12 +946,13 @@ export default function MapScreen() {
         ))}
       </MapView>
 
-      {/* Smoothly transitioning geographically anchored wind flow (no full-screen wash!) */}
+      {/* Smoothly transitioning geographically anchored full-circle multi-sector wind flow */}
       {windVectorsEnabled && wind?.directionDeg != null && (
         <WindMapOverlay
           windFromDeg={wind.directionDeg}
           windSpeedKmh={wind.speedKmh ?? 8}
           color={windColor}
+          sectors={spatialWind?.sectors}
           centerX={windZoneScreen.centerX}
           centerY={windZoneScreen.centerY}
           diameterPx={windZoneScreen.diameterPx}
@@ -1333,8 +1400,37 @@ export default function MapScreen() {
                     })()}
 
                     {/* Row 2: Structured 2-column telemetry tiles for active map layers */}
-                    {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled) && (
+                    {(rfEnabled || rthEnvelope || solarOverlay || radarEnabled || (windVectorsEnabled && spatialWind)) && (
                       <View style={styles.telemetryGrid}>
+                        {windVectorsEnabled && spatialWind && (
+                          <View style={styles.telemetryTile}>
+                            <View style={styles.tileHeader}>
+                              <SymbolView
+                                name="wind"
+                                size={12}
+                                tintColor={
+                                  spatialWind.hasAnomaly ? '#FF9F0A' : '#64D2FF'
+                                }
+                              />
+                              <Text style={styles.tileLabel}>VENTO AREA 360°</Text>
+                            </View>
+                            <Text style={styles.tileValue} numberOfLines={1}>
+                              Max{' '}
+                              {Math.round(
+                                convertWind(spatialWind.maxSpeedKmh, windUnit)
+                              )}
+                              /
+                              {Math.round(
+                                convertWind(spatialWind.maxGustKmh, windUnit)
+                              )}{' '}
+                              {windUnitLabel(windUnit)}
+                            </Text>
+                            <Text style={styles.tileSub} numberOfLines={1}>
+                              {spatialWind.summary}
+                            </Text>
+                          </View>
+                        )}
+
                         {rfEnabled && (
                           <View style={styles.telemetryTile}>
                             <View style={styles.tileHeader}>

@@ -11,3 +11,4 @@ export * from './useAutoGpsLocation';
 export * from './useAutoTerrain';
 export * from './useTerrainRfRange';
 export * from './useResponsiveLayout';
+export * from './useSpatialWindField';
