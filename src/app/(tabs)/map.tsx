@@ -24,6 +24,8 @@ import MapView, {
   type Region,
 } from 'react-native-maps';
 import Animated, {
+  FadeInUp,
+  FadeOutUp,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -1055,18 +1057,36 @@ export default function MapScreen() {
       })()}
 
       {toast && (
-        <View
+        <Animated.View
+          pointerEvents="none"
+          entering={FadeInUp.duration(200)}
+          exiting={FadeOutUp.duration(180)}
           style={[
-            styles.toast,
+            styles.toastHost,
             {
-              top: Math.max(insets.top + 108, 120),
-              left: Math.max(insets.left + 12, SPACING.md),
-              right: Math.max(insets.right + 72, 72),
+              top: Math.max(insets.top + 10, 14),
+              paddingHorizontal: Math.max(insets.left, insets.right) + 112,
             },
           ]}
         >
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
+          {isLiquidGlassSupported ? (
+            <LiquidGlassView
+              effect="regular"
+              colorScheme="dark"
+              style={styles.toastGlass}
+            >
+              <Text style={styles.toastText} numberOfLines={2}>
+                {toast}
+              </Text>
+            </LiquidGlassView>
+          ) : (
+            <GlassCard style={styles.toastGlass} contentStyle={styles.toastFallbackContent}>
+              <Text style={styles.toastText} numberOfLines={2}>
+                {toast}
+              </Text>
+            </GlassCard>
+          )}
+        </Animated.View>
       )}
 
       {/* Bottom floating telemetry card — centered above floating tab bar on Landscape & iPad */}
@@ -2064,20 +2084,28 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
     marginVertical: 2,
   },
-  toast: {
+  toastHost: {
     position: 'absolute',
-    top: 158,
-    left: SPACING.md,
-    right: 72,
-    backgroundColor: 'rgba(15, 22, 34, 0.92)',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.md,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  toastGlass: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    overflow: 'hidden',
+    maxWidth: 300,
+  },
+  toastFallbackContent: {
+    padding: 0,
   },
   toastText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 16,
   },
   bottomSheet: {
     position: 'absolute',
