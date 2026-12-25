@@ -1614,11 +1614,6 @@ export default function MapScreen() {
                         {activeLocation.label || formatCoords(activeLocation, 4)}
                       </Text>
                     </View>
-                    <Text style={styles.spotSubtitle} numberOfLines={1}>
-                      {verdict
-                        ? `${verdict.status === 'GO' ? 'Volo consigliato' : verdict.status === 'CAUTION' ? 'Attenzione' : 'Volo sconsigliato'}${sheetExpanded ? ` · ${formatCoords(activeLocation, 3)}` : ''}`
-                        : formatCoords(activeLocation, 4)}
-                    </Text>
                   </Pressable>
 
                   {routeMode && !routeTarget && (
