@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti di **UAV Drone**. Il testo della sezione della vers
 
 > **Regola di rilascio:** a ogni nuova versione aggiornare `version` in `package.json` e aggiungere qui una sezione `## x.y.z` _prima_ del push su `main`.
 
+## 1.3.0
+
+### Aggiornamento obbligatorio · Rotta A → B, Vento 360° & Slider Previsioni Live
+- **Aggiornamento obbligatorio (bloccante)** con supporto nativo ProMotion 120Hz (`CADisableMinimumFrameDurationOnPhone`) e nuova mappa vento avanzata.
+- **Pianificazione Rotta A → B**: imposta o cerca un punto di destinazione B sulla mappa per calcolare distanza in linea d'aria, vento contrario/in coda/traverso lungo il percorso, autonomia e batteria residua A+R, con animazione fluida di rimozione.
+- **Campo Vento Spaziale 360° & Slider Previsioni (+1h)**: griglia vento a 9 settori attorno al punto di volo con scie animate curve colorate in base ai limiti del drone selezionato, mini-pin di settore e slider previsioni `Ora → +60m` sempre visibile sopra la card.
+- **Mappa & Card Telemetria rinnovate**: cerchio RTH basato su andata e ritorno sicuri, stato pioggia live semplificato, etichette telemetria più pulite (`VELOCITÀ VENTO`, `SEGNALE RADIO`, `RTH SICURO`, `PIOGGIA`) e notifiche toast migliorate.
+
 ## 1.2.0
 
 ### Aggiornamento obbligatorio · Supporto completo iPad, Rotazione & Bussola compensata
