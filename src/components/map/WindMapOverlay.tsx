@@ -24,14 +24,14 @@ interface WindMapOverlayProps {
   color?: string;
   /** Spatial wind field sectors covering the entire green RF circle */
   sectors?: readonly SpatialWindSector[];
-  /** Live screen-space X center of the active flight spot (px), updated during gestures */
+  /** Live screen-space X center of the active flight spot (px) */
   centerXSV: SharedValue<number>;
-  /** Live screen-space Y center of the active flight spot (px), updated during gestures */
+  /** Live screen-space Y center of the active flight spot (px) */
   centerYSV: SharedValue<number>;
-  /** Live screen-space diameter matching the green RF circle (px), updated during gestures */
+  /** Live screen-space diameter matching the green RF circle (px) */
   diameterPxSV: SharedValue<number>;
-  /** Settled screen-space diameter (px) used only to select the Retina SVG resolution bucket */
-  diameterPx: number;
+  /** Smooth Apple Weather-style opacity (fades out while panning/zooming, fades in when locked) */
+  gestureOpacitySV: SharedValue<number>;
 }
 
 // Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (46+)
@@ -267,7 +267,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   centerXSV,
   centerYSV,
   diameterPxSV,
-  diameterPx,
+  gestureOpacitySV,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
@@ -330,25 +330,20 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
 
   const phaseList = [p0, p1, p2, p3, p4, p5];
 
-  // Adaptive Retina SVG resolution buckets so iOS never upscales a low-res bitmap on zoom-in
-  const renderSize = diameterPx <= 420 ? 420 : diameterPx <= 720 ? 720 : 1024;
-  const strokeScale = renderSize === 420 ? 0.95 : renderSize === 720 ? 0.62 : 0.45;
-  const renderSizeSV = useSharedValue(renderSize);
-
-  useEffect(() => {
-    renderSizeSV.set(renderSize);
-  }, [renderSize, renderSizeSV]);
+  // Fixed 720pt Retina SVG canvas (2160px @3x): razor-sharp on zoom without ever
+  // resizing or re-rasterizing the CoreAnimation backing store (zero flashes).
+  const RENDER_SIZE = 720;
+  const HALF_RENDER = RENDER_SIZE / 2;
+  const STROKE_SCALE = 0.78;
 
   const containerStyle = useAnimatedStyle(() => {
     const d = diameterPxSV.get();
-    const rSize = renderSizeSV.get();
-    const half = rSize / 2;
-    const scale = Math.max(0.05, Math.min(4.5, d / rSize));
+    const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
     return {
-      opacity: d < 20 ? 0 : 1,
+      opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
       transform: [
-        { translateX: centerXSV.get() - half },
-        { translateY: centerYSV.get() - half },
+        { translateX: centerXSV.get() - HALF_RENDER },
+        { translateY: centerYSV.get() - HALF_RENDER },
         { scale },
       ],
     };
@@ -356,20 +351,10 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
 
   return (
     <View style={styles.root} pointerEvents="none">
-      <Animated.View
-        style={[
-          styles.clipCircle,
-          {
-            width: renderSize,
-            height: renderSize,
-            borderRadius: renderSize / 2,
-          },
-          containerStyle,
-        ]}
-      >
+      <Animated.View style={[styles.clipCircle, containerStyle]}>
         <Svg
-          width={renderSize}
-          height={renderSize}
+          width={RENDER_SIZE}
+          height={RENDER_SIZE}
           viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
         >
           {/* Subtle faint flow guide lines */}
@@ -379,7 +364,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               d={spec.d}
               fill="none"
               stroke={spec.color}
-              strokeWidth={Math.max(0.55, strokeScale)}
+              strokeWidth={0.75}
               strokeOpacity={0.14}
               strokeLinecap="round"
             />
@@ -391,7 +376,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               key={spec.id}
               spec={spec}
               phaseSV={phaseList[spec.bucket]}
-              strokeScale={strokeScale}
+              strokeScale={STROKE_SCALE}
             />
           ))}
         </Svg>
@@ -413,6 +398,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
+    width: 720,
+    height: 720,
+    borderRadius: 360,
     overflow: 'hidden',
   },
 });

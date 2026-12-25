@@ -701,6 +701,9 @@ export default function MapScreen() {
   const windCenterXSV = useSharedValue(195);
   const windCenterYSV = useSharedValue(400);
   const windDiameterPxSV = useSharedValue(280);
+  const windGestureOpacitySV = useSharedValue(1);
+  const isMapMovingRef = useRef(false);
+  const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const projectWindZoneMercator = useCallback(
     (reg: Region) => {
@@ -732,95 +735,102 @@ export default function MapScreen() {
     [activeLocation, windCircleRadiusM, mapSize]
   );
 
-  const windProjInFlightRef = useRef(false);
-  const windProjPendingRef = useRef(false);
-  const hasSyncedWindSVRef = useRef(false);
-
-  // Coalesced native MapKit projection during pinch-zoom / pan:
-  // uses exact [MKMapView convertCoordinate:toPointToView:] (zero drift vs green Polygon)
-  // bridged with 50ms linear UI-thread interpolation for smooth 120fps motion.
-  const syncWindProjection = useCallback(
-    (commitState: boolean) => {
-      const run = (commit: boolean) => {
-        const map = mapRef.current;
-        if (!map || !windVectorsEnabled) return;
-        if (windProjInFlightRef.current) {
-          if (!commit) {
-            windProjPendingRef.current = true;
-            return;
+  // Snap to exact native MapKit coordinates when settled, then fade smoothly back in
+  const syncWindProjection = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !windVectorsEnabled) return;
+    const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+    void Promise.all([
+      map.pointForCoordinate({
+        latitude: activeLocation.latitude,
+        longitude: activeLocation.longitude,
+      }),
+      map.pointForCoordinate({
+        latitude: northEdge.latitude,
+        longitude: northEdge.longitude,
+      }),
+    ])
+      .then(([centerPt, edgePt]) => {
+        const radiusPx = Math.hypot(
+          edgePt.x - centerPt.x,
+          edgePt.y - centerPt.y
+        );
+        if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
+          const diameterPx = radiusPx * 2;
+          // Snap position/scale while faded out (zero swimming, zero jump)
+          windCenterXSV.set(centerPt.x);
+          windCenterYSV.set(centerPt.y);
+          windDiameterPxSV.set(diameterPx);
+          setNativeWindScreen({
+            centerX: centerPt.x,
+            centerY: centerPt.y,
+            diameterPx,
+          });
+          if (!isMapMovingRef.current) {
+            windGestureOpacitySV.set(
+              withTiming(1, { duration: 190, easing: Easing.out(Easing.cubic) })
+            );
           }
         }
-        windProjInFlightRef.current = true;
-        const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
-        void Promise.all([
-          map.pointForCoordinate({
-            latitude: activeLocation.latitude,
-            longitude: activeLocation.longitude,
-          }),
-          map.pointForCoordinate({
-            latitude: northEdge.latitude,
-            longitude: northEdge.longitude,
-          }),
-        ])
-          .then(([centerPt, edgePt]) => {
-            const radiusPx = Math.hypot(
-              edgePt.x - centerPt.x,
-              edgePt.y - centerPt.y
-            );
-            if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
-              const diameterPx = radiusPx * 2;
-              if (!hasSyncedWindSVRef.current) {
-                hasSyncedWindSVRef.current = true;
-                windCenterXSV.set(centerPt.x);
-                windCenterYSV.set(centerPt.y);
-                windDiameterPxSV.set(diameterPx);
-              } else {
-                const cfg = commit
-                  ? { duration: 75, easing: Easing.out(Easing.cubic) }
-                  : { duration: 50, easing: Easing.linear };
-                windCenterXSV.set(withTiming(centerPt.x, cfg));
-                windCenterYSV.set(withTiming(centerPt.y, cfg));
-                windDiameterPxSV.set(withTiming(diameterPx, cfg));
-              }
-              if (commit) {
-                setNativeWindScreen({
-                  centerX: centerPt.x,
-                  centerY: centerPt.y,
-                  diameterPx,
-                });
-              }
-            }
-          })
-          .catch(() => undefined)
-          .finally(() => {
-            windProjInFlightRef.current = false;
-            if (windProjPendingRef.current) {
-              windProjPendingRef.current = false;
-              run(false);
-            }
-          });
-      };
-      run(commitState);
-    },
-    [
-      activeLocation,
-      windCircleRadiusM,
-      windVectorsEnabled,
-      windCenterXSV,
-      windCenterYSV,
-      windDiameterPxSV,
-    ]
-  );
+      })
+      .catch(() => {
+        if (!isMapMovingRef.current) {
+          windGestureOpacitySV.set(withTiming(1, { duration: 180 }));
+        }
+      });
+  }, [
+    activeLocation,
+    windCircleRadiusM,
+    windVectorsEnabled,
+    windCenterXSV,
+    windCenterYSV,
+    windDiameterPxSV,
+    windGestureOpacitySV,
+  ]);
 
-  // Live zero-rerender native MapKit projection update during pinch-zoom / pan
+  // Apple Weather-style gesture fade: dissolves cleanly out while panning/zooming
+  // so the map runs at 120fps and streamlines never swim/lag behind the green circle.
   const handleMapRegionChange = useCallback(() => {
     if (!windVectorsEnabled) return;
-    syncWindProjection(false);
-  }, [windVectorsEnabled, syncWindProjection]);
+    if (!isMapMovingRef.current) {
+      isMapMovingRef.current = true;
+      windGestureOpacitySV.set(
+        withTiming(0, { duration: 80, easing: Easing.out(Easing.quad) })
+      );
+    }
+    if (gestureRestoreTimerRef.current) {
+      clearTimeout(gestureRestoreTimerRef.current);
+    }
+    gestureRestoreTimerRef.current = setTimeout(() => {
+      isMapMovingRef.current = false;
+      syncWindProjection();
+    }, 450);
+  }, [windVectorsEnabled, windGestureOpacitySV, syncWindProjection]);
+
+  const handleMapRegionChangeComplete = useCallback(
+    (reg: Region) => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+        gestureRestoreTimerRef.current = null;
+      }
+      isMapMovingRef.current = false;
+      setMapRegion(reg);
+      syncWindProjection();
+    },
+    [syncWindProjection]
+  );
 
   useEffect(() => {
-    syncWindProjection(true);
+    syncWindProjection();
   }, [syncWindProjection, mapRegion, mapSize]);
+
+  useEffect(() => {
+    return () => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+    };
+  }, []);
 
   // Exact Web Mercator fallback before first native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
@@ -829,11 +839,11 @@ export default function MapScreen() {
   }, [nativeWindScreen, projectWindZoneMercator, mapRegion]);
 
   useEffect(() => {
-    if (hasSyncedWindSVRef.current) return;
+    if (nativeWindScreen) return;
     windCenterXSV.set(windZoneScreen.centerX);
     windCenterYSV.set(windZoneScreen.centerY);
     windDiameterPxSV.set(windZoneScreen.diameterPx);
-  }, [windZoneScreen, windCenterXSV, windCenterYSV, windDiameterPxSV]);
+  }, [nativeWindScreen, windZoneScreen, windCenterXSV, windCenterYSV, windDiameterPxSV]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -932,7 +942,7 @@ export default function MapScreen() {
         showsCompass={false}
         initialRegion={mapRegion}
         onRegionChange={handleMapRegionChange}
-        onRegionChangeComplete={(reg) => setMapRegion(reg)}
+        onRegionChangeComplete={handleMapRegionChangeComplete}
         onPress={(e) => {
           if (!routeMode) return;
           const { latitude, longitude } = e.nativeEvent.coordinate;
@@ -1236,7 +1246,7 @@ export default function MapScreen() {
           centerXSV={windCenterXSV}
           centerYSV={windCenterYSV}
           diameterPxSV={windDiameterPxSV}
-          diameterPx={windZoneScreen.diameterPx}
+          gestureOpacitySV={windGestureOpacitySV}
         />
       )}
 
