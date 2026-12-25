@@ -732,76 +732,104 @@ export default function MapScreen() {
     [activeLocation, windCircleRadiusM, mapSize]
   );
 
-  // Live zero-rerender projection update on every pinch-zoom / pan frame
-  const handleMapRegionChange = useCallback(
-    (reg: Region) => {
-      if (!windVectorsEnabled) return;
-      const proj = projectWindZoneMercator(reg);
-      windCenterXSV.set(proj.centerX);
-      windCenterYSV.set(proj.centerY);
-      windDiameterPxSV.set(proj.diameterPx);
+  const windProjInFlightRef = useRef(false);
+  const windProjPendingRef = useRef(false);
+  const hasSyncedWindSVRef = useRef(false);
+
+  // Coalesced native MapKit projection during pinch-zoom / pan:
+  // uses exact [MKMapView convertCoordinate:toPointToView:] (zero drift vs green Polygon)
+  // bridged with 50ms linear UI-thread interpolation for smooth 120fps motion.
+  const syncWindProjection = useCallback(
+    (commitState: boolean) => {
+      const run = (commit: boolean) => {
+        const map = mapRef.current;
+        if (!map || !windVectorsEnabled) return;
+        if (windProjInFlightRef.current) {
+          if (!commit) {
+            windProjPendingRef.current = true;
+            return;
+          }
+        }
+        windProjInFlightRef.current = true;
+        const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
+        void Promise.all([
+          map.pointForCoordinate({
+            latitude: activeLocation.latitude,
+            longitude: activeLocation.longitude,
+          }),
+          map.pointForCoordinate({
+            latitude: northEdge.latitude,
+            longitude: northEdge.longitude,
+          }),
+        ])
+          .then(([centerPt, edgePt]) => {
+            const radiusPx = Math.hypot(
+              edgePt.x - centerPt.x,
+              edgePt.y - centerPt.y
+            );
+            if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
+              const diameterPx = radiusPx * 2;
+              if (!hasSyncedWindSVRef.current) {
+                hasSyncedWindSVRef.current = true;
+                windCenterXSV.set(centerPt.x);
+                windCenterYSV.set(centerPt.y);
+                windDiameterPxSV.set(diameterPx);
+              } else {
+                const cfg = commit
+                  ? { duration: 75, easing: Easing.out(Easing.cubic) }
+                  : { duration: 50, easing: Easing.linear };
+                windCenterXSV.set(withTiming(centerPt.x, cfg));
+                windCenterYSV.set(withTiming(centerPt.y, cfg));
+                windDiameterPxSV.set(withTiming(diameterPx, cfg));
+              }
+              if (commit) {
+                setNativeWindScreen({
+                  centerX: centerPt.x,
+                  centerY: centerPt.y,
+                  diameterPx,
+                });
+              }
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            windProjInFlightRef.current = false;
+            if (windProjPendingRef.current) {
+              windProjPendingRef.current = false;
+              run(false);
+            }
+          });
+      };
+      run(commitState);
     },
     [
+      activeLocation,
+      windCircleRadiusM,
       windVectorsEnabled,
-      projectWindZoneMercator,
       windCenterXSV,
       windCenterYSV,
       windDiameterPxSV,
     ]
   );
 
-  const syncWindScreenProjection = useCallback(() => {
-    const map = mapRef.current;
-    if (!map || !windVectorsEnabled) return;
-    const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
-    void Promise.all([
-      map.pointForCoordinate({
-        latitude: activeLocation.latitude,
-        longitude: activeLocation.longitude,
-      }),
-      map.pointForCoordinate({
-        latitude: northEdge.latitude,
-        longitude: northEdge.longitude,
-      }),
-    ])
-      .then(([centerPt, edgePt]) => {
-        const radiusPx = Math.hypot(
-          edgePt.x - centerPt.x,
-          edgePt.y - centerPt.y
-        );
-        if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
-          const diameterPx = radiusPx * 2;
-          windCenterXSV.set(centerPt.x);
-          windCenterYSV.set(centerPt.y);
-          windDiameterPxSV.set(diameterPx);
-          setNativeWindScreen({
-            centerX: centerPt.x,
-            centerY: centerPt.y,
-            diameterPx,
-          });
-        }
-      })
-      .catch(() => undefined);
-  }, [
-    activeLocation,
-    windCircleRadiusM,
-    windVectorsEnabled,
-    windCenterXSV,
-    windCenterYSV,
-    windDiameterPxSV,
-  ]);
+  // Live zero-rerender native MapKit projection update during pinch-zoom / pan
+  const handleMapRegionChange = useCallback(() => {
+    if (!windVectorsEnabled) return;
+    syncWindProjection(false);
+  }, [windVectorsEnabled, syncWindProjection]);
 
   useEffect(() => {
-    syncWindScreenProjection();
-  }, [syncWindScreenProjection, mapRegion, mapSize]);
+    syncWindProjection(true);
+  }, [syncWindProjection, mapRegion, mapSize]);
 
-  // Exact Web Mercator fallback before native pointForCoordinate resolves
+  // Exact Web Mercator fallback before first native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
     if (nativeWindScreen) return nativeWindScreen;
     return projectWindZoneMercator(mapRegion);
   }, [nativeWindScreen, projectWindZoneMercator, mapRegion]);
 
   useEffect(() => {
+    if (hasSyncedWindSVRef.current) return;
     windCenterXSV.set(windZoneScreen.centerX);
     windCenterYSV.set(windZoneScreen.centerY);
     windDiameterPxSV.set(windZoneScreen.diameterPx);
