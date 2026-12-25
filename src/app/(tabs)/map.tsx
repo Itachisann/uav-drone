@@ -678,8 +678,8 @@ export default function MapScreen() {
   ]);
 
   const windColor = useMemo(
-    () => windSpeedToColor(wind?.speedKmh ?? 0),
-    [wind?.speedKmh]
+    () => windSpeedToColor(wind?.speedKmh ?? 0, limits.maxWindKmh),
+    [wind?.speedKmh, limits.maxWindKmh]
   );
 
   // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
@@ -1058,6 +1058,7 @@ export default function MapScreen() {
               gestureOpacitySV={windGestureOpacitySV}
               masterPhaseSV={windMasterPhaseSV}
               diameterPx={windZoneScreen.diameterPx}
+              maxWindKmh={limits.maxWindKmh}
             />
           </Marker>
         )}
@@ -1250,7 +1251,10 @@ export default function MapScreen() {
             .map((sector) => {
               const isMax = sector.id === spatialWind.fastestOuterId;
               const isMin = sector.id === spatialWind.calmestOuterId;
-              const localColor = windSpeedToColor(sector.speedKmh);
+              const localColor = windSpeedToColor(
+                sector.speedKmh,
+                limits.maxWindKmh
+              );
               const blowToDeg = (sector.directionDeg + 180) % 360;
               const speedDisp = Math.round(convertWind(sector.speedKmh, windUnit));
               const gustDisp = Math.round(convertWind(sector.gustKmh, windUnit));
@@ -1258,7 +1262,7 @@ export default function MapScreen() {
 
               return (
                 <Marker
-                  key={`wind-mini-${sector.id}-${speedDisp}-${Math.round(blowToDeg)}-${isMax ? 'max' : isMin ? 'min' : 'std'}`}
+                  key={`wind-mini-${sector.id}-${speedDisp}-${Math.round(blowToDeg)}-${isMax ? 'max' : isMin ? 'min' : 'std'}-${limits.maxWindKmh}`}
                   coordinate={sector.coordinate}
                   anchor={{ x: 0.5, y: 0.5 }}
                   zIndex={isMax || isMin ? 8 : 7}
@@ -2188,7 +2192,10 @@ export default function MapScreen() {
                   level?.gustKmh != null
                     ? Math.round(convertWind(level.gustKmh, windUnit))
                     : null;
-                const levelColor = windSpeedToColor(level?.speedKmh ?? 0);
+                const levelColor = windSpeedToColor(
+                  level?.speedKmh ?? 0,
+                  limits.maxWindKmh
+                );
 
                 return (
                   <React.Fragment key={opt.value}>

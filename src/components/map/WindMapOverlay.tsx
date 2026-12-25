@@ -29,27 +29,34 @@ interface WindMapOverlayProps {
   masterPhaseSV: SharedValue<number>;
   /** Settled screen-space diameter (px) used to make trails finer when zoomed in */
   diameterPx: number;
+  /** Selected drone sustained wind limit (km/h); >=100% turns full red */
+  maxWindKmh?: number;
 }
 
-// Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (46+)
+// Drone-limit-relative wind color ramp:
+// <=50% green -> 75% yellow -> 90% orange -> >=100% red (exceeds drone limit)
 const WIND_COLOR_STOPS: readonly {
-  kmh: number;
+  ratio: number;
   rgb: readonly [number, number, number];
 }[] = [
-  { kmh: 0, rgb: [48, 209, 88] },
-  { kmh: 15, rgb: [48, 209, 88] },
-  { kmh: 25, rgb: [255, 214, 10] },
-  { kmh: 35, rgb: [255, 159, 10] },
-  { kmh: 46, rgb: [255, 69, 58] },
+  { ratio: 0, rgb: [48, 209, 88] },
+  { ratio: 0.5, rgb: [48, 209, 88] },
+  { ratio: 0.75, rgb: [255, 214, 10] },
+  { ratio: 0.9, rgb: [255, 159, 10] },
+  { ratio: 1.0, rgb: [255, 69, 58] },
 ];
 
-function windSpeedToRgb(windSpeedKmh: number): readonly [number, number, number] {
-  const speed = Math.max(0, windSpeedKmh);
+function windSpeedToRgb(
+  windSpeedKmh: number,
+  maxWindKmh = 36
+): readonly [number, number, number] {
+  const limit = Math.max(10, maxWindKmh);
+  const ratio = Math.max(0, windSpeedKmh) / limit;
   for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
     const a = WIND_COLOR_STOPS[i];
     const b = WIND_COLOR_STOPS[i + 1];
-    if (speed <= b.kmh) {
-      const local = (speed - a.kmh) / Math.max(0.0001, b.kmh - a.kmh);
+    if (ratio <= b.ratio) {
+      const local = (ratio - a.ratio) / Math.max(0.0001, b.ratio - a.ratio);
       const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
       const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
       const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
@@ -59,8 +66,11 @@ function windSpeedToRgb(windSpeedKmh: number): readonly [number, number, number]
   return WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
 }
 
-export function windSpeedToColor(windSpeedKmh: number): string {
-  const [r, g, b] = windSpeedToRgb(windSpeedKmh);
+export function windSpeedToColor(
+  windSpeedKmh: number,
+  maxWindKmh = 36
+): string {
+  const [r, g, b] = windSpeedToRgb(windSpeedKmh, maxWindKmh);
   return `rgb(${r},${g},${b})`;
 }
 
@@ -121,7 +131,8 @@ function sampleVectorField(
 }
 
 function buildCurvedStreamlines(
-  sectors: readonly SpatialWindSector[]
+  sectors: readonly SpatialWindSector[],
+  maxWindKmh: number
 ): StreamlineSpec[] {
   const vectors: SectorVector[] = sectors.map((s) => {
     const flowRad = ((((s.directionDeg + 180) % 360) + 360) % 360) * (Math.PI / 180);
@@ -201,7 +212,7 @@ function buildCurvedStreamlines(
     d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
     totalLen += Math.hypot(last.x - prev.x, last.y - prev.y);
 
-    const speedRatio = Math.min(1, centerSample.speed / 45);
+    const speedRatio = Math.min(1, centerSample.speed / Math.max(10, maxWindKmh));
     const dashLen = Math.round(16 + speedRatio * 14); // 16..30 px glowing wind streak
 
     streamlines.push({
@@ -210,7 +221,7 @@ function buildCurvedStreamlines(
       length: Math.max(24, Math.round(totalLen)),
       dashLen,
       strokeWidth: i % 3 === 0 ? 3.1 : 2.3,
-      color: windSpeedToColor(centerSample.speed),
+      color: windSpeedToColor(centerSample.speed, maxWindKmh),
       // Temporarily store raw local speed; converted to harmonic cycles right below
       cycles: centerSample.speed,
       baseOpacity: i % 3 === 0 ? 0.98 : 0.84,
@@ -290,6 +301,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   gestureOpacitySV,
   masterPhaseSV,
   diameterPx,
+  maxWindKmh = 36,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
@@ -312,8 +324,8 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   );
 
   const streamlines = useMemo(
-    () => buildCurvedStreamlines(resolvedSectors),
-    [resolvedSectors]
+    () => buildCurvedStreamlines(resolvedSectors, maxWindKmh),
+    [resolvedSectors, maxWindKmh]
   );
 
   // Fixed 540pt Retina SVG canvas (1620px @3x): razor-sharp on zoom with 44% less GPU fill-rate.
