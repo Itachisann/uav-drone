@@ -397,10 +397,16 @@ export default function MapScreen() {
   const [spotName, setSpotName] = useState('');
   const [spotNotes, setSpotNotes] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const durationMs = msg.includes('\n') || msg.length > 48 ? 4200 : 2600;
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, durationMs);
   };
 
   const windGestureOpacitySV = useSharedValue(1);
@@ -1152,7 +1158,7 @@ export default function MapScreen() {
             tracksViewChanges={false}
             onPress={() => {
               if (hapticsEnabled) void Haptics.selectionAsync();
-              showToast(`${liveStationPin.title} · ${liveStationPin.description}`);
+              showToast(`${liveStationPin.title}\n${liveStationPin.description}`);
             }}
           >
             <View style={styles.stationMiniBadge}>
@@ -1528,7 +1534,8 @@ export default function MapScreen() {
             styles.toastHost,
             {
               top: Math.max(insets.top + 10, 14),
-              paddingHorizontal: Math.max(insets.left, insets.right) + 112,
+              paddingLeft: insets.left + 106,
+              paddingRight: insets.right + 68,
             },
           ]}
         >
@@ -1538,15 +1545,11 @@ export default function MapScreen() {
               colorScheme="dark"
               style={styles.toastGlass}
             >
-              <Text style={styles.toastText} numberOfLines={2}>
-                {toast}
-              </Text>
+              <Text style={styles.toastText}>{toast}</Text>
             </LiquidGlassView>
           ) : (
             <GlassCard style={styles.toastGlass} contentStyle={styles.toastFallbackContent}>
-              <Text style={styles.toastText} numberOfLines={2}>
-                {toast}
-              </Text>
+              <Text style={styles.toastText}>{toast}</Text>
             </GlassCard>
           )}
         </Animated.View>
