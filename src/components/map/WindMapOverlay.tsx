@@ -72,7 +72,7 @@ const BASE_SIZE = 360;
 const HALF = BASE_SIZE / 2;
 const STREAMLINE_COUNT = 92;
 const GOLDEN_ANGLE = 2.399963229728653; // pi * (3 - sqrt(5))
-const MASTER_CYCLE_MS = 12000;
+const MASTER_CYCLE_MS = 22000;
 
 interface SectorVector {
   x: number; // normalized [-1..1]
@@ -88,10 +88,10 @@ interface StreamlineSpec {
   dashLen: number;
   strokeWidth: number;
   color: string;
-  /** Integer harmonic cycles per MASTER_CYCLE_MS (2 = slow calm, 12 = fast strong) */
+  /** Integer harmonic cycles per MASTER_CYCLE_MS (2 = slow calm, 9 = fast strong) */
   cycles: number;
-  /** Golden-ratio stagger offset in [0..1) */
-  phaseOffset: number;
+  /** Organic stagger delay in [0..0.72) so trails visibly emerge from p=0 on restart */
+  startDelay: number;
   baseOpacity: number;
 }
 
@@ -219,12 +219,12 @@ function buildCurvedStreamlines(
       color: windSpeedToColor(centerSample.speed),
       // Temporarily store raw local speed; converted to harmonic cycles right below
       cycles: centerSample.speed,
-      phaseOffset: (i * 0.61803398875) % 1,
+      startDelay: ((i * 0.61803398875) % 1) * 0.72,
       baseOpacity: i % 3 === 0 ? 0.98 : 0.84,
     });
   }
 
-  // Assign per-streamline integer harmonic cycles (2..12 per 12s master loop)
+  // Assign per-streamline integer harmonic cycles (2..9 per 22s master loop)
   // combining absolute wind speed AND local relative contrast across the circle
   // so faster pockets visibly glide faster than calmer pockets even when all are green.
   if (streamlines.length > 0) {
@@ -238,10 +238,10 @@ function buildCurvedStreamlines(
 
     for (const s of streamlines) {
       const localSpd = s.cycles;
-      const absCycles = 2 + Math.min(8, (localSpd / 40) * 8);
+      const absCycles = 2 + Math.min(6, (localSpd / 42) * 6);
       const relBoost =
-        spread >= 0.6 ? ((localSpd - minSpd) / spread - 0.5) * 3.4 : 0;
-      s.cycles = Math.max(2, Math.min(12, Math.round(absCycles + relBoost)));
+        spread >= 0.6 ? ((localSpd - minSpd) / spread - 0.5) * 2.4 : 0;
+      s.cycles = Math.max(2, Math.min(9, Math.round(absCycles + relBoost)));
     }
   }
 
@@ -251,15 +251,23 @@ function buildCurvedStreamlines(
 const AnimatedStreamline = React.memo(function AnimatedStreamline({
   spec,
   masterPhaseSV,
+  introDoneSV,
   strokeScale,
 }: {
   spec: StreamlineSpec;
   masterPhaseSV: SharedValue<number>;
+  introDoneSV: SharedValue<number>;
   strokeScale: number;
 }) {
   const gapLen = spec.length + 32;
   const animatedProps = useAnimatedProps(() => {
-    const raw = masterPhaseSV.get() * spec.cycles + spec.phaseOffset;
+    const raw = masterPhaseSV.get() * spec.cycles - spec.startDelay;
+    if (introDoneSV.get() < 1 && raw < 0) {
+      return {
+        strokeDashoffset: spec.dashLen,
+        strokeOpacity: 0,
+      };
+    }
     const p = raw - Math.floor(raw);
     const fade = p < 0.18 ? p / 0.18 : p > 0.78 ? (1 - p) / 0.22 : 1;
     return {
@@ -321,12 +329,15 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   );
 
   // Single continuous master clock driving all 92 streamlines at their local harmonic speeds.
-  // Restarts cleanly from 0 whenever the map settles after a pan or zoom gesture.
+  // Restarts genuinely from p=0 whenever the map settles after a pan, zoom, or GPS flight.
   const masterPhaseSV = useSharedValue(0);
+  const introDoneSV = useSharedValue(0);
 
   useEffect(() => {
     cancelAnimation(masterPhaseSV);
+    cancelAnimation(introDoneSV);
     masterPhaseSV.set(0);
+    introDoneSV.set(0);
     masterPhaseSV.set(
       withRepeat(
         withTiming(1, { duration: MASTER_CYCLE_MS, easing: Easing.linear }),
@@ -334,7 +345,13 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
         false
       )
     );
-  }, [masterPhaseSV, restartKey]);
+    introDoneSV.set(
+      withTiming(1, {
+        duration: Math.round(MASTER_CYCLE_MS * 0.45),
+        easing: Easing.linear,
+      })
+    );
+  }, [masterPhaseSV, introDoneSV, restartKey]);
 
   // Fixed 720pt Retina SVG canvas (2160px @3x): razor-sharp on zoom without flashes.
   // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
@@ -381,6 +398,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               key={spec.id}
               spec={spec}
               masterPhaseSV={masterPhaseSV}
+              introDoneSV={introDoneSV}
               strokeScale={strokeScale}
             />
           ))}
