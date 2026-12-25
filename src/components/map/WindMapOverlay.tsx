@@ -250,14 +250,16 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
   masterPhaseSV: SharedValue<number>;
   strokeScale: number;
 }) {
-  const gapLen = spec.length + 32;
+  // Periodic dash+gap pattern shorter than curve length: launches together at p=0
+  // on restart, then glides continuously forever with zero blank/empty moments.
+  const gapLen = Math.max(24, Math.round(spec.length * 0.65));
+  const period = spec.dashLen + gapLen;
+
   const animatedProps = useAnimatedProps(() => {
     const raw = masterPhaseSV.get() * spec.cycles;
     const p = raw - Math.floor(raw);
-    const fade = p < 0.18 ? p / 0.18 : p > 0.78 ? (1 - p) / 0.22 : 1;
     return {
-      strokeDashoffset: spec.dashLen - p * (spec.length + spec.dashLen),
-      strokeOpacity: fade * spec.baseOpacity,
+      strokeDashoffset: -p * period,
     };
   });
 
@@ -267,6 +269,7 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
       fill="none"
       stroke={spec.color}
       strokeWidth={spec.strokeWidth * strokeScale}
+      strokeOpacity={spec.baseOpacity}
       strokeLinecap="round"
       strokeDasharray={`${spec.dashLen} ${gapLen}`}
       animatedProps={animatedProps}
