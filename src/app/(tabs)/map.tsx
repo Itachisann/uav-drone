@@ -1121,18 +1121,31 @@ export default function MapScreen() {
           </>
         )}
 
-        {/* Live Weather Station / Anemometer Pin */}
+        {/* Live Weather Station / Anemometer Mini-Pin */}
         {liveStationPin && (
           <Marker
+            key={`station-${liveStationPin.latitude.toFixed(4)}-${liveStationPin.longitude.toFixed(4)}`}
             coordinate={{
               latitude: liveStationPin.latitude,
               longitude: liveStationPin.longitude,
             }}
-            title={liveStationPin.title}
-            description={liveStationPin.description}
-            pinColor="#FF9F0A"
+            anchor={{ x: 0.5, y: 0.5 }}
             zIndex={6}
-          />
+            tracksViewChanges={false}
+            onPress={() => {
+              if (hapticsEnabled) void Haptics.selectionAsync();
+              showToast(`${liveStationPin.title} · ${liveStationPin.description}`);
+            }}
+          >
+            <View style={styles.stationMiniBadge}>
+              <SymbolView
+                name="dot.radiowaves.left.and.right"
+                size={11}
+                weight="semibold"
+                tintColor="#FF9F0A"
+              />
+            </View>
+          </Marker>
         )}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
@@ -2764,6 +2777,20 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     marginTop: -1,
+  },
+  stationMiniBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(10, 15, 26, 0.84)',
+    borderWidth: 1.5,
+    borderColor: '#FF9F0A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
   },
   windMiniPill: {
     flexDirection: 'row',
