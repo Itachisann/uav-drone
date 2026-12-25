@@ -998,6 +998,82 @@ export default function MapScreen() {
           </>
         )}
 
+        {/* Subtle spatial wind mini-pins (N, E, S, W + MAX/MIN outliers) */}
+        {windVectorsEnabled &&
+          spatialWind &&
+          windZoneScreen.diameterPx >= 145 &&
+          spatialWind.sectors
+            .filter(
+              (s) =>
+                s.id !== 'center' &&
+                (s.isCardinal ||
+                  s.id === spatialWind.fastestOuterId ||
+                  s.id === spatialWind.calmestOuterId)
+            )
+            .map((sector) => {
+              const isMax = sector.id === spatialWind.fastestOuterId;
+              const isMin = sector.id === spatialWind.calmestOuterId;
+              const localColor = windSpeedToColor(sector.speedKmh);
+              const blowToDeg = (sector.directionDeg + 180) % 360;
+              const speedDisp = Math.round(convertWind(sector.speedKmh, windUnit));
+              const gustDisp = Math.round(convertWind(sector.gustKmh, windUnit));
+              const u = windUnitLabel(windUnit);
+
+              return (
+                <Marker
+                  key={`wind-mini-${sector.id}`}
+                  coordinate={sector.coordinate}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  zIndex={isMax || isMin ? 8 : 7}
+                  onPress={() => {
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                    const tag = isMax ? ' · MAX' : isMin ? ' · MIN' : '';
+                    showToast(
+                      `${sector.label}${tag}: ${speedDisp} ${u} (raffiche ${gustDisp}) · da ${degreesToCompass(sector.directionDeg)}`
+                    );
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.windMiniPill,
+                      {
+                        borderColor: isMax
+                          ? '#FF9F0A'
+                          : isMin
+                            ? '#30D158'
+                            : localColor,
+                        borderWidth: isMax || isMin ? 1.35 : 1,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        transform: [{ rotate: `${blowToDeg}deg` }],
+                      }}
+                    >
+                      <SymbolView
+                        name="arrow.up"
+                        size={9}
+                        weight="bold"
+                        tintColor={localColor}
+                      />
+                    </View>
+                    <Text style={styles.windMiniSpeed}>{speedDisp}</Text>
+                    {isMax && (
+                      <Text style={[styles.windMiniTag, styles.windMiniTagMax]}>
+                        MAX
+                      </Text>
+                    )}
+                    {isMin && (
+                      <Text style={[styles.windMiniTag, styles.windMiniTagMin]}>
+                        MIN
+                      </Text>
+                    )}
+                  </View>
+                </Marker>
+              );
+            })}
+
         {spots.map((spot) => (
           <Marker
             key={spot.id}
@@ -2481,6 +2557,42 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     marginTop: -1,
+  },
+  windMiniPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(10, 15, 26, 0.78)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  windMiniSpeed: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#F4F7FB',
+    fontVariant: ['tabular-nums'],
+  },
+  windMiniTag: {
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  windMiniTagMax: {
+    backgroundColor: 'rgba(255, 159, 10, 0.24)',
+    color: '#FFB340',
+  },
+  windMiniTagMin: {
+    backgroundColor: 'rgba(48, 209, 88, 0.22)',
+    color: '#5CE07B',
   },
   searchRouteBtn: {
     flexDirection: 'row',

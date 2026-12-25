@@ -272,6 +272,8 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
             {
               id: 'center',
               label: 'Centro',
+              coordinate: { latitude: 0, longitude: 0 },
+              isCardinal: false,
               offsetX: 0,
               offsetY: 0,
               speedKmh: windSpeedKmh,

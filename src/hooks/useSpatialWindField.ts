@@ -10,11 +10,24 @@ import {
 
 type WindAtLevel = HourlyPoint['wind'][AltitudeAGL];
 
-export type SectorId = 'center' | 'north' | 'east' | 'south' | 'west';
+export type SectorId =
+  | 'center'
+  | 'north'
+  | 'northeast'
+  | 'east'
+  | 'southeast'
+  | 'south'
+  | 'southwest'
+  | 'west'
+  | 'northwest';
 
 export interface SpatialWindSector {
   id: SectorId;
   label: string;
+  /** Exact geographic coordinate sampled for this sector */
+  coordinate: GeoPoint;
+  /** True for the 4 primary cardinal perimeter sectors (N, E, S, W) */
+  isCardinal: boolean;
   /** Normalized X offset inside the green circle [-1..1] */
   offsetX: number;
   /** Normalized Y offset inside the green circle [-1..1] */
@@ -31,6 +44,8 @@ export interface SpatialWindField {
   minSpeedKmh: number;
   maxGustKmh: number;
   worstSectorLabel: string;
+  fastestOuterId: SectorId | null;
+  calmestOuterId: SectorId | null;
   directionSpreadDeg: number;
   speedSpreadKmh: number;
   hasAnomaly: boolean;
@@ -45,18 +60,25 @@ interface OpenMeteoBatchItem {
   };
 }
 
+const DIAG = 0.56 * Math.SQRT1_2;
+
 const SECTOR_SPECS: readonly {
   id: SectorId;
   label: string;
   bearingDeg: number | null;
+  isCardinal: boolean;
   offsetX: number;
   offsetY: number;
 }[] = [
-  { id: 'center', label: 'Centro', bearingDeg: null, offsetX: 0, offsetY: 0 },
-  { id: 'north', label: 'Nord', bearingDeg: 0, offsetX: 0, offsetY: -0.52 },
-  { id: 'east', label: 'Est', bearingDeg: 90, offsetX: 0.52, offsetY: 0 },
-  { id: 'south', label: 'Sud', bearingDeg: 180, offsetX: 0, offsetY: 0.52 },
-  { id: 'west', label: 'Ovest', bearingDeg: 270, offsetX: -0.52, offsetY: 0 },
+  { id: 'center', label: 'Centro', bearingDeg: null, isCardinal: false, offsetX: 0, offsetY: 0 },
+  { id: 'north', label: 'Nord', bearingDeg: 0, isCardinal: true, offsetX: 0, offsetY: -0.56 },
+  { id: 'northeast', label: 'Nord-Est', bearingDeg: 45, isCardinal: false, offsetX: DIAG, offsetY: -DIAG },
+  { id: 'east', label: 'Est', bearingDeg: 90, isCardinal: true, offsetX: 0.56, offsetY: 0 },
+  { id: 'southeast', label: 'Sud-Est', bearingDeg: 135, isCardinal: false, offsetX: DIAG, offsetY: DIAG },
+  { id: 'south', label: 'Sud', bearingDeg: 180, isCardinal: true, offsetX: 0, offsetY: 0.56 },
+  { id: 'southwest', label: 'Sud-Ovest', bearingDeg: 225, isCardinal: false, offsetX: -DIAG, offsetY: DIAG },
+  { id: 'west', label: 'Ovest', bearingDeg: 270, isCardinal: true, offsetX: -0.56, offsetY: 0 },
+  { id: 'northwest', label: 'Nord-Ovest', bearingDeg: 315, isCardinal: false, offsetX: -DIAG, offsetY: -DIAG },
 ];
 
 function angularDiffDeg(a: number, b: number): number {
@@ -65,9 +87,9 @@ function angularDiffDeg(a: number, b: number): number {
 }
 
 /**
- * Fetches a 5-sector spatial wind field (Center, North, East, South, West) covering
- * the entire green RF circle in a SINGLE Open-Meteo batch request, then scales each
- * sector to the selected flight altitude AGL using the center's vertical wind-shear ratio.
+ * Fetches a 9-sector spatial wind field (Center + 8 compass points around the perimeter)
+ * covering the entire green RF circle in a SINGLE Open-Meteo batch request, then scales
+ * each sector to the selected flight altitude AGL using the center's vertical wind-shear ratio.
  */
 export function useSpatialWindField(
   center: GeoPoint,
@@ -86,6 +108,8 @@ export function useSpatialWindField(
     readonly {
       id: SectorId;
       label: string;
+      coordinate: GeoPoint;
+      isCardinal: boolean;
       offsetX: number;
       offsetY: number;
       speed10m: number;
@@ -93,7 +117,7 @@ export function useSpatialWindField(
       dir10m: number;
     }[]
   >({
-    queryKey: ['spatial-wind-v1', latKey, lonKey, distKey],
+    queryKey: ['spatial-wind-v2', latKey, lonKey, distKey],
     queryFn: async ({ signal }) => {
       const points = SECTOR_SPECS.map((s) =>
         s.bearingDeg == null
@@ -124,6 +148,8 @@ export function useSpatialWindField(
         return {
           id: spec.id,
           label: spec.label,
+          coordinate: points[idx],
+          isCardinal: spec.isCardinal,
           offsetX: spec.offsetX,
           offsetY: spec.offsetY,
           speed10m,
@@ -176,6 +202,8 @@ export function useSpatialWindField(
       return {
         id: s.id,
         label: s.label,
+        coordinate: s.coordinate,
+        isCardinal: s.isCardinal,
         offsetX: s.offsetX,
         offsetY: s.offsetY,
         speedKmh,
@@ -189,6 +217,10 @@ export function useSpatialWindField(
     let maxGustKmh = sectors[0].gustKmh;
     let worstSector = sectors[0];
 
+    const outerSectors = sectors.filter((s) => s.id !== 'center');
+    let fastestOuter = outerSectors[0] ?? null;
+    let calmestOuter = outerSectors[0] ?? null;
+
     for (const s of sectors) {
       if (s.speedKmh > maxSpeedKmh) maxSpeedKmh = s.speedKmh;
       if (s.speedKmh < minSpeedKmh) minSpeedKmh = s.speedKmh;
@@ -198,7 +230,35 @@ export function useSpatialWindField(
       } else if (s.gustKmh === maxGustKmh && s.speedKmh > worstSector.speedKmh) {
         worstSector = s;
       }
+      if (s.id !== 'center') {
+        if (
+          fastestOuter &&
+          (s.speedKmh > fastestOuter.speedKmh ||
+            (s.speedKmh === fastestOuter.speedKmh && s.gustKmh > fastestOuter.gustKmh))
+        ) {
+          fastestOuter = s;
+        }
+        if (
+          calmestOuter &&
+          (s.speedKmh < calmestOuter.speedKmh ||
+            (s.speedKmh === calmestOuter.speedKmh && s.gustKmh < calmestOuter.gustKmh))
+        ) {
+          calmestOuter = s;
+        }
+      }
     }
+
+    const outerSpread =
+      fastestOuter && calmestOuter
+        ? fastestOuter.speedKmh - calmestOuter.speedKmh
+        : 0;
+    const hasDistinctExtremes =
+      fastestOuter != null &&
+      calmestOuter != null &&
+      fastestOuter.id !== calmestOuter.id &&
+      outerSpread >= 2;
+    const fastestOuterId = hasDistinctExtremes ? fastestOuter.id : null;
+    const calmestOuterId = hasDistinctExtremes ? calmestOuter.id : null;
 
     let directionSpreadDeg = 0;
     for (let i = 0; i < sectors.length; i++) {
@@ -232,6 +292,8 @@ export function useSpatialWindField(
       minSpeedKmh,
       maxGustKmh,
       worstSectorLabel: worstSector.label,
+      fastestOuterId,
+      calmestOuterId,
       directionSpreadDeg,
       speedSpreadKmh,
       hasAnomaly,
