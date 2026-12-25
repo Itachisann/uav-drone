@@ -1307,19 +1307,19 @@ export default function MapScreen() {
                                   size={11}
                                   tintColor={routeColor}
                                 />
-                                <Text style={styles.tileLabel}>Stima A+R</Text>
+                                <Text style={styles.tileLabel}>Batteria A+R</Text>
                               </View>
                               <Text
                                 style={[styles.tileValue, { color: routeColor }]}
                                 numberOfLines={1}
                               >
                                 {routeAnalysis.roundTripBatteryPct != null
-                                  ? `~${routeAnalysis.roundTripBatteryPct}% batt.`
+                                  ? `-${routeAnalysis.roundTripBatteryPct}% · ${routeAnalysis.roundTripMin} min`
                                   : 'N/D'}
                               </Text>
                               <Text style={styles.tileSub} numberOfLines={1}>
-                                {routeAnalysis.roundTripMin != null
-                                  ? `${routeAnalysis.roundTripMin} min · RTH ≥${routeAnalysis.minReturnBatteryPct ?? 25}%`
+                                {routeAnalysis.remainingBatteryAtHomePct != null
+                                  ? `Rientri col ~${routeAnalysis.remainingBatteryAtHomePct}%`
                                   : 'Fuori portata'}
                               </Text>
                             </View>
@@ -1377,7 +1377,7 @@ export default function MapScreen() {
                               {formatKm(rthEnvelope.downwindRangeM)}
                             </Text>
                             <Text style={styles.tileSub} numberOfLines={1}>
-                              Contro / a favore
+                              Max andata con rientro
                             </Text>
                           </View>
                         )}

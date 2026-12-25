@@ -45,6 +45,8 @@ export interface RouteWindAnalysis {
   roundTripMin: number | null;
   /** Estimated battery percentage required for round-trip (0..100+), null if unable */
   roundTripBatteryPct: number | null;
+  /** Estimated battery % remaining upon landing back at Home (assuming 100% takeoff), null if unable */
+  remainingBatteryAtHomePct: number | null;
   /** Minimum battery % recommended at Point B before starting return */
   minReturnBatteryPct: number | null;
   /** Overall route feasibility status */
@@ -164,6 +166,11 @@ export function computeRouteWindAnalysis(
       ? Math.round((roundTripMin / cruiseEnduranceMin) * 100)
       : null;
 
+  const remainingBatteryAtHomePct =
+    roundTripBatteryPct != null
+      ? Math.max(0, 100 - roundTripBatteryPct)
+      : null;
+
   // Recommended minimum battery at point B = return leg drain + 20% RTH safety reserve
   const minReturnBatteryPct =
     returnMin != null
@@ -176,26 +183,26 @@ export function computeRouteWindAnalysis(
   if (groundSpeedReturnKmh <= 0 || groundSpeedOutKmh <= 0) {
     status = 'NO_GO';
     advice =
-      'Vento in quota troppo forte rispetto alla velocità di crociera del drone su questa tratta.';
+      'Vento in quota troppo forte: il drone non riuscirebbe a rientrare su questa tratta.';
   } else if (roundTripBatteryPct != null && roundTripBatteryPct > 78) {
     status = 'NO_GO';
-    advice = `Tratta troppo lunga: A+R richiede ~${roundTripBatteryPct}% di batteria (margine RTH insufficiente).`;
+    advice = `Troppo lontano: andata e ritorno consumano ~${roundTripBatteryPct}% di batteria, non basta per rientrare in sicurezza.`;
   } else if (headwindReturnKmh >= 15 && headwindOutKmh <= -10) {
     status = 'CAUTION';
-    advice = `Attenzione: andata in coda, ma ritorno controvento (${Math.round(headwindReturnKmh)} km/h). Rientra entro il ${minReturnBatteryPct ?? 35}% di batteria.`;
+    advice = `Attenzione: vai col vento a favore, ma al ritorno è controvento (${Math.round(headwindReturnKmh)} km/h). Torna indietro dal punto B prima di scendere sotto il ${minReturnBatteryPct ?? 35}%.`;
   } else if (
     (roundTripBatteryPct != null && roundTripBatteryPct >= 55) ||
     crosswindKmh >= 20 ||
     headwindReturnKmh >= 20
   ) {
     status = 'CAUTION';
-    advice = `Rotta impegnativa: A+R ~${roundTripMin} min (~${roundTripBatteryPct}% batt.), rientra almeno al ${minReturnBatteryPct ?? 30}%.`;
+    advice = `Tratta impegnativa: partendo al 100% rientri col ~${remainingBatteryAtHomePct ?? 0}%. Lascia il punto B prima di scendere sotto il ${minReturnBatteryPct ?? 35}%.`;
   } else if (headwindOutKmh >= 10) {
     status = 'GO';
-    advice = `Andata controvento (${Math.round(headwindOutKmh)} km/h), ritorno agevolato in coda. A+R ~${roundTripMin} min (~${roundTripBatteryPct}% batt.).`;
+    advice = `Andata controvento (${Math.round(headwindOutKmh)} km/h), ritorno agevolato. Lascia il punto B prima del ${minReturnBatteryPct ?? 30}% per rientrare con riserva.`;
   } else {
     status = 'GO';
-    advice = `Rotta regolare: A+R ~${roundTripMin} min (~${roundTripBatteryPct}% batteria, riserva RTH sicura).`;
+    advice = `Partendo al 100% torni a casa col ~${remainingBatteryAtHomePct ?? 0}%. Lascia il punto B prima del ${minReturnBatteryPct ?? 30}% per tenere il 20% di riserva.`;
   }
 
   return {
@@ -213,6 +220,7 @@ export function computeRouteWindAnalysis(
     returnMin,
     roundTripMin,
     roundTripBatteryPct,
+    remainingBatteryAtHomePct,
     minReturnBatteryPct,
     status,
     advice,
