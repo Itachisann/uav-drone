@@ -1077,7 +1077,7 @@ export default function MapScreen() {
                   <View style={styles.sheetGrabber} />
                 </Pressable>
 
-                {/* Row 1: Spot header + Flight verdict/altitude (+ optional active route distance chip) */}
+                {/* Row 1: Spot header + Flight verdict/altitude */}
                 <View style={styles.sheetHeader}>
                   <Pressable
                     onPress={toggleSheetExpanded}
@@ -1095,34 +1095,6 @@ export default function MapScreen() {
                         : formatCoords(activeLocation, 4)}
                     </Text>
                   </Pressable>
-
-                  {routeAnalysis && (
-                    <Pressable
-                      onPress={handleClearRoute}
-                      style={[
-                        styles.routeChip,
-                        {
-                          borderColor: STATUS_COLORS[routeAnalysis.status].solid,
-                          backgroundColor: STATUS_COLORS[routeAnalysis.status].soft,
-                        },
-                      ]}
-                      accessibilityLabel="Rimuovi rotta punto B"
-                    >
-                      <Text
-                        style={[
-                          styles.routeChipText,
-                          { color: STATUS_COLORS[routeAnalysis.status].solid },
-                        ]}
-                      >
-                        {formatKm(routeAnalysis.distanceM)}
-                      </Text>
-                      <SymbolView
-                        name="xmark"
-                        size={10}
-                        tintColor={STATUS_COLORS[routeAnalysis.status].solid}
-                      />
-                    </Pressable>
-                  )}
                 </View>
 
                 {/* Always-mounted expandable body driven smoothly 1:1 at 120fps */}
@@ -1186,7 +1158,7 @@ export default function MapScreen() {
                                       : '#30D158'
                                   }
                                 />
-                                <Text style={styles.tileLabel}>Andata (A→B)</Text>
+                                <Text style={styles.tileLabel}>Andata</Text>
                               </View>
                               <Text style={styles.tileValue} numberOfLines={1}>
                                 {fmtWindComp(routeAnalysis.headwindOutKmh)}
@@ -1211,7 +1183,7 @@ export default function MapScreen() {
                                         : '#30D158'
                                   }
                                 />
-                                <Text style={styles.tileLabel}>Ritorno (B→A)</Text>
+                                <Text style={styles.tileLabel}>Ritorno</Text>
                               </View>
                               <Text style={styles.tileValue} numberOfLines={1}>
                                 {fmtWindComp(routeAnalysis.headwindReturnKmh)}
@@ -2226,20 +2198,6 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     marginTop: -1,
-  },
-  routeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  routeChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
   },
   routeBox: {
     gap: 7,
