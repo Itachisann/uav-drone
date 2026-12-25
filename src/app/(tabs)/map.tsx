@@ -1909,7 +1909,7 @@ export default function MapScreen() {
                               <SymbolView
                                 name="cloud.rain.fill"
                                 size={12}
-                                tintColor="#0A84FF"
+                                tintColor="#54B4FF"
                               />
                               <Text style={styles.tileLabel}>PIOGGIA</Text>
                             </View>
