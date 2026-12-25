@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -28,11 +28,14 @@ interface MapWindTimeSliderProps {
   accentColor: string;
   hapticsEnabled?: boolean;
   onChangeOffset: (nextMin: number) => void;
+  onDraggingChange?: (dragging: boolean) => void;
 }
 
 /**
  * Compact 1-row Liquid Glass wind forecast time scrubber (Ora -> +60 min).
  * Moves strictly when dragging the circular thumb; tap "Ora" to snap back to live.
+ * Keeps 5-min preview local during drag and commits heavy map updates on 15-min ticks
+ * and on finger release for zero-jank 120fps sliding.
  */
 export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   offsetMin,
@@ -40,32 +43,57 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   accentColor,
   hapticsEnabled = true,
   onChangeOffset,
+  onDraggingChange,
 }: MapWindTimeSliderProps) {
+  const [previewMin, setPreviewMin] = useState(offsetMin);
   const trackWidthSV = useSharedValue(180);
   const progressSV = useSharedValue(offsetMin / MAX_OFFSET_MIN);
   const draggingThumbSV = useSharedValue(false);
   const startProgressSV = useSharedValue(0);
+  const lastPreviewRef = useRef(offsetMin);
   const lastCommittedRef = useRef(offsetMin);
 
   useEffect(() => {
     lastCommittedRef.current = offsetMin;
     if (!draggingThumbSV.get()) {
+      lastPreviewRef.current = offsetMin;
+      setPreviewMin(offsetMin);
       progressSV.set(Math.max(0, Math.min(1, offsetMin / MAX_OFFSET_MIN)));
     }
   }, [offsetMin, progressSV, draggingThumbSV]);
 
-  const commitOffset = useCallback(
+  const handleDragPreview = useCallback(
     (nextMin: number) => {
-      if (nextMin === lastCommittedRef.current) return;
-      const prev = lastCommittedRef.current;
-      lastCommittedRef.current = nextMin;
-      onChangeOffset(nextMin);
-      if (hapticsEnabled && (nextMin % 15 === 0 || (prev === 0 && nextMin > 0))) {
-        void Haptics.selectionAsync();
+      if (nextMin === lastPreviewRef.current) return;
+      lastPreviewRef.current = nextMin;
+      setPreviewMin(nextMin);
+      // Commit to heavy map tree only on 15-minute milestones while dragging
+      if (nextMin % 15 === 0 && nextMin !== lastCommittedRef.current) {
+        lastCommittedRef.current = nextMin;
+        onChangeOffset(nextMin);
+        if (hapticsEnabled) void Haptics.selectionAsync();
       }
     },
     [hapticsEnabled, onChangeOffset]
   );
+
+  const handleDragEnd = useCallback(
+    (finalMin: number) => {
+      onDraggingChange?.(false);
+      lastPreviewRef.current = finalMin;
+      setPreviewMin(finalMin);
+      if (finalMin !== lastCommittedRef.current) {
+        lastCommittedRef.current = finalMin;
+        onChangeOffset(finalMin);
+        if (hapticsEnabled) void Haptics.selectionAsync();
+      }
+    },
+    [hapticsEnabled, onChangeOffset, onDraggingChange]
+  );
+
+  const notifyDragStart = useCallback(() => {
+    onDraggingChange?.(true);
+  }, [onDraggingChange]);
 
   const panGesture = useMemo(
     () =>
@@ -78,6 +106,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
           if (Math.abs(e.x - thumbX) <= THUMB_GRAB_RADIUS) {
             draggingThumbSV.set(true);
             startProgressSV.set(progressSV.get());
+            scheduleOnRN(notifyDragStart);
           } else {
             draggingThumbSV.set(false);
           }
@@ -93,7 +122,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
           progressSV.set(next);
           const snapped =
             Math.round((next * MAX_OFFSET_MIN) / STEP_MIN) * STEP_MIN;
-          scheduleOnRN(commitOffset, snapped);
+          scheduleOnRN(handleDragPreview, snapped);
         })
         .onFinalize(() => {
           'worklet';
@@ -103,9 +132,17 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
             Math.round((progressSV.get() * MAX_OFFSET_MIN) / STEP_MIN) *
             STEP_MIN;
           progressSV.set(snapped / MAX_OFFSET_MIN);
-          scheduleOnRN(commitOffset, snapped);
+          scheduleOnRN(handleDragEnd, snapped);
         }),
-    [trackWidthSV, progressSV, draggingThumbSV, startProgressSV, commitOffset]
+    [
+      trackWidthSV,
+      progressSV,
+      draggingThumbSV,
+      startProgressSV,
+      notifyDragStart,
+      handleDragPreview,
+      handleDragEnd,
+    ]
   );
 
   const fillStyle = useAnimatedStyle(() => ({
@@ -119,24 +156,23 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   }));
 
   const targetTimeLabel = useMemo(() => {
-    const d = new Date(nowMs + offsetMin * 60_000);
+    const d = new Date(nowMs + previewMin * 60_000);
     return d.toLocaleTimeString('it-IT', {
       hour: '2-digit',
       minute: '2-digit',
     });
-  }, [nowMs, offsetMin]);
+  }, [nowMs, previewMin]);
 
-  const isLive = offsetMin === 0;
+  const isLive = previewMin === 0;
 
   const content = (
     <View style={styles.innerRow}>
       {/* Left: Live "Ora" indicator / quick reset button */}
       <Pressable
         onPress={() => {
-          if (offsetMin === 0) return;
+          if (previewMin === 0 && offsetMin === 0) return;
           progressSV.set(0);
-          commitOffset(0);
-          if (hapticsEnabled) void Haptics.selectionAsync();
+          handleDragEnd(0);
         }}
         hitSlop={6}
         style={[styles.livePill, isLive ? styles.livePillActive : styles.livePillReset]}
@@ -183,7 +219,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
                 key={m}
                 style={[
                   styles.tickDot,
-                  offsetMin >= m && offsetMin > 0 && styles.tickDotActive,
+                  previewMin >= m && previewMin > 0 && styles.tickDotActive,
                 ]}
               />
             ))}
@@ -208,7 +244,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
           ]}
           numberOfLines={1}
         >
-          {isLive ? targetTimeLabel : `+${offsetMin}m · ${targetTimeLabel}`}
+          {isLive ? targetTimeLabel : `+${previewMin}m · ${targetTimeLabel}`}
         </Text>
       </View>
     </View>

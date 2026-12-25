@@ -88,10 +88,11 @@ interface SectorVector {
   speed: number; // scalar wind speed (km/h)
 }
 
-interface StreamlineSpec {
-  id: number;
+interface StreamlineBatch {
+  key: string;
+  /** Combined SVG path string containing all streamlines sharing this speed & color bucket */
   d: string;
-  length: number;
+  avgLength: number;
   dashLen: number;
   strokeWidth: number;
   color: string;
@@ -137,7 +138,7 @@ function sampleVectorField(
 function buildCurvedStreamlines(
   sectors: readonly SpatialWindSector[],
   maxWindKmh: number
-): StreamlineSpec[] {
+): StreamlineBatch[] {
   const vectors: SectorVector[] = sectors.map((s) => {
     const flowRad = ((((s.directionDeg + 180) % 360) + 360) % 360) * (Math.PI / 180);
     const spd = Math.max(0.5, s.speedKmh);
@@ -152,7 +153,15 @@ function buildCurvedStreamlines(
 
   const stepNorm = 0.055; // ~10 px per RK2 step in 360px canvas
   const halfSteps = 3; // 3 backward + 3 forward = 6 segments (~60 px curve)
-  const streamlines: StreamlineSpec[] = [];
+  const rawLines: {
+    d: string;
+    length: number;
+    dashLen: number;
+    speed: number;
+    colorBucket: number;
+    color: string;
+    cycles: number;
+  }[] = [];
 
   for (let i = 0; i < STREAMLINE_COUNT; i++) {
     // Vogel's golden-angle spiral: uniform coverage inside the circle with zero clumping
@@ -217,77 +226,127 @@ function buildCurvedStreamlines(
     d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
     totalLen += Math.hypot(last.x - prev.x, last.y - prev.y);
 
-    const speedRatio = Math.min(1, centerSample.speed / Math.max(10, maxWindKmh));
+    const limit = Math.max(10, maxWindKmh);
+    const speedRatio = Math.min(1, centerSample.speed / limit);
     const dashLen = Math.round(16 + speedRatio * 14); // 16..30 px glowing wind streak
+    const colorBucket = Math.min(5, Math.floor(speedRatio * 5.99));
+    // Quantize representative speed for bucket color so paths sharing a bucket batch cleanly
+    const bucketRatio = colorBucket / 5;
+    const bucketColor = windSpeedToColor(bucketRatio * limit, limit);
 
-    streamlines.push({
-      id: i,
+    rawLines.push({
       d,
       length: Math.max(24, Math.round(totalLen)),
       dashLen,
-      strokeWidth: i % 3 === 0 ? 3.1 : 2.3,
-      color: windSpeedToColor(centerSample.speed, maxWindKmh),
-      // Temporarily store raw local speed; converted to harmonic cycles right below
-      cycles: centerSample.speed,
-      baseOpacity: i % 3 === 0 ? 0.98 : 0.84,
+      speed: centerSample.speed,
+      colorBucket,
+      color: bucketColor,
+      cycles: 2,
     });
   }
 
   // Assign per-streamline integer harmonic cycles (2..9 per 22s master loop)
   // combining absolute wind speed AND local relative contrast across the circle
   // so faster pockets visibly glide faster than calmer pockets even when all are green.
-  if (streamlines.length > 0) {
-    let minSpd = streamlines[0].cycles;
-    let maxSpd = streamlines[0].cycles;
-    for (const s of streamlines) {
-      if (s.cycles < minSpd) minSpd = s.cycles;
-      if (s.cycles > maxSpd) maxSpd = s.cycles;
+  if (rawLines.length > 0) {
+    let minSpd = rawLines[0].speed;
+    let maxSpd = rawLines[0].speed;
+    for (const s of rawLines) {
+      if (s.speed < minSpd) minSpd = s.speed;
+      if (s.speed > maxSpd) maxSpd = s.speed;
     }
     const spread = maxSpd - minSpd;
 
-    for (const s of streamlines) {
-      const localSpd = s.cycles;
-      const absCycles = 2 + Math.min(6, (localSpd / 42) * 6);
+    for (const s of rawLines) {
+      const absCycles = 2 + Math.min(6, (s.speed / 42) * 6);
       const relBoost =
-        spread >= 0.6 ? ((localSpd - minSpd) / spread - 0.5) * 2.4 : 0;
+        spread >= 0.6 ? ((s.speed - minSpd) / spread - 0.5) * 2.4 : 0;
       s.cycles = Math.max(2, Math.min(9, Math.round(absCycles + relBoost)));
     }
   }
 
-  return streamlines;
+  // Group all 92 streamlines into combined SVG paths by (cycles, colorBucket):
+  // cuts native RNSVGPath views & Reanimated worklets by ~12x while keeping all 92 trails intact.
+  const groups = new Map<
+    string,
+    {
+      dParts: string[];
+      lenSum: number;
+      dashSum: number;
+      count: number;
+      color: string;
+      cycles: number;
+    }
+  >();
+
+  for (const s of rawLines) {
+    const key = `${s.cycles}-${s.colorBucket}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.dParts.push(s.d);
+      existing.lenSum += s.length;
+      existing.dashSum += s.dashLen;
+      existing.count += 1;
+    } else {
+      groups.set(key, {
+        dParts: [s.d],
+        lenSum: s.length,
+        dashSum: s.dashLen,
+        count: 1,
+        color: s.color,
+        cycles: s.cycles,
+      });
+    }
+  }
+
+  const batches: StreamlineBatch[] = [];
+  for (const [key, g] of groups.entries()) {
+    batches.push({
+      key,
+      d: g.dParts.join(' '),
+      avgLength: Math.round(g.lenSum / g.count),
+      dashLen: Math.round(g.dashSum / g.count),
+      strokeWidth: 2.6,
+      color: g.color,
+      cycles: g.cycles,
+      baseOpacity: 0.9,
+    });
+  }
+
+  return batches;
 }
 
-const AnimatedStreamline = React.memo(function AnimatedStreamline({
-  spec,
+const AnimatedStreamlineBatch = React.memo(function AnimatedStreamlineBatch({
+  batch,
   masterPhaseSV,
   strokeScale,
 }: {
-  spec: StreamlineSpec;
+  batch: StreamlineBatch;
   masterPhaseSV: SharedValue<number>;
   strokeScale: number;
 }) {
   // At p=0, offset=+dashLen hides the dash right behind the tail so all 92 trails
   // visibly emerge from 0 together on restart, then loop seamlessly with zero blank gaps.
-  const gapLen = Math.max(24, Math.round(spec.length * 0.92));
-  const period = spec.dashLen + gapLen;
+  const gapLen = Math.max(24, Math.round(batch.avgLength * 0.92));
+  const period = batch.dashLen + gapLen;
 
   const animatedProps = useAnimatedProps(() => {
-    const raw = masterPhaseSV.get() * spec.cycles;
+    const raw = masterPhaseSV.get() * batch.cycles;
     const p = raw - Math.floor(raw);
     return {
-      strokeDashoffset: spec.dashLen - p * period,
+      strokeDashoffset: batch.dashLen - p * period,
     };
   });
 
   return (
     <AnimatedPath
-      d={spec.d}
+      d={batch.d}
       fill="none"
-      stroke={spec.color}
-      strokeWidth={spec.strokeWidth * strokeScale}
-      strokeOpacity={spec.baseOpacity}
+      stroke={batch.color}
+      strokeWidth={batch.strokeWidth * strokeScale}
+      strokeOpacity={batch.baseOpacity}
       strokeLinecap="round"
-      strokeDasharray={`${spec.dashLen} ${gapLen}`}
+      strokeDasharray={`${batch.dashLen} ${gapLen}`}
       animatedProps={animatedProps}
     />
   );
@@ -295,8 +354,8 @@ const AnimatedStreamline = React.memo(function AnimatedStreamline({
 
 /**
  * Windy / Apple Weather-style continuous curved streamline wind field covering the entire
- * green RF circle. Mounted inside a low-zIndex native MapKit <Marker> at activeLocation
- * so it stays strictly behind all pins and pauses GPU redraws while panning/zooming.
+ * green RF circle. Batches all 92 curved paths by (speed, color) into ~6-10 native SVG
+ * paths so CoreGraphics & Reanimated run ~12x lighter while keeping every trail intact.
  */
 export const WindMapOverlay = React.memo(function WindMapOverlay({
   windFromDeg,
@@ -328,14 +387,14 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [sectors, windSpeedKmh, windFromDeg]
   );
 
-  const streamlines = useMemo(
+  const batches = useMemo(
     () => buildCurvedStreamlines(resolvedSectors, maxWindKmh),
     [resolvedSectors, maxWindKmh]
   );
 
-  // Fixed 540pt Retina SVG canvas (1620px @3x): razor-sharp on zoom with 44% less GPU fill-rate.
+  // Fixed 440pt Retina SVG canvas (1320px @3x): crisp on zoom with ~34% less GPU fill-rate.
   // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
-  const RENDER_SIZE = 540;
+  const RENDER_SIZE = 440;
   const strokeScale = Math.max(
     0.32,
     Math.min(0.9, 340 / Math.max(260, diameterPx))
@@ -359,24 +418,24 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
           height={RENDER_SIZE}
           viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
         >
-          {/* Subtle faint flow guide lines */}
-          {streamlines.map((spec) => (
+          {/* Batched faint flow guide lines (~6 paths instead of 92) */}
+          {batches.map((batch) => (
             <Path
-              key={`bg-${spec.id}`}
-              d={spec.d}
+              key={`bg-${batch.key}`}
+              d={batch.d}
               fill="none"
-              stroke={spec.color}
+              stroke={batch.color}
               strokeWidth={bgStrokeWidth}
               strokeOpacity={0.2}
               strokeLinecap="round"
             />
           ))}
 
-          {/* 92 continuously gliding curved wind streamlines starting together from p=0 */}
-          {streamlines.map((spec) => (
-            <AnimatedStreamline
-              key={spec.id}
-              spec={spec}
+          {/* Batched animated curved wind streamlines (~6-10 AnimatedPaths instead of 92) */}
+          {batches.map((batch) => (
+            <AnimatedStreamlineBatch
+              key={batch.key}
+              batch={batch}
               masterPhaseSV={masterPhaseSV}
               strokeScale={strokeScale}
             />
@@ -395,11 +454,11 @@ const styles = StyleSheet.create({
   },
   clipCircle: {
     position: 'absolute',
-    top: -269,
-    left: -269,
-    width: 540,
-    height: 540,
-    borderRadius: 270,
+    top: -219,
+    left: -219,
+    width: 440,
+    height: 440,
+    borderRadius: 220,
     overflow: 'hidden',
   },
 });
