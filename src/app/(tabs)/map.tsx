@@ -386,16 +386,45 @@ export default function MapScreen() {
     setTimeout(() => setToast(null), 2600);
   };
 
-  const animateTo = (lat: number, lon: number, delta = 0.055) => {
-    const nextRegion: Region = {
-      latitude: lat,
-      longitude: lon,
-      latitudeDelta: delta,
-      longitudeDelta: delta,
-    };
-    setMapRegion(nextRegion);
-    mapRef.current?.animateToRegion(nextRegion, 450);
-  };
+  const windGestureOpacitySV = useSharedValue(1);
+  const isMapMovingRef = useRef(false);
+  const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncWindProjectionRef = useRef<(shouldRestart?: boolean) => void>(() => {});
+
+  const beginWindCameraTransition = useCallback(
+    (restoreAfterMs = 550) => {
+      if (!windVectorsEnabled) return;
+      if (!isMapMovingRef.current) {
+        isMapMovingRef.current = true;
+        windGestureOpacitySV.set(
+          withTiming(0, { duration: 80, easing: Easing.out(Easing.quad) })
+        );
+      }
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+      gestureRestoreTimerRef.current = setTimeout(() => {
+        isMapMovingRef.current = false;
+        syncWindProjectionRef.current(true);
+      }, restoreAfterMs);
+    },
+    [windVectorsEnabled, windGestureOpacitySV]
+  );
+
+  const animateTo = useCallback(
+    (lat: number, lon: number, delta = 0.055) => {
+      const nextRegion: Region = {
+        latitude: lat,
+        longitude: lon,
+        latitudeDelta: delta,
+        longitudeDelta: delta,
+      };
+      beginWindCameraTransition(550);
+      setMapRegion(nextRegion);
+      mapRef.current?.animateToRegion(nextRegion, 450);
+    },
+    [beginWindCameraTransition]
+  );
 
   // Automatically fly map camera when user picks a new location from Search or Home
   useEffect(() => {
@@ -404,7 +433,7 @@ export default function MapScreen() {
       animateTo(activeLocation.latitude, activeLocation.longitude);
     }
     lastCameraKeyRef.current = key;
-  }, [activeLocation.latitude, activeLocation.longitude]);
+  }, [activeLocation.latitude, activeLocation.longitude, animateTo]);
 
   const handleSelectCoord = async (
     latitude: number,
@@ -444,6 +473,7 @@ export default function MapScreen() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      beginWindCameraTransition(550);
       mapRef.current?.animateCamera(
         {
           center: {
@@ -558,6 +588,7 @@ export default function MapScreen() {
 
     const timer = setTimeout(() => {
       expandBottomSheet();
+      beginWindCameraTransition(550);
       mapRef.current?.fitToCoordinates(
         [
           { latitude: activeLocation.latitude, longitude: activeLocation.longitude },
@@ -570,7 +601,13 @@ export default function MapScreen() {
       );
     }, 180);
     return () => clearTimeout(timer);
-  }, [routeTarget, activeLocation.latitude, activeLocation.longitude, expandBottomSheet]);
+  }, [
+    routeTarget,
+    activeLocation.latitude,
+    activeLocation.longitude,
+    expandBottomSheet,
+    beginWindCameraTransition,
+  ]);
 
   const handleSaveSpot = () => {
     const trimmed = spotName.trim();
@@ -699,11 +736,8 @@ export default function MapScreen() {
   } | null>(null);
 
   const windDiameterPxSV = useSharedValue(280);
-  const windGestureOpacitySV = useSharedValue(1);
   const [windRestartKey, setWindRestartKey] = useState(0);
   const mapRegionRef = useRef<Region>(mapRegion);
-  const isMapMovingRef = useRef(false);
-  const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
   const projectWindDiameterPx = useCallback(
@@ -779,26 +813,17 @@ export default function MapScreen() {
     ]
   );
 
+  useEffect(() => {
+    syncWindProjectionRef.current = syncWindProjection;
+  }, [syncWindProjection]);
+
   // Fade out wind trails during any pan / zoom gesture, then restart from 0 when stationary
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
-      if (!windVectorsEnabled) return;
-      if (!isMapMovingRef.current) {
-        isMapMovingRef.current = true;
-        windGestureOpacitySV.set(
-          withTiming(0, { duration: 80, easing: Easing.out(Easing.quad) })
-        );
-      }
-      if (gestureRestoreTimerRef.current) {
-        clearTimeout(gestureRestoreTimerRef.current);
-      }
-      gestureRestoreTimerRef.current = setTimeout(() => {
-        isMapMovingRef.current = false;
-        syncWindProjection(true);
-      }, 450);
+      beginWindCameraTransition(450);
     },
-    [windVectorsEnabled, windGestureOpacitySV, syncWindProjection]
+    [beginWindCameraTransition]
   );
 
   const handleMapRegionChangeComplete = useCallback(
