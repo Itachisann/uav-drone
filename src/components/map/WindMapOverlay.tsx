@@ -85,6 +85,7 @@ interface SectorVector {
   y: number; // normalized [-1..1]
   u: number; // km/h East (+x)
   v: number; // km/h South (+y in SVG coords)
+  speed: number; // scalar wind speed (km/h)
 }
 
 interface StreamlineSpec {
@@ -100,19 +101,20 @@ interface StreamlineSpec {
 }
 
 /**
- * Smooth Inverse-Distance-Weighted (IDW) 2D wind vector field across the unit circle.
- * Guarantees a single continuous flow direction at every point with zero overlapping seams
- * and natural curvature whenever wind shifts between sectors.
+ * Smooth Inverse-Distance-Weighted (IDW) 2D wind field across the unit circle.
+ * Interpolates vector direction (u, v) and scalar speed separately so opposing
+ * mountain/valley wind directions never cancel out local wind speed magnitudes.
  */
 function sampleVectorField(
   nx: number,
   ny: number,
   vectors: readonly SectorVector[]
-): { u: number; v: number; speed: number } {
-  const eps = 0.14;
+): { u: number; v: number; dirMag: number; speed: number } {
+  const eps = 0.035;
   let sumW = 0;
   let sumU = 0;
   let sumV = 0;
+  let sumSpd = 0;
 
   for (let i = 0; i < vectors.length; i++) {
     const sv = vectors[i];
@@ -122,12 +124,14 @@ function sampleVectorField(
     sumW += w;
     sumU += w * sv.u;
     sumV += w * sv.v;
+    sumSpd += w * sv.speed;
   }
 
   const u = sumW > 0 ? sumU / sumW : 0;
   const v = sumW > 0 ? sumV / sumW : -1;
-  const speed = Math.hypot(u, v);
-  return { u, v, speed };
+  const dirMag = Math.hypot(u, v);
+  const speed = sumW > 0 ? sumSpd / sumW : dirMag;
+  return { u, v, dirMag, speed };
 }
 
 function buildCurvedStreamlines(
@@ -142,6 +146,7 @@ function buildCurvedStreamlines(
       y: s.offsetY,
       u: spd * Math.sin(flowRad),
       v: -spd * Math.cos(flowRad),
+      speed: s.speedKmh,
     };
   });
 
@@ -164,13 +169,13 @@ function buildCurvedStreamlines(
     let by = seedY;
     for (let s = 0; s < halfSteps; s++) {
       const v1 = sampleVectorField(bx, by, vectors);
-      if (v1.speed < 0.05) break;
-      const mx = bx - (v1.u / v1.speed) * (stepNorm * 0.5);
-      const my = by - (v1.v / v1.speed) * (stepNorm * 0.5);
+      if (v1.dirMag < 0.05) break;
+      const mx = bx - (v1.u / v1.dirMag) * (stepNorm * 0.5);
+      const my = by - (v1.v / v1.dirMag) * (stepNorm * 0.5);
       const v2 = sampleVectorField(mx, my, vectors);
-      if (v2.speed < 0.05) break;
-      bx -= (v2.u / v2.speed) * stepNorm;
-      by -= (v2.v / v2.speed) * stepNorm;
+      if (v2.dirMag < 0.05) break;
+      bx -= (v2.u / v2.dirMag) * stepNorm;
+      by -= (v2.v / v2.dirMag) * stepNorm;
       backPts.push({ x: bx, y: by });
     }
     backPts.reverse();
@@ -181,13 +186,13 @@ function buildCurvedStreamlines(
     let fy = seedY;
     for (let s = 0; s < halfSteps; s++) {
       const v1 = sampleVectorField(fx, fy, vectors);
-      if (v1.speed < 0.05) break;
-      const mx = fx + (v1.u / v1.speed) * (stepNorm * 0.5);
-      const my = fy + (v1.v / v1.speed) * (stepNorm * 0.5);
+      if (v1.dirMag < 0.05) break;
+      const mx = fx + (v1.u / v1.dirMag) * (stepNorm * 0.5);
+      const my = fy + (v1.v / v1.dirMag) * (stepNorm * 0.5);
       const v2 = sampleVectorField(mx, my, vectors);
-      if (v2.speed < 0.05) break;
-      fx += (v2.u / v2.speed) * stepNorm;
-      fy += (v2.v / v2.speed) * stepNorm;
+      if (v2.dirMag < 0.05) break;
+      fx += (v2.u / v2.dirMag) * stepNorm;
+      fy += (v2.v / v2.dirMag) * stepNorm;
       fwdPts.push({ x: fx, y: fy });
     }
 

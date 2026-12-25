@@ -193,6 +193,28 @@ export function useSpatialWindField(
         : 0;
 
     const sectors: SpatialWindSector[] = rawSectors.map((s) => {
+      if (s.id === 'center' && centerWindAtAlt?.speedKmh != null) {
+        const speedKmh = Math.round(centerWindAtAlt.speedKmh * 10) / 10;
+        const gustKmh = Math.max(
+          speedKmh,
+          Math.round((centerWindAtAlt.gustKmh ?? speedKmh) * 10) / 10
+        );
+        const directionDeg =
+          centerWindAtAlt.directionDeg != null
+            ? ((centerWindAtAlt.directionDeg % 360) + 360) % 360
+            : (((s.dir10m + dirShiftDeg) % 360) + 360) % 360;
+        return {
+          id: s.id,
+          label: s.label,
+          coordinate: s.coordinate,
+          isCardinal: s.isCardinal,
+          offsetX: s.offsetX,
+          offsetY: s.offsetY,
+          speedKmh,
+          gustKmh,
+          directionDeg,
+        };
+      }
       const speedKmh = Math.round(s.speed10m * speedShearRatio * 10) / 10;
       const gustKmh = Math.max(
         speedKmh,
