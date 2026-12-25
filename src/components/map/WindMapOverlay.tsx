@@ -30,8 +30,6 @@ interface WindMapOverlayProps {
   centerYSV: SharedValue<number>;
   /** Live screen-space diameter matching the green RF circle (px) */
   diameterPxSV: SharedValue<number>;
-  /** Smooth Apple Weather-style opacity (fades out while panning/zooming, fades in when locked) */
-  gestureOpacitySV: SharedValue<number>;
 }
 
 // Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (46+)
@@ -46,7 +44,7 @@ const WIND_COLOR_STOPS: readonly {
   { kmh: 46, rgb: [255, 69, 58] },
 ];
 
-export function windSpeedToColor(windSpeedKmh: number): string {
+function windSpeedToRgb(windSpeedKmh: number): readonly [number, number, number] {
   const speed = Math.max(0, windSpeedKmh);
   for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
     const a = WIND_COLOR_STOPS[i];
@@ -56,11 +54,21 @@ export function windSpeedToColor(windSpeedKmh: number): string {
       const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
       const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
       const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
-      return `rgb(${r},${g},${bl})`;
+      return [r, g, bl];
     }
   }
-  const last = WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
-  return `rgb(${last[0]},${last[1]},${last[2]})`;
+  return WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
+}
+
+export function windSpeedToColor(windSpeedKmh: number): string {
+  const [r, g, b] = windSpeedToRgb(windSpeedKmh);
+  return `rgb(${r},${g},${b})`;
+}
+
+// Slightly darker (~18%) tone for wind streamlines so they read crisper on the map
+function windSpeedToTrailColor(windSpeedKmh: number): string {
+  const [r, g, b] = windSpeedToRgb(windSpeedKmh);
+  return `rgb(${Math.round(r * 0.82)},${Math.round(g * 0.82)},${Math.round(b * 0.82)})`;
 }
 
 // Fixed base SVG canvas (360×360); scaled smoothly via Reanimated transform
@@ -209,7 +217,7 @@ function buildCurvedStreamlines(
       length: Math.max(24, Math.round(totalLen)),
       dashLen,
       strokeWidth: i % 3 === 0 ? 2.6 : 1.9,
-      color: windSpeedToColor(centerSample.speed),
+      color: windSpeedToTrailColor(centerSample.speed),
       bucket: i % PHASE_BUCKETS,
       baseOpacity: i % 3 === 0 ? 0.92 : 0.72,
     });
@@ -267,7 +275,6 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   centerXSV,
   centerYSV,
   diameterPxSV,
-  gestureOpacitySV,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
@@ -340,7 +347,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     const d = diameterPxSV.get();
     const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
     return {
-      opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
+      opacity: d < 20 ? 0 : 1,
       transform: [
         { translateX: centerXSV.get() - HALF_RENDER },
         { translateY: centerYSV.get() - HALF_RENDER },
