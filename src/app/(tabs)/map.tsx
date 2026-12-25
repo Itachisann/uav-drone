@@ -1582,13 +1582,6 @@ export default function MapScreen() {
             accentColor={windColor}
             hapticsEnabled={hapticsEnabled}
             onChangeOffset={setWindOffsetMin}
-            onDraggingChange={(dragging) => {
-              if (dragging) {
-                cancelAnimation(windMasterPhaseSV);
-              } else if (windVectorsEnabled && !isMapMovingRef.current) {
-                startWindClock();
-              }
-            }}
           />
         )}
 
