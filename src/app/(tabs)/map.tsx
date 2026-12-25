@@ -699,20 +699,22 @@ export default function MapScreen() {
   } | null>(null);
 
   const windDiameterPxSV = useSharedValue(280);
+  const windGestureOpacitySV = useSharedValue(1);
+  const [windRestartKey, setWindRestartKey] = useState(0);
   const mapRegionRef = useRef<Region>(mapRegion);
-  const mercScaleFactorRef = useRef(1);
+  const isMapMovingRef = useRef(false);
+  const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Conformal Web Mercator diameter from horizontal longitudeDelta (unaffected by
-  // iOS vertical Dynamic Island / tab-bar insets), calibrated against native MapKit.
+  // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
   const projectWindDiameterPx = useCallback(
-    (reg: Region, scaleFactor = 1) => {
+    (reg: Region) => {
       const lonDelta = Math.max(0.0005, reg.longitudeDelta);
       const mercY = (latDeg: number) => {
         const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
         return Math.log(Math.tan(Math.PI / 4 + rad / 2));
       };
       const lonSpanRad = Math.max(1e-6, (lonDelta * Math.PI) / 180);
-      const pxPerMerc = (mapSize.width / lonSpanRad) * scaleFactor;
+      const pxPerMerc = mapSize.width / lonSpanRad;
       const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
       const radiusPx =
         Math.abs(mercY(northEdge.latitude) - mercY(activeLocation.latitude)) *
@@ -722,12 +724,11 @@ export default function MapScreen() {
     [activeLocation, windCircleRadiusM, mapSize.width]
   );
 
-  // Calibrate diameter scaleFactor against exact native MapKit coordinates when settled
+  // Measure exact native MapKit diameter when settled, restart trails from 0, and fade back in
   const syncWindProjection = useCallback(
-    (settledReg?: Region) => {
+    (shouldRestart = false) => {
       const map = mapRef.current;
       if (!map || !windVectorsEnabled) return;
-      const refReg = settledReg ?? mapRegionRef.current;
       const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
       void Promise.all([
         map.pointForCoordinate({
@@ -746,60 +747,86 @@ export default function MapScreen() {
           );
           if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
             const diameterPx = radiusPx * 2;
-            const rawDiam = projectWindDiameterPx(refReg, 1);
-            if (rawDiam > 1) {
-              mercScaleFactorRef.current = Math.max(
-                0.5,
-                Math.min(2.0, diameterPx / rawDiam)
-              );
-            }
-            if (Math.abs(windDiameterPxSV.get() - diameterPx) > 2) {
-              windDiameterPxSV.set(
-                withTiming(diameterPx, {
-                  duration: 140,
-                  easing: Easing.out(Easing.cubic),
-                })
-              );
-            }
+            // Snap scale while faded out (zero jump / zero flash)
+            windDiameterPxSV.set(diameterPx);
             setNativeWindScreen({
               centerX: centerPt.x,
               centerY: centerPt.y,
               diameterPx,
             });
+            if (!isMapMovingRef.current) {
+              if (shouldRestart) {
+                setWindRestartKey((k) => k + 1);
+              }
+              windGestureOpacitySV.set(
+                withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) })
+              );
+            }
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!isMapMovingRef.current) {
+            windGestureOpacitySV.set(withTiming(1, { duration: 200 }));
+          }
+        });
     },
     [
       activeLocation,
       windCircleRadiusM,
       windVectorsEnabled,
-      projectWindDiameterPx,
       windDiameterPxSV,
+      windGestureOpacitySV,
     ]
   );
 
-  // Synchronous live zoom scaling on every pinch-zoom frame (panning is handled natively at 120fps by MapKit Marker)
+  // Fade out wind trails during any pan / zoom gesture, then restart from 0 when stationary
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
       if (!windVectorsEnabled) return;
-      windDiameterPxSV.set(
-        projectWindDiameterPx(reg, mercScaleFactorRef.current)
-      );
+      if (!isMapMovingRef.current) {
+        isMapMovingRef.current = true;
+        windGestureOpacitySV.set(
+          withTiming(0, { duration: 80, easing: Easing.out(Easing.quad) })
+        );
+      }
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+      gestureRestoreTimerRef.current = setTimeout(() => {
+        isMapMovingRef.current = false;
+        syncWindProjection(true);
+      }, 450);
     },
-    [windVectorsEnabled, projectWindDiameterPx, windDiameterPxSV]
+    [windVectorsEnabled, windGestureOpacitySV, syncWindProjection]
   );
 
-  const handleMapRegionChangeComplete = useCallback((reg: Region) => {
-    mapRegionRef.current = reg;
-    setMapRegion(reg);
-  }, []);
+  const handleMapRegionChangeComplete = useCallback(
+    (reg: Region) => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+        gestureRestoreTimerRef.current = null;
+      }
+      isMapMovingRef.current = false;
+      mapRegionRef.current = reg;
+      setMapRegion(reg);
+      syncWindProjection(true);
+    },
+    [syncWindProjection]
+  );
 
   useEffect(() => {
     mapRegionRef.current = mapRegion;
-    syncWindProjection(mapRegion);
+    syncWindProjection(false);
   }, [syncWindProjection, mapRegion, mapSize]);
+
+  useEffect(() => {
+    return () => {
+      if (gestureRestoreTimerRef.current) {
+        clearTimeout(gestureRestoreTimerRef.current);
+      }
+    };
+  }, []);
 
   // Exact Web Mercator fallback before first native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
@@ -807,7 +834,7 @@ export default function MapScreen() {
     return {
       centerX: mapSize.width / 2,
       centerY: mapSize.height / 2,
-      diameterPx: projectWindDiameterPx(mapRegion, 1),
+      diameterPx: projectWindDiameterPx(mapRegion),
     };
   }, [nativeWindScreen, projectWindDiameterPx, mapRegion, mapSize.width, mapSize.height]);
 
@@ -974,6 +1001,9 @@ export default function MapScreen() {
               color={windColor}
               sectors={spatialWind?.sectors}
               diameterPxSV={windDiameterPxSV}
+              gestureOpacitySV={windGestureOpacitySV}
+              diameterPx={windZoneScreen.diameterPx}
+              restartKey={windRestartKey}
             />
           </Marker>
         )}

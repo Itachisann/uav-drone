@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
@@ -25,6 +26,12 @@ interface WindMapOverlayProps {
   sectors?: readonly SpatialWindSector[];
   /** Live screen-space diameter matching the green RF circle (px) */
   diameterPxSV: SharedValue<number>;
+  /** Smooth gesture opacity (fades out during pan/zoom, fades in when settled) */
+  gestureOpacitySV: SharedValue<number>;
+  /** Settled screen-space diameter (px) used to make trails finer when zoomed in */
+  diameterPx: number;
+  /** Incremented on map settle so streamlines restart cleanly from the beginning */
+  restartKey: number;
 }
 
 // Pure wind-speed color ramp (km/h): green (<=15) -> yellow (25) -> orange (35) -> red (46+)
@@ -63,7 +70,7 @@ export function windSpeedToColor(windSpeedKmh: number): string {
 // Fixed base SVG canvas (360×360); rendered at 720pt Retina and scaled cleanly
 const BASE_SIZE = 360;
 const HALF = BASE_SIZE / 2;
-const STREAMLINE_COUNT = 58;
+const STREAMLINE_COUNT = 92;
 const GOLDEN_ANGLE = 2.399963229728653; // pi * (3 - sqrt(5))
 const MASTER_CYCLE_MS = 12000;
 
@@ -284,6 +291,9 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   windSpeedKmh,
   sectors,
   diameterPxSV,
+  gestureOpacitySV,
+  diameterPx,
+  restartKey,
 }: WindMapOverlayProps) {
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
@@ -310,10 +320,12 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [resolvedSectors]
   );
 
-  // Single continuous master clock driving all 58 streamlines at their local harmonic speeds
+  // Single continuous master clock driving all 92 streamlines at their local harmonic speeds.
+  // Restarts cleanly from 0 whenever the map settles after a pan or zoom gesture.
   const masterPhaseSV = useSharedValue(0);
 
   useEffect(() => {
+    cancelAnimation(masterPhaseSV);
     masterPhaseSV.set(0);
     masterPhaseSV.set(
       withRepeat(
@@ -322,17 +334,22 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
         false
       )
     );
-  }, [masterPhaseSV]);
+  }, [masterPhaseSV, restartKey]);
 
-  // Fixed 720pt Retina SVG canvas (2160px @3x): razor-sharp on zoom without flashes
+  // Fixed 720pt Retina SVG canvas (2160px @3x): razor-sharp on zoom without flashes.
+  // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
   const RENDER_SIZE = 720;
-  const STROKE_SCALE = 0.88;
+  const strokeScale = Math.max(
+    0.32,
+    Math.min(0.9, 340 / Math.max(260, diameterPx))
+  );
+  const bgStrokeWidth = Math.max(0.4, 0.92 * strokeScale);
 
   const containerStyle = useAnimatedStyle(() => {
     const d = diameterPxSV.get();
     const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
     return {
-      opacity: d < 20 ? 0 : 1,
+      opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
       transform: [{ scale }],
     };
   });
@@ -352,19 +369,19 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
               d={spec.d}
               fill="none"
               stroke={spec.color}
-              strokeWidth={0.95}
-              strokeOpacity={0.22}
+              strokeWidth={bgStrokeWidth}
+              strokeOpacity={0.2}
               strokeLinecap="round"
             />
           ))}
 
-          {/* 58 continuously gliding curved wind streamlines with local speeds */}
+          {/* 92 continuously gliding curved wind streamlines with local speeds */}
           {streamlines.map((spec) => (
             <AnimatedStreamline
               key={spec.id}
               spec={spec}
               masterPhaseSV={masterPhaseSV}
-              strokeScale={STROKE_SCALE}
+              strokeScale={strokeScale}
             />
           ))}
         </Svg>
