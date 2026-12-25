@@ -698,62 +698,31 @@ export default function MapScreen() {
     diameterPx: number;
   } | null>(null);
 
-  const windCenterXSV = useSharedValue(195);
-  const windCenterYSV = useSharedValue(400);
   const windDiameterPxSV = useSharedValue(280);
   const mapRegionRef = useRef<Region>(mapRegion);
-  const mercCalibrationRef = useRef({
-    scaleFactor: 1,
-    offsetX: 0,
-    offsetY: 0,
-  });
+  const mercScaleFactorRef = useRef(1);
 
-  // Conformal Web Mercator projection driven by horizontal longitudeDelta (unaffected
-  // by iOS vertical Dynamic Island / tab-bar safe-area insets) with unified scaleFactor
-  // applied identically to centerX, centerY, and diameterPx so vertical pan/zoom stays locked.
-  const projectWindZoneMercator = useCallback(
-    (
-      reg: Region,
-      cal: { scaleFactor: number; offsetX: number; offsetY: number } = {
-        scaleFactor: 1,
-        offsetX: 0,
-        offsetY: 0,
-      }
-    ) => {
+  // Conformal Web Mercator diameter from horizontal longitudeDelta (unaffected by
+  // iOS vertical Dynamic Island / tab-bar insets), calibrated against native MapKit.
+  const projectWindDiameterPx = useCallback(
+    (reg: Region, scaleFactor = 1) => {
       const lonDelta = Math.max(0.0005, reg.longitudeDelta);
-      const mercX = (lonDeg: number) => (lonDeg * Math.PI) / 180;
       const mercY = (latDeg: number) => {
         const rad = (Math.max(-85, Math.min(85, latDeg)) * Math.PI) / 180;
         return Math.log(Math.tan(Math.PI / 4 + rad / 2));
       };
-
       const lonSpanRad = Math.max(1e-6, (lonDelta * Math.PI) / 180);
-      const pxPerMerc = (mapSize.width / lonSpanRad) * cal.scaleFactor;
-
-      const centerX =
-        mapSize.width / 2 +
-        (mercX(activeLocation.longitude) - mercX(reg.longitude)) * pxPerMerc +
-        cal.offsetX;
-      const centerY =
-        mapSize.height / 2 +
-        (mercY(reg.latitude) - mercY(activeLocation.latitude)) * pxPerMerc +
-        cal.offsetY;
-
+      const pxPerMerc = (mapSize.width / lonSpanRad) * scaleFactor;
       const northEdge = destinationPoint(activeLocation, 0, windCircleRadiusM);
       const radiusPx =
         Math.abs(mercY(northEdge.latitude) - mercY(activeLocation.latitude)) *
         pxPerMerc;
-
-      return {
-        centerX,
-        centerY,
-        diameterPx: radiusPx * 2,
-      };
+      return radiusPx * 2;
     },
-    [activeLocation, windCircleRadiusM, mapSize]
+    [activeLocation, windCircleRadiusM, mapSize.width]
   );
 
-  // Calibrate unified scaleFactor + layout-margin center offset against native MapKit
+  // Calibrate diameter scaleFactor against exact native MapKit coordinates when settled
   const syncWindProjection = useCallback(
     (settledReg?: Region) => {
       const map = mapRef.current;
@@ -777,33 +746,20 @@ export default function MapScreen() {
           );
           if (Number.isFinite(centerPt.x) && Number.isFinite(radiusPx)) {
             const diameterPx = radiusPx * 2;
-            const uncalibrated = projectWindZoneMercator(refReg);
-            const scaleFactor =
-              uncalibrated.diameterPx > 1
-                ? Math.max(
-                    0.5,
-                    Math.min(2.0, diameterPx / uncalibrated.diameterPx)
-                  )
-                : 1;
-            const scaledOnly = projectWindZoneMercator(refReg, {
-              scaleFactor,
-              offsetX: 0,
-              offsetY: 0,
-            });
-            mercCalibrationRef.current = {
-              scaleFactor,
-              offsetX: centerPt.x - scaledOnly.centerX,
-              offsetY: centerPt.y - scaledOnly.centerY,
-            };
-            // Only ease if residual difference is noticeable (>1.5px)
-            const dx = Math.abs(windCenterXSV.get() - centerPt.x);
-            const dy = Math.abs(windCenterYSV.get() - centerPt.y);
-            const dd = Math.abs(windDiameterPxSV.get() - diameterPx);
-            if (dx > 1.5 || dy > 1.5 || dd > 2) {
-              const cfg = { duration: 140, easing: Easing.out(Easing.cubic) };
-              windCenterXSV.set(withTiming(centerPt.x, cfg));
-              windCenterYSV.set(withTiming(centerPt.y, cfg));
-              windDiameterPxSV.set(withTiming(diameterPx, cfg));
+            const rawDiam = projectWindDiameterPx(refReg, 1);
+            if (rawDiam > 1) {
+              mercScaleFactorRef.current = Math.max(
+                0.5,
+                Math.min(2.0, diameterPx / rawDiam)
+              );
+            }
+            if (Math.abs(windDiameterPxSV.get() - diameterPx) > 2) {
+              windDiameterPxSV.set(
+                withTiming(diameterPx, {
+                  duration: 140,
+                  easing: Easing.out(Easing.cubic),
+                })
+              );
             }
             setNativeWindScreen({
               centerX: centerPt.x,
@@ -818,30 +774,21 @@ export default function MapScreen() {
       activeLocation,
       windCircleRadiusM,
       windVectorsEnabled,
-      projectWindZoneMercator,
-      windCenterXSV,
-      windCenterYSV,
+      projectWindDiameterPx,
       windDiameterPxSV,
     ]
   );
 
-  // Synchronous, MapKit-calibrated live tracking on every pan / pinch-zoom event
+  // Synchronous live zoom scaling on every pinch-zoom frame (panning is handled natively at 120fps by MapKit Marker)
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
       if (!windVectorsEnabled) return;
-      const proj = projectWindZoneMercator(reg, mercCalibrationRef.current);
-      windCenterXSV.set(proj.centerX);
-      windCenterYSV.set(proj.centerY);
-      windDiameterPxSV.set(proj.diameterPx);
+      windDiameterPxSV.set(
+        projectWindDiameterPx(reg, mercScaleFactorRef.current)
+      );
     },
-    [
-      windVectorsEnabled,
-      projectWindZoneMercator,
-      windCenterXSV,
-      windCenterYSV,
-      windDiameterPxSV,
-    ]
+    [windVectorsEnabled, projectWindDiameterPx, windDiameterPxSV]
   );
 
   const handleMapRegionChangeComplete = useCallback((reg: Region) => {
@@ -857,15 +804,17 @@ export default function MapScreen() {
   // Exact Web Mercator fallback before first native pointForCoordinate resolves
   const windZoneScreen = useMemo(() => {
     if (nativeWindScreen) return nativeWindScreen;
-    return projectWindZoneMercator(mapRegion);
-  }, [nativeWindScreen, projectWindZoneMercator, mapRegion]);
+    return {
+      centerX: mapSize.width / 2,
+      centerY: mapSize.height / 2,
+      diameterPx: projectWindDiameterPx(mapRegion, 1),
+    };
+  }, [nativeWindScreen, projectWindDiameterPx, mapRegion, mapSize.width, mapSize.height]);
 
   useEffect(() => {
     if (nativeWindScreen) return;
-    windCenterXSV.set(windZoneScreen.centerX);
-    windCenterYSV.set(windZoneScreen.centerY);
     windDiameterPxSV.set(windZoneScreen.diameterPx);
-  }, [nativeWindScreen, windZoneScreen, windCenterXSV, windCenterYSV, windDiameterPxSV]);
+  }, [nativeWindScreen, windZoneScreen, windDiameterPxSV]);
 
   // Asymmetrical RTH upwind/downwind safe return envelope
   const rthEnvelope = useMemo(() => {
@@ -1008,6 +957,25 @@ export default function MapScreen() {
           />
         )}
 
+        {/* Geographically anchored curved wind field — zIndex=1 keeps it strictly behind all pins */}
+        {windVectorsEnabled && wind?.directionDeg != null && (
+          <Marker
+            coordinate={activeLocation}
+            anchor={{ x: 0.5, y: 0.5 }}
+            zIndex={1}
+            tappable={false}
+            pointerEvents="none"
+          >
+            <WindMapOverlay
+              windFromDeg={wind.directionDeg}
+              windSpeedKmh={wind.speedKmh ?? 8}
+              color={windColor}
+              sectors={spatialWind?.sectors}
+              diameterPxSV={windDiameterPxSV}
+            />
+          </Marker>
+        )}
+
         {/* Solar Azimuth Overlay: Sunrise, Sunset, and Live Sun direction rays */}
         {solarOverlay && (
           <>
@@ -1033,6 +1001,7 @@ export default function MapScreen() {
             <Marker
               coordinate={solarOverlay.sunriseEnd}
               anchor={{ x: 0.5, y: 0.5 }}
+              zIndex={5}
               tracksViewChanges={false}
               pointerEvents="none"
             >
@@ -1043,6 +1012,7 @@ export default function MapScreen() {
             <Marker
               coordinate={solarOverlay.sunsetEnd}
               anchor={{ x: 0.5, y: 0.5 }}
+              zIndex={5}
               tracksViewChanges={false}
               pointerEvents="none"
             >
@@ -1054,6 +1024,7 @@ export default function MapScreen() {
               <Marker
                 coordinate={solarOverlay.sunEnd}
                 anchor={{ x: 0.5, y: 0.5 }}
+                zIndex={5}
                 tracksViewChanges={false}
                 pointerEvents="none"
               >
@@ -1075,6 +1046,7 @@ export default function MapScreen() {
             title={liveStationPin.title}
             description={liveStationPin.description}
             pinColor="#FF9F0A"
+            zIndex={6}
           />
         )}
 
@@ -1250,6 +1222,7 @@ export default function MapScreen() {
             title={spot.name}
             description={spot.notes || formatCoords(spot.point, 4)}
             pinColor="#5E5CE6"
+            zIndex={9}
             onPress={() => {
               setActiveLocation({ ...spot.point, label: spot.name });
               if (hapticsEnabled) void Haptics.selectionAsync();
@@ -1257,19 +1230,6 @@ export default function MapScreen() {
           />
         ))}
       </MapView>
-
-      {/* Smoothly transitioning geographically anchored full-circle multi-sector wind flow */}
-      {windVectorsEnabled && wind?.directionDeg != null && (
-        <WindMapOverlay
-          windFromDeg={wind.directionDeg}
-          windSpeedKmh={wind.speedKmh ?? 8}
-          color={windColor}
-          sectors={spatialWind?.sectors}
-          centerXSV={windCenterXSV}
-          centerYSV={windCenterYSV}
-          diameterPxSV={windDiameterPxSV}
-        />
-      )}
 
       {/* Top-left floating Liquid Glass Wind Compass (tap to toggle live heading vs North-up) */}
       <View
