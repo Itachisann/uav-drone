@@ -948,11 +948,15 @@ export default function MapScreen() {
             const diameterPx = radiusPx * 2;
             // Snap scale while faded out (zero jump / zero flash)
             windDiameterPxSV.set(diameterPx);
-            setNativeWindScreen({
-              centerX: centerPt.x,
-              centerY: centerPt.y,
-              diameterPx,
-            });
+            setNativeWindScreen((prev) =>
+              prev && Math.abs(prev.diameterPx - diameterPx) < 2
+                ? prev
+                : {
+                    centerX: centerPt.x,
+                    centerY: centerPt.y,
+                    diameterPx,
+                  }
+            );
             if (!isMapMovingRef.current) {
               if (shouldRestart) {
                 startWindClock();
@@ -986,7 +990,7 @@ export default function MapScreen() {
     syncWindProjectionRef.current = syncWindProjection;
   }, [syncWindProjection]);
 
-  // Keep wind trails drawn during pure pan; fade out & restart from 0 only on zoom / unzoom
+  // Keep wind trails flowing during pure pan; fade out & restart from 0 only on zoom / unzoom
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
@@ -1008,11 +1012,18 @@ export default function MapScreen() {
         gestureRestoreTimerRef.current = null;
       }
       const wasZoomingOrRecentering = isMapMovingRef.current;
+      const prevDelta = lastSettledDeltaRef.current;
+      const isZoomChanged =
+        prevDelta > 0 &&
+        Math.abs(reg.latitudeDelta - prevDelta) / prevDelta > 0.015;
       isMapMovingRef.current = false;
       lastSettledDeltaRef.current = reg.latitudeDelta;
       mapRegionRef.current = reg;
-      setMapRegion(reg);
-      syncWindProjection(wasZoomingOrRecentering);
+      // On pure pan without zoom change, skip full MapScreen re-renders & native bridge calls
+      if (wasZoomingOrRecentering || isZoomChanged) {
+        setMapRegion(reg);
+        syncWindProjection(wasZoomingOrRecentering);
+      }
     },
     [syncWindProjection]
   );
