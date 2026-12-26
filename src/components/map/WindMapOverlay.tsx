@@ -467,7 +467,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
             style={styles.metalFill}
             sectors={metalSectors}
             maxWindKmh={maxWindKmh}
-            strokeScale={Math.min(1.5, strokeScale * 1.18)}
+            strokeScale={strokeScale}
             restartToken={restartToken}
             paused={paused}
           />

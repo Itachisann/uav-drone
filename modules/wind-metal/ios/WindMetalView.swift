@@ -84,36 +84,36 @@ fragment float4 wind_fragment(
     discard_fragment();
   }
 
-  // Crisp anti-aliased cross-section across ribbon width (bold solid core, sharp 1px edge)
-  float crossAlpha = 1.0 - smoothstep(0.68, 1.0, abs(in.side));
+  // Smooth anti-aliased cross-section with a slightly crisper core than v1
+  float crossAlpha = 1.0 - smoothstep(0.52, 1.0, abs(in.side));
   if (crossAlpha <= 0.001) {
     discard_fragment();
   }
 
   // Smooth fade at streamline start/end so curves never pop harshly
-  float endFade = smoothstep(0.0, 0.08, in.along) * smoothstep(1.0, 0.90, in.along);
+  float endFade = smoothstep(0.0, 0.10, in.along) * smoothstep(1.0, 0.88, in.along);
 
   // Subtle background flow guide
-  float guideAlpha = 0.20 * endFade;
+  float guideAlpha = 0.17 * endFade;
 
-  // Bold, vivid rounded-cap wind dash gliding continuously along the curve
+  // Periodic comet streak gliding forward along the streamline (v1 style, slightly more evident)
   float phase = fract((u.timeSec / u.masterCycleSec) * in.cycles);
   float distBehind = fract(phase - in.along);
 
   float streakAlpha = 0.0;
   if (distBehind < in.streakLen) {
-    float headCap = smoothstep(0.0, 0.035, distBehind);
-    float tailCap = smoothstep(in.streakLen, max(0.035, in.streakLen - 0.08), distBehind);
-    streakAlpha = headCap * tailCap * 0.96 * endFade;
+    float headSoft = smoothstep(0.0, 0.048, distBehind);
+    float tail = pow(max(0.0, 1.0 - distBehind / in.streakLen), 1.35);
+    streakAlpha = headSoft * tail * 0.98 * endFade;
   }
 
-  float totalAlpha = clamp(max(guideAlpha, streakAlpha), 0.0, 0.98) * crossAlpha * circleMask * u.introRamp;
+  float totalAlpha = clamp(guideAlpha + streakAlpha, 0.0, 0.99) * crossAlpha * circleMask * u.introRamp;
   if (totalAlpha <= 0.002) {
     discard_fragment();
   }
 
-  // Keep vivid saturated wind colors with a subtle pop on the active moving dash
-  float3 rgb = mix(in.color, float3(1.0, 1.0, 1.0), streakAlpha * 0.08);
+  // Slight luminous highlight near comet head
+  float3 rgb = mix(in.color, float3(1.0, 1.0, 1.0), streakAlpha * 0.16);
   return float4(rgb, totalAlpha);
 }
 """
@@ -481,8 +481,8 @@ public final class WindMetalView: ExpoView, MTKViewDelegate {
     if let vertexBuffer = vertexBuffer, vertexCount > 0 {
       let elapsed = Float(max(0.0, CACurrentMediaTime() - startTimeSec))
       let introRamp = min(1.0, elapsed / 0.18)
-      // Base ribbon half-width in NDC space scaled smoothly with zoom
-      let halfWidthNdc: Float = 0.0115 * strokeScale
+      // Base ribbon half-width in NDC space (+5% over v1, scaled smoothly with zoom)
+      let halfWidthNdc: Float = 0.0090 * strokeScale
 
       var uniforms = WindUniforms(
         timeSec: elapsed,
