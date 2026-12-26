@@ -16,8 +16,8 @@ import { useActiveDrone } from './useDroneCatalog';
 import { useForecast } from './useForecast';
 import { useGnss } from './useGnss';
 import { useKp } from './useKp';
-import { useLocalStation } from './useLocalStation';
-import { useMetar } from './useMetar';
+import { useNearbyLocalStations } from './useLocalStation';
+import { useNearbyMetars } from './useMetar';
 
 function findClosestHourIndex(hourly: readonly HourlyPoint[], targetMs: number): number {
   if (hourly.length === 0) return -1;
@@ -47,7 +47,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
   const { spec, limits, displayName: droneName } = useActiveDrone();
   const forecastQuery = useForecast(location, 7);
   const kpQuery = useKp();
-  const metarQuery = useMetar(location);
+  const metarQuery = useNearbyMetars(location, 25);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -83,10 +83,22 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     return idx >= 0 ? hourly[idx] : null;
   }, [forecastQuery.data?.hourly, forecastQuery.data?.minutely15, targetMs, targetSun]);
 
-  const localStationQuery = useLocalStation(
+  const localStationQuery = useNearbyLocalStations(
     location,
-    currentHour?.wind[10]?.speedKmh ?? null
+    currentHour?.wind[10]?.speedKmh ?? null,
+    6
   );
+
+  const nearbyMetars = useMemo(
+    () => metarQuery.data ?? [],
+    [metarQuery.data]
+  );
+  const nearbyLocalStations = useMemo(
+    () => localStationQuery.data ?? [],
+    [localStationQuery.data]
+  );
+  const primaryMetar = nearbyMetars[0] ?? null;
+  const primaryLocalStation = nearbyLocalStations[0] ?? null;
 
   const kpSamples = useMemo(
     () => kpQuery.data?.samples ?? [],
@@ -138,19 +150,44 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
         ? 1
         : Math.max(0, Math.pow(1 - (deltaMinFromNow - 10) / 80, 1.15));
 
-  // Propagate stronger live ground station / nearby METAR winds upward & forward (0..90 min nowcast)
+  // Propagate IDW-blended live ground stations & nearby METARs upward & forward (0..90 min nowcast)
   const calibratedCurrentHour = useMemo(() => {
     if (!currentHour || nowcastWeight <= 0.02) return currentHour;
-    const obsWind =
-      localStationQuery.data?.windKmh ??
-      (metarQuery.data && metarQuery.data.distanceKm <= 20 && metarQuery.data.windKt != null
-        ? metarQuery.data.windKt * 1.852
-        : null);
-    const obsGust =
-      localStationQuery.data?.gustKmh ??
-      (metarQuery.data && metarQuery.data.distanceKm <= 20 && metarQuery.data.gustKt != null
-        ? metarQuery.data.gustKt * 1.852
-        : null);
+
+    let windW = 0;
+    let windSum = 0;
+    let gustW = 0;
+    let gustSum = 0;
+
+    for (const st of nearbyLocalStations) {
+      if (st.distanceKm > 20) continue;
+      const trust = st.network === 'SYNOPTIC' ? 1.2 : 1.0;
+      const w = trust / Math.pow(st.distanceKm + 2, 2);
+      if (st.windKmh != null) {
+        windW += w;
+        windSum += w * st.windKmh;
+      }
+      if (st.gustKmh != null) {
+        gustW += w;
+        gustSum += w * st.gustKmh;
+      }
+    }
+
+    for (const m of nearbyMetars) {
+      if (m.distanceKm > 20) continue;
+      const w = 1.25 / Math.pow(m.distanceKm + 2, 2);
+      if (m.windKt != null) {
+        windW += w;
+        windSum += w * (m.windKt * 1.852);
+      }
+      if (m.gustKt != null) {
+        gustW += w;
+        gustSum += w * (m.gustKt * 1.852);
+      }
+    }
+
+    const obsWind = windW > 0 ? windSum / windW : null;
+    const obsGust = gustW > 0 ? gustSum / gustW : null;
 
     if (obsWind == null && obsGust == null) return currentHour;
     const wind = calibrateWindWithLiveStation(
@@ -161,7 +198,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     );
     if (wind === currentHour.wind) return currentHour;
     return { ...currentHour, wind };
-  }, [currentHour, nowcastWeight, localStationQuery.data, metarQuery.data]);
+  }, [currentHour, nowcastWeight, nearbyLocalStations, nearbyMetars]);
 
   const verdict: FlightVerdict | null = useMemo(() => {
     if (!calibratedCurrentHour) return null;
@@ -173,7 +210,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
       kp: currentKp,
       gnss,
       sun: currentSun,
-      liveObservation: isCurrentLiveHour ? localStationQuery.data ?? null : null,
+      liveObservation: isCurrentLiveHour ? primaryLocalStation : null,
     });
   }, [
     calibratedCurrentHour,
@@ -185,7 +222,7 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     gnss,
     currentSun,
     isCurrentLiveHour,
-    localStationQuery.data,
+    primaryLocalStation,
   ]);
 
   // Independent of selectedEpochMs so tapping any day/hour never alters 7-day colors!
@@ -261,8 +298,10 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     forecast: forecastQuery.data ?? null,
     kp: kpQuery.data ?? null,
     currentKp,
-    metar: metarQuery.data ?? null,
-    localStation: localStationQuery.data ?? null,
+    metar: primaryMetar,
+    nearbyMetars,
+    localStation: primaryLocalStation,
+    nearbyLocalStations,
     gnss,
     currentHour: calibratedCurrentHour,
     currentSun,

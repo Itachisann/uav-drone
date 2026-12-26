@@ -31,7 +31,7 @@ export interface LiveStationWindInput {
 }
 
 export interface SpatialWindSector {
-  id: SectorId | 'live-station';
+  id: SectorId | `live-station-${number}`;
   label: string;
   /** Exact geographic coordinate sampled for this sector */
   coordinate: GeoPoint;
@@ -157,7 +157,7 @@ export function useSpatialWindField(
   centerWindAtAlt: WindAtLevel | undefined,
   enabled = true,
   forecastOffsetMin = 0,
-  liveStation?: LiveStationWindInput | null
+  liveStations?: readonly LiveStationWindInput[]
 ) {
   const latKey = center.latitude.toFixed(3);
   const lonKey = center.longitude.toFixed(3);
@@ -313,8 +313,8 @@ export function useSpatialWindField(
       };
     });
 
-    // Assimilate live anemometer / nearby METAR directly into the 2D wind field
-    // so streamlines accelerate/decelerate and curve around the real station reading
+    // Assimilate all nearby live anemometers & METARs directly into the 2D wind field
+    // so streamlines accelerate/decelerate and curve around every real station reading
     // (with smooth decaying nowcast weight over 0..90 min).
     const stationNowcastWeight =
       forecastOffsetMin <= 5
@@ -324,8 +324,8 @@ export function useSpatialWindField(
           : Math.max(0, Math.pow(1 - (forecastOffsetMin - 5) / 85, 1.15));
 
     if (
-      liveStation &&
-      Number.isFinite(liveStation.speedKmh) &&
+      liveStations &&
+      liveStations.length > 0 &&
       radiusM > 0 &&
       stationNowcastWeight > 0.05
     ) {
@@ -333,17 +333,24 @@ export function useSpatialWindField(
         0.1,
         Math.cos((center.latitude * Math.PI) / 180)
       );
-      const dxM = (liveStation.longitude - center.longitude) * 111_320 * cosLat;
-      const dyM = -(liveStation.latitude - center.latitude) * 111_320;
-      const offsetX = dxM / radiusM;
-      const offsetY = dyM / radiusM;
-      const normDist = Math.hypot(offsetX, offsetY);
+      const modelSectors = sectors.slice();
 
-      if (normDist <= 1.35) {
-        // Find closest model sector to blend smoothly as forecastOffsetMin increases
-        let nearest = sectors[0];
+      for (let i = 0; i < liveStations.length; i++) {
+        const liveStation = liveStations[i];
+        if (!Number.isFinite(liveStation.speedKmh)) continue;
+
+        const dxM = (liveStation.longitude - center.longitude) * 111_320 * cosLat;
+        const dyM = -(liveStation.latitude - center.latitude) * 111_320;
+        const offsetX = dxM / radiusM;
+        const offsetY = dyM / radiusM;
+        const normDist = Math.hypot(offsetX, offsetY);
+
+        if (normDist > 1.35) continue;
+
+        // Find closest Open-Meteo model sector to blend smoothly as forecastOffsetMin increases
+        let nearest = modelSectors[0];
         let bestD2 = Infinity;
-        for (const s of sectors) {
+        for (const s of modelSectors) {
           const d2 = (s.offsetX - offsetX) ** 2 + (s.offsetY - offsetY) ** 2;
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -383,7 +390,7 @@ export function useSpatialWindField(
         }
 
         sectors.push({
-          id: 'live-station',
+          id: `live-station-${i}`,
           label: liveStation.label ?? 'Stazione live',
           coordinate: {
             latitude: liveStation.latitude,
@@ -499,7 +506,7 @@ export function useSpatialWindField(
     centerWind10m,
     centerWindAtAlt,
     forecastOffsetMin,
-    liveStation,
+    liveStations,
   ]);
 
   return {

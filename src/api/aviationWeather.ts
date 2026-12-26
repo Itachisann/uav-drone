@@ -46,16 +46,16 @@ function parseClouds(
 
 export const MAX_METAR_DISTANCE_KM = 20;
 
-export async function fetchMetar(
+export async function fetchNearbyMetars(
   point: GeoPoint,
   signal?: AbortSignal,
   maxDistanceKm = MAX_METAR_DISTANCE_KM
-): Promise<Metar | null> {
-  const nearest = findNearestStations(point, 4).filter(
+): Promise<Metar[]> {
+  const nearest = findNearestStations(point, 5).filter(
     (s) => haversineKm(point, s) <= maxDistanceKm
   );
   if (nearest.length === 0) {
-    return null;
+    return [];
   }
   const ids = nearest.map((s) => s.icao).join(',');
 
@@ -80,12 +80,12 @@ export async function fetchMetar(
       );
       if (Array.isArray(res)) rawList = res;
     } catch {
-      return null;
+      return [];
     }
   }
 
   const stationByIcao = new Map(IT_STATIONS.map((s) => [s.icao, s]));
-  const parsed: Metar[] = [];
+  const latestByIcao = new Map<string, Metar>();
 
   for (const item of rawList) {
     const res = AviationWeatherMetarSchema.safeParse(item);
@@ -98,6 +98,9 @@ export async function fetchMetar(
       longitude: point.longitude,
       elevationM: 0,
     };
+
+    const distanceKm = Math.round(haversineKm(point, station) * 10) / 10;
+    if (distanceKm > maxDistanceKm) continue;
 
     const windDirDeg =
       m.wdir === 'VRB'
@@ -113,9 +116,9 @@ export async function fetchMetar(
           ? Date.parse(m.reportTime)
           : Date.now();
 
-    parsed.push({
+    const candidate: Metar = {
       station,
-      distanceKm: Math.round(haversineKm(point, station) * 10) / 10,
+      distanceKm,
       observedAt,
       raw: m.rawOb,
       windDirDeg,
@@ -127,13 +130,26 @@ export async function fetchMetar(
       qnhHpa: m.altim != null ? Math.round(m.altim) : null,
       clouds: parseClouds(m.clouds),
       flightCategory: m.fltCat ?? null,
-    });
+    };
+
+    const existing = latestByIcao.get(station.icao);
+    if (!existing || candidate.observedAt > existing.observedAt) {
+      latestByIcao.set(station.icao, candidate);
+    }
   }
 
-  if (parsed.length === 0) return null;
+  const parsed = Array.from(latestByIcao.values());
   parsed.sort((a, b) => a.distanceKm - b.distanceKm);
-  const closest = parsed[0];
-  return closest.distanceKm <= maxDistanceKm ? closest : null;
+  return parsed;
+}
+
+export async function fetchMetar(
+  point: GeoPoint,
+  signal?: AbortSignal,
+  maxDistanceKm = MAX_METAR_DISTANCE_KM
+): Promise<Metar | null> {
+  const list = await fetchNearbyMetars(point, signal, maxDistanceKm);
+  return list[0] ?? null;
 }
 
 export async function fetchTaf(

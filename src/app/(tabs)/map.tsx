@@ -298,7 +298,8 @@ export default function MapScreen() {
     forecast,
     currentHour,
     localStation,
-    metar,
+    nearbyLocalStations,
+    nearbyMetars,
     limits,
   } = useFlightDashboard(altitude, selectedWindEpochMs);
 
@@ -782,38 +783,45 @@ export default function MapScreen() {
   // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
   const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
 
-  // Live anemometer / nearby METAR reading to assimilate directly into the 2D wind field
-  const liveStationWindInput = useMemo(() => {
-    if (
-      localStation &&
-      localStation.latitude != null &&
-      localStation.longitude != null &&
-      localStation.windKmh != null
-    ) {
-      return {
-        latitude: localStation.latitude,
-        longitude: localStation.longitude,
-        speedKmh: localStation.windKmh,
-        gustKmh: localStation.gustKmh,
-        directionDeg: localStation.windDirDeg,
-        label: localStation.name,
-      };
-    }
-    if (metar && metar.distanceKm <= 25 && metar.windKt != null) {
-      return {
-        latitude: metar.station.latitude,
-        longitude: metar.station.longitude,
-        speedKmh: metar.windKt * 1.852,
-        gustKmh: metar.gustKt != null ? metar.gustKt * 1.852 : null,
-        directionDeg:
-          typeof metar.windDirDeg === 'number' ? metar.windDirDeg : null,
-        label: `METAR ${metar.station.icao}`,
-      };
-    }
-    return null;
-  }, [localStation, metar]);
+  // All nearby live anemometers & METARs to assimilate directly into the 2D wind field
+  const liveStationsWindInput = useMemo(() => {
+    const out: {
+      latitude: number;
+      longitude: number;
+      speedKmh: number;
+      gustKmh?: number | null;
+      directionDeg?: number | null;
+      label?: string;
+    }[] = [];
 
-  // 9-sector + live-station spatial wind field across the whole green circle
+    for (const st of nearbyLocalStations) {
+      if (st.latitude == null || st.longitude == null || st.windKmh == null) continue;
+      out.push({
+        latitude: st.latitude,
+        longitude: st.longitude,
+        speedKmh: st.windKmh,
+        gustKmh: st.gustKmh,
+        directionDeg: st.windDirDeg,
+        label: st.name,
+      });
+    }
+
+    for (const m of nearbyMetars) {
+      if (m.distanceKm > 25 || m.windKt == null) continue;
+      out.push({
+        latitude: m.station.latitude,
+        longitude: m.station.longitude,
+        speedKmh: m.windKt * 1.852,
+        gustKmh: m.gustKt != null ? m.gustKt * 1.852 : null,
+        directionDeg: typeof m.windDirDeg === 'number' ? m.windDirDeg : null,
+        label: `METAR ${m.station.icao}`,
+      });
+    }
+
+    return out;
+  }, [nearbyLocalStations, nearbyMetars]);
+
+  // 9-sector + multi-station spatial wind field across the whole green circle
   const { data: spatialWind } = useSpatialWindField(
     activeLocation,
     windCircleRadiusM,
@@ -822,7 +830,7 @@ export default function MapScreen() {
     wind,
     windVectorsEnabled,
     windOffsetMin,
-    liveStationWindInput
+    liveStationsWindInput
   );
 
   // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
@@ -1051,35 +1059,53 @@ export default function MapScreen() {
     );
   }, [rthEnabled, wind, spec, limits.maxHorizontalSpeedKmh, activeLocation]);
 
-  // Nearest live anemometer pin (localStation preferred, fallback to nearby METAR)
-  const liveStationPin = useMemo(() => {
-    if (
-      localStation &&
-      localStation.latitude != null &&
-      localStation.longitude != null
-    ) {
-      return {
-        latitude: localStation.latitude,
-        longitude: localStation.longitude,
-        title: `Anemometro · ${localStation.name}`,
-        description: `${localStation.distanceKm} km · Vento ${formatWind(localStation.windKmh, windUnit)}${
-          localStation.gustKmh != null
-            ? ` / Raff. ${formatWind(localStation.gustKmh, windUnit)}`
-            : ''
+  // All nearby live anemometer & METAR pins (deduplicated if <400m apart)
+  const liveStationPins = useMemo(() => {
+    const pins: {
+      id: string;
+      latitude: number;
+      longitude: number;
+      title: string;
+      description: string;
+    }[] = [];
+
+    const isTooClose = (lat: number, lon: number) =>
+      pins.some(
+        (p) => Math.abs(p.latitude - lat) < 0.0035 && Math.abs(p.longitude - lon) < 0.0045
+      );
+
+    for (const st of nearbyLocalStations) {
+      if (st.latitude == null || st.longitude == null) continue;
+      if (isTooClose(st.latitude, st.longitude)) continue;
+      pins.push({
+        id: `local-${st.id}`,
+        latitude: st.latitude,
+        longitude: st.longitude,
+        title: `Anemometro · ${st.name}`,
+        description: `${st.distanceKm} km · Vento ${formatWind(st.windKmh, windUnit)}${
+          st.gustKmh != null ? ` / Raff. ${formatWind(st.gustKmh, windUnit)}` : ''
         }`,
-      };
+      });
     }
-    if (metar && metar.distanceKm <= 25) {
-      const wKmh = metar.windKt != null ? metar.windKt * 1.852 : null;
-      return {
-        latitude: metar.station.latitude,
-        longitude: metar.station.longitude,
-        title: `METAR ${metar.station.icao} · ${metar.station.name}`,
-        description: `${metar.distanceKm.toFixed(1)} km · Vento ${formatWind(wKmh, windUnit)}`,
-      };
+
+    for (const m of nearbyMetars) {
+      if (m.distanceKm > 25) continue;
+      if (isTooClose(m.station.latitude, m.station.longitude)) continue;
+      const wKmh = m.windKt != null ? m.windKt * 1.852 : null;
+      const gKmh = m.gustKt != null ? m.gustKt * 1.852 : null;
+      pins.push({
+        id: `metar-${m.station.icao}`,
+        latitude: m.station.latitude,
+        longitude: m.station.longitude,
+        title: `METAR ${m.station.icao} · ${m.station.name}`,
+        description: `${m.distanceKm.toFixed(1)} km · Vento ${formatWind(wKmh, windUnit)}${
+          gKmh != null ? ` / Raff. ${formatWind(gKmh, windUnit)}` : ''
+        }`,
+      });
     }
-    return null;
-  }, [localStation, metar, windUnit]);
+
+    return pins;
+  }, [nearbyLocalStations, nearbyMetars, windUnit]);
 
   const windSpeedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
@@ -1260,19 +1286,20 @@ export default function MapScreen() {
           </>
         )}
 
-        {/* Live Weather Station / Anemometer Pin */}
-        {liveStationPin && (
+        {/* Live Weather Station / Anemometer & METAR Pins */}
+        {liveStationPins.map((pin) => (
           <Marker
+            key={pin.id}
             coordinate={{
-              latitude: liveStationPin.latitude,
-              longitude: liveStationPin.longitude,
+              latitude: pin.latitude,
+              longitude: pin.longitude,
             }}
-            title={liveStationPin.title}
-            description={liveStationPin.description}
+            title={pin.title}
+            description={pin.description}
             pinColor="#FF9F0A"
             zIndex={6}
           />
-        )}
+        ))}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
         <Marker
