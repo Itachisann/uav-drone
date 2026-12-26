@@ -96,15 +96,60 @@ function DraggableGlassSheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  const dragY = useSharedValue(0);
+  const [mounted, setMounted] = useState(visible);
+  const dragY = useSharedValue(460);
+  const backdropOpacitySV = useSharedValue(0);
   const dismissingSV = useSharedValue(false);
+
+  const finishClose = useCallback(() => {
+    setMounted(false);
+    onClose();
+  }, [onClose]);
+
+  const animateClose = useCallback(() => {
+    if (dismissingSV.get()) return;
+    dismissingSV.set(true);
+    backdropOpacitySV.set(
+      withTiming(0, { duration: 170, easing: Easing.out(Easing.quad) })
+    );
+    dragY.set(
+      withTiming(460, { duration: 170, easing: Easing.out(Easing.cubic) }, (finished) => {
+        if (finished) {
+          scheduleOnRN(finishClose);
+        }
+      })
+    );
+  }, [backdropOpacitySV, dismissingSV, dragY, finishClose]);
+
+  if (visible && !mounted) {
+    setMounted(true);
+  }
 
   useEffect(() => {
     if (visible) {
       dismissingSV.set(false);
-      dragY.set(0);
+      dragY.set(460);
+      backdropOpacitySV.set(0);
+      backdropOpacitySV.set(
+        withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) })
+      );
+      dragY.set(
+        withSpring(0, { damping: 26, stiffness: 300, mass: 0.85 })
+      );
+    } else if (mounted && !dismissingSV.get()) {
+      dismissingSV.set(true);
+      backdropOpacitySV.set(
+        withTiming(0, { duration: 170, easing: Easing.out(Easing.quad) })
+      );
+      dragY.set(
+        withTiming(460, { duration: 170, easing: Easing.out(Easing.cubic) }, (finished) => {
+          if (finished) {
+            scheduleOnRN(setMounted, false);
+          }
+        })
+      );
     }
-  }, [visible, dragY, dismissingSV]);
+  }, [visible, mounted, dragY, backdropOpacitySV, dismissingSV]);
 
   const dismissPan = useMemo(
     () =>
@@ -116,33 +161,48 @@ function DraggableGlassSheet({
           if (dismissingSV.get()) return;
           if (e.translationY >= 0) {
             dragY.set(e.translationY);
+            backdropOpacitySV.set(Math.max(0, 1 - e.translationY / 360));
           } else {
             dragY.set(e.translationY * 0.14);
+            backdropOpacitySV.set(1);
           }
         })
         .onEnd((e) => {
           'worklet';
           if (e.translationY > 65 || e.velocityY > 450) {
             dismissingSV.set(true);
+            backdropOpacitySV.set(
+              withTiming(0, { duration: 160, easing: Easing.out(Easing.quad) })
+            );
             dragY.set(
-              withTiming(460, { duration: 160 }, (finished) => {
-                if (finished) {
-                  scheduleOnRN(onClose);
+              withTiming(
+                460,
+                { duration: 160, easing: Easing.out(Easing.cubic) },
+                (finished) => {
+                  if (finished) {
+                    scheduleOnRN(finishClose);
+                  }
                 }
-              })
+              )
             );
           } else {
+            backdropOpacitySV.set(withTiming(1, { duration: 180 }));
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         })
         .onFinalize(() => {
           'worklet';
           if (!dismissingSV.get()) {
+            backdropOpacitySV.set(withTiming(1, { duration: 180 }));
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         }),
-    [dragY, dismissingSV, onClose]
+    [dragY, backdropOpacitySV, dismissingSV, finishClose]
   );
+
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacitySV.get(),
+  }));
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: dragY.get() }],
@@ -160,13 +220,17 @@ function DraggableGlassSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      animationType="none"
+      onRequestClose={animateClose}
     >
       <GestureHandlerRootView style={styles.layersModalOverlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.layersModalScrim, backdropStyle]}
+        />
+        <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} />
         <GestureDetector gesture={dismissPan}>
           <Animated.View style={[styles.layersSheetWrap, sheetStyle]}>
             {isLiquidGlassSupported ? (
@@ -3045,6 +3109,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingHorizontal: 14,
     paddingBottom: 26,
+  },
+  layersModalScrim: {
     backgroundColor: 'rgba(4, 8, 16, 0.36)',
   },
   layersSheetWrap: {
