@@ -421,9 +421,25 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [useMetal, resolvedSectors, maxWindKmh]
   );
 
-  // Native Metal draws directly on GPU at 120fps (560pt Retina = crisp on zoom, ~0% CPU);
-  // SVG fallback stays on lightweight 440pt canvas for older builds.
-  const renderSize = useMetal ? 560 : 440;
+  // Native Metal draws directly on GPU at 120fps: tier the canvas size (560 / 960 / 1320 pt)
+  // on zoom settle so CoreAnimation scale stays near 1x (zero pixelation when zoomed in).
+  const renderSize = useMetal
+    ? diameterPx > 1050
+      ? 1320
+      : diameterPx > 700
+        ? 960
+        : 560
+    : 440;
+  const clipBoundsStyle = useMemo(() => {
+    const half = renderSize / 2;
+    return {
+      top: 1 - half,
+      left: 1 - half,
+      width: renderSize,
+      height: renderSize,
+      borderRadius: half,
+    };
+  }, [renderSize]);
   const strokeScale = Math.max(
     0.32,
     Math.min(0.9, 340 / Math.max(260, diameterPx))
@@ -442,10 +458,7 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   return (
     <View style={styles.anchorRoot} pointerEvents="none">
       <Animated.View
-        style={[
-          useMetal ? styles.clipCircleMetal : styles.clipCircle,
-          containerStyle,
-        ]}
+        style={[styles.clipCircle, clipBoundsStyle, containerStyle]}
       >
         {NativeWindMetal ? (
           <NativeWindMetal
@@ -499,20 +512,6 @@ const styles = StyleSheet.create({
   },
   clipCircle: {
     position: 'absolute',
-    top: -219,
-    left: -219,
-    width: 440,
-    height: 440,
-    borderRadius: 220,
-    overflow: 'hidden',
-  },
-  clipCircleMetal: {
-    position: 'absolute',
-    top: -279,
-    left: -279,
-    width: 560,
-    height: 560,
-    borderRadius: 280,
     overflow: 'hidden',
   },
   metalFill: {
