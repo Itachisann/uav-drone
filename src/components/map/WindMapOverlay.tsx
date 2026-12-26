@@ -41,39 +41,39 @@ interface WindMapOverlayProps {
   paused?: boolean;
 }
 
-// Drone-limit-relative wind color ramp:
-// <=50% green -> 75% yellow -> 90% orange -> 100% red -> 135% purple -> 170%+ deep violet
-const WIND_COLOR_STOPS: readonly {
-  ratio: number;
-  rgb: readonly [number, number, number];
-}[] = [
-  { ratio: 0, rgb: [48, 209, 88] },
-  { ratio: 0.5, rgb: [48, 209, 88] },
-  { ratio: 0.75, rgb: [255, 214, 10] },
-  { ratio: 0.9, rgb: [255, 159, 10] },
-  { ratio: 1.0, rgb: [255, 69, 58] },
-  { ratio: 1.35, rgb: [191, 90, 242] },
-  { ratio: 1.7, rgb: [157, 78, 221] },
-];
-
+// Drone-limit-relative wind color ramp with realistic gale purple floor:
+// <=50% green -> 75% yellow -> 90% orange -> 100%..max(48,1.4x) red -> max(65,1.9x) purple -> max(85,2.4x) deep violet
 function windSpeedToRgb(
   windSpeedKmh: number,
   maxWindKmh = 36
 ): readonly [number, number, number] {
   const limit = Math.max(10, maxWindKmh);
-  const ratio = Math.max(0, windSpeedKmh) / limit;
-  for (let i = 0; i < WIND_COLOR_STOPS.length - 1; i++) {
-    const a = WIND_COLOR_STOPS[i];
-    const b = WIND_COLOR_STOPS[i + 1];
-    if (ratio <= b.ratio) {
-      const local = (ratio - a.ratio) / Math.max(0.0001, b.ratio - a.ratio);
+  const purpleStart = Math.max(48, limit * 1.4);
+  const purpleFull = Math.max(65, limit * 1.9);
+  const purpleDeep = Math.max(85, limit * 2.4);
+  const stops: readonly { spd: number; rgb: readonly [number, number, number] }[] = [
+    { spd: 0, rgb: [48, 209, 88] },
+    { spd: limit * 0.5, rgb: [48, 209, 88] },
+    { spd: limit * 0.75, rgb: [255, 214, 10] },
+    { spd: limit * 0.9, rgb: [255, 159, 10] },
+    { spd: limit, rgb: [255, 69, 58] },
+    { spd: purpleStart, rgb: [255, 69, 58] },
+    { spd: purpleFull, rgb: [191, 90, 242] },
+    { spd: purpleDeep, rgb: [157, 78, 221] },
+  ];
+  const spd = Math.max(0, windSpeedKmh);
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (spd <= b.spd) {
+      const local = (spd - a.spd) / Math.max(0.0001, b.spd - a.spd);
       const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * local);
       const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * local);
       const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * local);
       return [r, g, bl];
     }
   }
-  return WIND_COLOR_STOPS[WIND_COLOR_STOPS.length - 1].rgb;
+  return stops[stops.length - 1].rgb;
 }
 
 export function windSpeedToColor(

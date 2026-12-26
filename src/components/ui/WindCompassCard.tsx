@@ -63,7 +63,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
   const unit = windUnitLabel(windUnit);
 
   const windStatusColor =
-    speedKmh >= limits.maxWindKmh * 1.25
+    speedKmh >= Math.max(52, limits.maxWindKmh * 1.5)
       ? '#BF5AF2'
       : speedKmh >= limits.maxWindKmh
         ? STATUS_COLORS.NO_GO.solid
@@ -72,7 +72,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
           : STATUS_COLORS.GO.solid;
 
   const gustStatusColor =
-    gustKmh >= limits.maxGustKmh * 1.25
+    gustKmh >= Math.max(68, limits.maxGustKmh * 1.55)
       ? '#BF5AF2'
       : gustKmh >= limits.maxGustKmh
         ? STATUS_COLORS.NO_GO.solid

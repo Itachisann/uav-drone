@@ -269,21 +269,26 @@ public final class WindMetalView: ExpoView, MTKViewDelegate {
   }
 
   private func windSpeedToRGB(_ speedKmh: Float) -> SIMD3<Float> {
+    let limit = max(10, maxWindKmh)
+    let purpleStart = max(48.0, limit * 1.4)
+    let purpleFull = max(65.0, limit * 1.9)
+    let purpleDeep = max(85.0, limit * 2.4)
     let stops: [(Float, SIMD3<Float>)] = [
-      (0.00, SIMD3<Float>(48 / 255.0, 209 / 255.0, 88 / 255.0)),
-      (0.50, SIMD3<Float>(48 / 255.0, 209 / 255.0, 88 / 255.0)),
-      (0.75, SIMD3<Float>(255 / 255.0, 214 / 255.0, 10 / 255.0)),
-      (0.90, SIMD3<Float>(255 / 255.0, 159 / 255.0, 10 / 255.0)),
-      (1.00, SIMD3<Float>(255 / 255.0, 69 / 255.0, 58 / 255.0)),
-      (1.35, SIMD3<Float>(191 / 255.0, 90 / 255.0, 242 / 255.0)),
-      (1.70, SIMD3<Float>(157 / 255.0, 78 / 255.0, 221 / 255.0)),
+      (0.0, SIMD3<Float>(48 / 255.0, 209 / 255.0, 88 / 255.0)),
+      (limit * 0.50, SIMD3<Float>(48 / 255.0, 209 / 255.0, 88 / 255.0)),
+      (limit * 0.75, SIMD3<Float>(255 / 255.0, 214 / 255.0, 10 / 255.0)),
+      (limit * 0.90, SIMD3<Float>(255 / 255.0, 159 / 255.0, 10 / 255.0)),
+      (limit * 1.00, SIMD3<Float>(255 / 255.0, 69 / 255.0, 58 / 255.0)),
+      (purpleStart, SIMD3<Float>(255 / 255.0, 69 / 255.0, 58 / 255.0)),
+      (purpleFull, SIMD3<Float>(191 / 255.0, 90 / 255.0, 242 / 255.0)),
+      (purpleDeep, SIMD3<Float>(157 / 255.0, 78 / 255.0, 221 / 255.0)),
     ]
-    let ratio = max(0, speedKmh) / max(10, maxWindKmh)
+    let spd = max(0, speedKmh)
     for i in 0..<(stops.count - 1) {
       let a = stops[i]
       let b = stops[i + 1]
-      if ratio <= b.0 {
-        let local = (ratio - a.0) / max(0.0001, b.0 - a.0)
+      if spd <= b.0 {
+        let local = (spd - a.0) / max(0.0001, b.0 - a.0)
         return a.1 + (b.1 - a.1) * local
       }
     }
