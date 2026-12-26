@@ -412,6 +412,8 @@ export default function MapScreen() {
   const windGestureOpacitySV = useSharedValue(1);
   const windMasterPhaseSV = useSharedValue(0);
   const isMapMovingRef = useRef(false);
+  const mapRegionRef = useRef<Region>(mapRegion);
+  const lastSettledDeltaRef = useRef(mapRegion.latitudeDelta);
   const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncWindProjectionRef = useRef<(shouldRestart?: boolean) => void>(() => {});
 
@@ -440,7 +442,7 @@ export default function MapScreen() {
       if (!windVectorsEnabled) return;
       if (!isMapMovingRef.current) {
         isMapMovingRef.current = true;
-        // Stop all 92 SVG redraws immediately and pre-reset phase to 0 for synchronized launch
+        // Stop SVG redraws immediately and pre-reset phase to 0 for synchronized launch
         cancelAnimation(windMasterPhaseSV);
         windMasterPhaseSV.set(0);
         windGestureOpacitySV.set(
@@ -452,6 +454,7 @@ export default function MapScreen() {
       }
       gestureRestoreTimerRef.current = setTimeout(() => {
         isMapMovingRef.current = false;
+        lastSettledDeltaRef.current = mapRegionRef.current.latitudeDelta;
         syncWindProjectionRef.current(true);
       }, restoreAfterMs);
     },
@@ -784,7 +787,6 @@ export default function MapScreen() {
   } | null>(null);
 
   const windDiameterPxSV = useSharedValue(280);
-  const mapRegionRef = useRef<Region>(mapRegion);
 
   // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
   const projectWindDiameterPx = useCallback(
@@ -868,11 +870,17 @@ export default function MapScreen() {
     syncWindProjectionRef.current = syncWindProjection;
   }, [syncWindProjection]);
 
-  // Fade out wind trails during any pan / zoom gesture, then restart from 0 when stationary
+  // Keep wind trails drawn during pure pan; fade out & restart from 0 only on zoom / unzoom
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
-      beginWindCameraTransition(450);
+      const baseDelta = lastSettledDeltaRef.current;
+      const isZoomChange =
+        baseDelta > 0 &&
+        Math.abs(reg.latitudeDelta - baseDelta) / baseDelta > 0.015;
+      if (isZoomChange) {
+        beginWindCameraTransition(450);
+      }
     },
     [beginWindCameraTransition]
   );
@@ -883,10 +891,12 @@ export default function MapScreen() {
         clearTimeout(gestureRestoreTimerRef.current);
         gestureRestoreTimerRef.current = null;
       }
+      const wasZoomingOrRecentering = isMapMovingRef.current;
       isMapMovingRef.current = false;
+      lastSettledDeltaRef.current = reg.latitudeDelta;
       mapRegionRef.current = reg;
       setMapRegion(reg);
-      syncWindProjection(true);
+      syncWindProjection(wasZoomingOrRecentering);
     },
     [syncWindProjection]
   );
