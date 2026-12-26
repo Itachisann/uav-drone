@@ -1305,27 +1305,31 @@ export default function MapScreen() {
         ))}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
-        <Marker
-          key={`pin-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${windColor}-${degreesToCompass(wind?.directionDeg ?? null)}`}
-          coordinate={{
-            latitude: activeLocation.latitude,
-            longitude: activeLocation.longitude,
-          }}
-          anchor={{ x: 0.5, y: 1 }}
-          centerOffset={{ x: 0, y: -42 }}
-          zIndex={10}
-          tracksViewChanges={false}
-        >
-          <View style={styles.windPinWrap}>
-            <View
-              style={[
-                styles.windPinBubble,
-                { borderColor: '#FFFFFF', backgroundColor: windColor },
-              ]}
+        {(() => {
+          const windDirLabel =
+            wind?.speedKmh != null && wind.speedKmh <= 2
+              ? 'CALMO'
+              : degreesToCompass(wind?.directionDeg ?? null);
+          return (
+            <Marker
+              key={`pin-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${windColor}-${windDirLabel}`}
+              coordinate={{
+                latitude: activeLocation.latitude,
+                longitude: activeLocation.longitude,
+              }}
+              anchor={{ x: 0.5, y: 1 }}
+              centerOffset={{ x: 0, y: -42 }}
+              zIndex={10}
+              tracksViewChanges={false}
             >
-              <Text style={styles.windPinDir}>
-                {degreesToCompass(wind?.directionDeg ?? null)}
-              </Text>
+              <View style={styles.windPinWrap}>
+                <View
+                  style={[
+                    styles.windPinBubble,
+                    { borderColor: '#FFFFFF', backgroundColor: windColor },
+                  ]}
+                >
+                  <Text style={styles.windPinDir}>{windDirLabel}</Text>
               <View style={styles.windPinRow}>
                 <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
                 {windGustDisp != null && (
@@ -1336,9 +1340,11 @@ export default function MapScreen() {
                 {windUnitLabel(windUnit).toUpperCase()}
               </Text>
             </View>
-            <View style={styles.windPinPointer} />
-          </View>
-        </Marker>
+                <View style={styles.windPinPointer} />
+              </View>
+            </Marker>
+          );
+        })()}
 
         {/* Point A -> Point B Straight-Line Route & Draggable Target Pin */}
         {routeTarget && routeAnalysis && (
