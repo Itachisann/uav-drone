@@ -42,7 +42,7 @@ interface WindMapOverlayProps {
 }
 
 // Drone-limit-relative wind color ramp:
-// <=50% green -> 75% yellow -> 90% orange -> >=100% red (exceeds drone limit)
+// <=50% green -> 75% yellow -> 90% orange -> 100% red -> 135% purple -> 170%+ deep violet
 const WIND_COLOR_STOPS: readonly {
   ratio: number;
   rgb: readonly [number, number, number];
@@ -52,6 +52,8 @@ const WIND_COLOR_STOPS: readonly {
   { ratio: 0.75, rgb: [255, 214, 10] },
   { ratio: 0.9, rgb: [255, 159, 10] },
   { ratio: 1.0, rgb: [255, 69, 58] },
+  { ratio: 1.35, rgb: [191, 90, 242] },
+  { ratio: 1.7, rgb: [157, 78, 221] },
 ];
 
 function windSpeedToRgb(
@@ -235,11 +237,11 @@ function buildCurvedStreamlines(
     totalLen += Math.hypot(last.x - prev.x, last.y - prev.y);
 
     const limit = Math.max(10, maxWindKmh);
-    const speedRatio = Math.min(1, centerSample.speed / limit);
-    const dashLen = Math.round(16 + speedRatio * 14); // 16..30 px glowing wind streak
-    const colorBucket = Math.min(5, Math.floor(speedRatio * 5.99));
+    const speedRatio = Math.min(1.7, centerSample.speed / limit);
+    const dashLen = Math.round(16 + Math.min(1, speedRatio) * 14); // 16..30 px glowing wind streak
+    const colorBucket = Math.min(7, Math.floor((speedRatio / 1.7) * 7.99));
     // Quantize representative speed for bucket color so paths sharing a bucket batch cleanly
-    const bucketRatio = colorBucket / 5;
+    const bucketRatio = (colorBucket / 7) * 1.7;
     const bucketColor = windSpeedToColor(bucketRatio * limit, limit);
 
     rawLines.push({

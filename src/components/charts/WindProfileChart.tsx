@@ -186,24 +186,33 @@ export const WindProfileChart = React.memo(function WindProfileChart({
             const speedPct = Math.min(100, Math.max(5, (band.speedKmh / maxRef) * 100));
             const gustPct = Math.min(100, Math.max(speedPct, (band.gustKmh / maxRef) * 100));
 
+            const isExtreme =
+              band.gustKmh >= limits.maxGustKmh * 1.25 ||
+              band.speedKmh >= limits.maxWindKmh * 1.25;
             const isNoGo =
-              band.gustKmh >= limits.maxGustKmh || band.speedKmh >= limits.maxWindKmh;
+              !isExtreme &&
+              (band.gustKmh >= limits.maxGustKmh || band.speedKmh >= limits.maxWindKmh);
             const isCaution =
+              !isExtreme &&
               !isNoGo &&
               (band.gustKmh >= limits.maxGustKmh * limits.cautionRatio ||
                 band.speedKmh >= limits.maxWindKmh * limits.cautionRatio);
 
-            const gradientColors: readonly [string, string] = isNoGo
-              ? ['#FF6961', STATUS_COLORS.NO_GO.solid]
-              : isCaution
-                ? ['#FFD60A', STATUS_COLORS.CAUTION.solid]
-                : ['#64D2FF', STATUS_COLORS.GO.solid];
+            const gradientColors: readonly [string, string] = isExtreme
+              ? ['#FF453A', '#BF5AF2']
+              : isNoGo
+                ? ['#FF6961', STATUS_COLORS.NO_GO.solid]
+                : isCaution
+                  ? ['#FFD60A', STATUS_COLORS.CAUTION.solid]
+                  : ['#64D2FF', STATUS_COLORS.GO.solid];
 
-            const accentColor = isNoGo
-              ? STATUS_COLORS.NO_GO.solid
-              : isCaution
-                ? STATUS_COLORS.CAUTION.solid
-                : STATUS_COLORS.GO.solid;
+            const accentColor = isExtreme
+              ? '#BF5AF2'
+              : isNoGo
+                ? STATUS_COLORS.NO_GO.solid
+                : isCaution
+                  ? STATUS_COLORS.CAUTION.solid
+                  : STATUS_COLORS.GO.solid;
 
             const dir = band.directionDeg ?? 0;
             const isNative = band.isNativeLevel;

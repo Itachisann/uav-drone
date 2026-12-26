@@ -275,6 +275,8 @@ public final class WindMetalView: ExpoView, MTKViewDelegate {
       (0.75, SIMD3<Float>(255 / 255.0, 214 / 255.0, 10 / 255.0)),
       (0.90, SIMD3<Float>(255 / 255.0, 159 / 255.0, 10 / 255.0)),
       (1.00, SIMD3<Float>(255 / 255.0, 69 / 255.0, 58 / 255.0)),
+      (1.35, SIMD3<Float>(191 / 255.0, 90 / 255.0, 242 / 255.0)),
+      (1.70, SIMD3<Float>(157 / 255.0, 78 / 255.0, 221 / 255.0)),
     ]
     let ratio = max(0, speedKmh) / max(10, maxWindKmh)
     for i in 0..<(stops.count - 1) {

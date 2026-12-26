@@ -63,18 +63,22 @@ export const WindCompassCard = React.memo(function WindCompassCard({
   const unit = windUnitLabel(windUnit);
 
   const windStatusColor =
-    speedKmh >= limits.maxWindKmh
-      ? STATUS_COLORS.NO_GO.solid
-      : speedKmh >= limits.maxWindKmh * limits.cautionRatio
-        ? STATUS_COLORS.CAUTION.solid
-        : STATUS_COLORS.GO.solid;
+    speedKmh >= limits.maxWindKmh * 1.25
+      ? '#BF5AF2'
+      : speedKmh >= limits.maxWindKmh
+        ? STATUS_COLORS.NO_GO.solid
+        : speedKmh >= limits.maxWindKmh * limits.cautionRatio
+          ? STATUS_COLORS.CAUTION.solid
+          : STATUS_COLORS.GO.solid;
 
   const gustStatusColor =
-    gustKmh >= limits.maxGustKmh
-      ? STATUS_COLORS.NO_GO.solid
-      : gustKmh >= limits.maxGustKmh * limits.cautionRatio
-        ? STATUS_COLORS.CAUTION.solid
-        : STATUS_COLORS.GO.solid;
+    gustKmh >= limits.maxGustKmh * 1.25
+      ? '#BF5AF2'
+      : gustKmh >= limits.maxGustKmh
+        ? STATUS_COLORS.NO_GO.solid
+        : gustKmh >= limits.maxGustKmh * limits.cautionRatio
+          ? STATUS_COLORS.CAUTION.solid
+          : STATUS_COLORS.GO.solid;
 
   return (
     <GlassCard contentStyle={styles.card}>
