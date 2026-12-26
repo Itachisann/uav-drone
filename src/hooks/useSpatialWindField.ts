@@ -21,13 +21,24 @@ export type SectorId =
   | 'west'
   | 'northwest';
 
+export interface LiveStationWindInput {
+  latitude: number;
+  longitude: number;
+  speedKmh: number;
+  gustKmh?: number | null;
+  directionDeg?: number | null;
+  label?: string;
+}
+
 export interface SpatialWindSector {
-  id: SectorId;
+  id: SectorId | 'live-station';
   label: string;
   /** Exact geographic coordinate sampled for this sector */
   coordinate: GeoPoint;
   /** True for the 4 primary cardinal perimeter sectors (N, E, S, W) */
   isCardinal: boolean;
+  /** True for assimilated live anemometer/METAR station (affects streamlines, no duplicate mini-pin) */
+  isVirtualStation?: boolean;
   /** Normalized X offset inside the green circle [-1..1] */
   offsetX: number;
   /** Normalized Y offset inside the green circle [-1..1] */
@@ -145,7 +156,8 @@ export function useSpatialWindField(
   centerWind10m: WindAtLevel | undefined,
   centerWindAtAlt: WindAtLevel | undefined,
   enabled = true,
-  forecastOffsetMin = 0
+  forecastOffsetMin = 0,
+  liveStation?: LiveStationWindInput | null
 ) {
   const latKey = center.latitude.toFixed(3);
   const lonKey = center.longitude.toFixed(3);
@@ -301,12 +313,102 @@ export function useSpatialWindField(
       };
     });
 
+    // Assimilate live anemometer / nearby METAR directly into the 2D wind field
+    // so streamlines accelerate/decelerate and curve around the real station reading
+    // (with smooth decaying nowcast weight over 0..90 min).
+    const stationNowcastWeight =
+      forecastOffsetMin <= 5
+        ? 1
+        : forecastOffsetMin >= 90
+          ? 0
+          : Math.max(0, Math.pow(1 - (forecastOffsetMin - 5) / 85, 1.15));
+
+    if (
+      liveStation &&
+      Number.isFinite(liveStation.speedKmh) &&
+      radiusM > 0 &&
+      stationNowcastWeight > 0.05
+    ) {
+      const cosLat = Math.max(
+        0.1,
+        Math.cos((center.latitude * Math.PI) / 180)
+      );
+      const dxM = (liveStation.longitude - center.longitude) * 111_320 * cosLat;
+      const dyM = -(liveStation.latitude - center.latitude) * 111_320;
+      const offsetX = dxM / radiusM;
+      const offsetY = dyM / radiusM;
+      const normDist = Math.hypot(offsetX, offsetY);
+
+      if (normDist <= 1.35) {
+        // Find closest model sector to blend smoothly as forecastOffsetMin increases
+        let nearest = sectors[0];
+        let bestD2 = Infinity;
+        for (const s of sectors) {
+          const d2 = (s.offsetX - offsetX) ** 2 + (s.offsetY - offsetY) ** 2;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            nearest = s;
+          }
+        }
+
+        const liveSpeedAtAlt = Math.max(0, liveStation.speedKmh * speedShearRatio);
+        const liveGustBase = Math.max(
+          liveStation.speedKmh,
+          liveStation.gustKmh ?? liveStation.speedKmh
+        );
+        const liveGustAtAlt = Math.max(
+          liveSpeedAtAlt,
+          liveGustBase * gustShearRatio
+        );
+
+        const blendedSpeed =
+          nearest.speedKmh +
+          (liveSpeedAtAlt - nearest.speedKmh) * stationNowcastWeight;
+        const blendedGust = Math.max(
+          blendedSpeed,
+          nearest.gustKmh +
+            (liveGustAtAlt - nearest.gustKmh) * stationNowcastWeight
+        );
+
+        let blendedDir = nearest.directionDeg;
+        if (liveStation.directionDeg != null) {
+          const liveDirAtAlt =
+            (((liveStation.directionDeg + dirShiftDeg) % 360) + 360) % 360;
+          const dDeg =
+            ((((liveDirAtAlt - nearest.directionDeg) % 360) + 540) % 360) - 180;
+          blendedDir =
+            (((nearest.directionDeg + dDeg * stationNowcastWeight) % 360) +
+              360) %
+            360;
+        }
+
+        sectors.push({
+          id: 'live-station',
+          label: liveStation.label ?? 'Stazione live',
+          coordinate: {
+            latitude: liveStation.latitude,
+            longitude: liveStation.longitude,
+          },
+          isCardinal: false,
+          isVirtualStation: true,
+          offsetX,
+          offsetY,
+          speedKmh: Math.round(blendedSpeed * 10) / 10,
+          gustKmh: Math.round(blendedGust * 10) / 10,
+          directionDeg: Math.round(blendedDir),
+        });
+      }
+    }
+
     let maxSpeedKmh = sectors[0].speedKmh;
     let minSpeedKmh = sectors[0].speedKmh;
     let maxGustKmh = sectors[0].gustKmh;
     let worstSector = sectors[0];
 
-    const outerSectors = sectors.filter((s) => s.id !== 'center');
+    const outerSectors = sectors.filter(
+      (s): s is SpatialWindSector & { id: SectorId } =>
+        s.id !== 'center' && !s.isVirtualStation
+    );
     let fastestOuter = outerSectors[0] ?? null;
     let calmestOuter = outerSectors[0] ?? null;
 
@@ -319,20 +421,20 @@ export function useSpatialWindField(
       } else if (s.gustKmh === maxGustKmh && s.speedKmh > worstSector.speedKmh) {
         worstSector = s;
       }
-      if (s.id !== 'center') {
+      if (s.id !== 'center' && !s.isVirtualStation) {
         if (
           fastestOuter &&
           (s.speedKmh > fastestOuter.speedKmh ||
             (s.speedKmh === fastestOuter.speedKmh && s.gustKmh > fastestOuter.gustKmh))
         ) {
-          fastestOuter = s;
+          fastestOuter = s as SpatialWindSector & { id: SectorId };
         }
         if (
           calmestOuter &&
           (s.speedKmh < calmestOuter.speedKmh ||
             (s.speedKmh === calmestOuter.speedKmh && s.gustKmh < calmestOuter.gustKmh))
         ) {
-          calmestOuter = s;
+          calmestOuter = s as SpatialWindSector & { id: SectorId };
         }
       }
     }
@@ -390,11 +492,14 @@ export function useSpatialWindField(
     };
   }, [
     query.data,
+    center.latitude,
+    center.longitude,
     radiusM,
     altitude,
     centerWind10m,
     centerWindAtAlt,
     forecastOffsetMin,
+    liveStation,
   ]);
 
   return {

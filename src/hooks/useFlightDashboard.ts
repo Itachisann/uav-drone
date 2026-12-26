@@ -125,12 +125,22 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
     [forecastQuery.data?.daily, currentHour]
   );
 
+  const deltaMinFromNow =
+    selectedEpochMs == null ? 0 : (selectedEpochMs - nowMs) / 60_000;
   const isCurrentLiveHour =
-    selectedEpochMs == null || Math.abs(selectedEpochMs - nowMs) <= 45 * 60 * 1000;
+    selectedEpochMs == null || Math.abs(deltaMinFromNow) <= 45;
 
-  // Propagate stronger live ground station / nearby METAR winds upward to calibrate aloft gusts
+  // Decaying nowcast weight: full live weight around now (<=10 min), smooth decay to 0 at +90 min
+  const nowcastWeight =
+    deltaMinFromNow < -45 || deltaMinFromNow >= 90
+      ? 0
+      : deltaMinFromNow <= 10
+        ? 1
+        : Math.max(0, Math.pow(1 - (deltaMinFromNow - 10) / 80, 1.15));
+
+  // Propagate stronger live ground station / nearby METAR winds upward & forward (0..90 min nowcast)
   const calibratedCurrentHour = useMemo(() => {
-    if (!currentHour || !isCurrentLiveHour) return currentHour;
+    if (!currentHour || nowcastWeight <= 0.02) return currentHour;
     const obsWind =
       localStationQuery.data?.windKmh ??
       (metarQuery.data && metarQuery.data.distanceKm <= 20 && metarQuery.data.windKt != null
@@ -143,10 +153,15 @@ export function useFlightDashboard(altitude: AltitudeAGL, selectedEpochMs?: numb
         : null);
 
     if (obsWind == null && obsGust == null) return currentHour;
-    const wind = calibrateWindWithLiveStation(currentHour.wind, obsWind, obsGust);
+    const wind = calibrateWindWithLiveStation(
+      currentHour.wind,
+      obsWind,
+      obsGust,
+      nowcastWeight
+    );
     if (wind === currentHour.wind) return currentHour;
     return { ...currentHour, wind };
-  }, [currentHour, isCurrentLiveHour, localStationQuery.data, metarQuery.data]);
+  }, [currentHour, nowcastWeight, localStationQuery.data, metarQuery.data]);
 
   const verdict: FlightVerdict | null = useMemo(() => {
     if (!calibratedCurrentHour) return null;

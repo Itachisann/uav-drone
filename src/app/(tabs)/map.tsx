@@ -782,7 +782,38 @@ export default function MapScreen() {
   // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
   const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
 
-  // 9-sector spatial wind field (Center + 8 perimeter points) across the whole green circle
+  // Live anemometer / nearby METAR reading to assimilate directly into the 2D wind field
+  const liveStationWindInput = useMemo(() => {
+    if (
+      localStation &&
+      localStation.latitude != null &&
+      localStation.longitude != null &&
+      localStation.windKmh != null
+    ) {
+      return {
+        latitude: localStation.latitude,
+        longitude: localStation.longitude,
+        speedKmh: localStation.windKmh,
+        gustKmh: localStation.gustKmh,
+        directionDeg: localStation.windDirDeg,
+        label: localStation.name,
+      };
+    }
+    if (metar && metar.distanceKm <= 25 && metar.windKt != null) {
+      return {
+        latitude: metar.station.latitude,
+        longitude: metar.station.longitude,
+        speedKmh: metar.windKt * 1.852,
+        gustKmh: metar.gustKt != null ? metar.gustKt * 1.852 : null,
+        directionDeg:
+          typeof metar.windDirDeg === 'number' ? metar.windDirDeg : null,
+        label: `METAR ${metar.station.icao}`,
+      };
+    }
+    return null;
+  }, [localStation, metar]);
+
+  // 9-sector + live-station spatial wind field across the whole green circle
   const { data: spatialWind } = useSpatialWindField(
     activeLocation,
     windCircleRadiusM,
@@ -790,7 +821,8 @@ export default function MapScreen() {
     currentHour?.wind[10],
     wind,
     windVectorsEnabled,
-    windOffsetMin
+    windOffsetMin,
+    liveStationWindInput
   );
 
   // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
@@ -1336,6 +1368,7 @@ export default function MapScreen() {
             .filter(
               (s) =>
                 s.id !== 'center' &&
+                !s.isVirtualStation &&
                 (s.isCardinal ||
                   s.id === spatialWind.fastestOuterId ||
                   s.id === spatialWind.calmestOuterId)
