@@ -398,9 +398,10 @@ public final class WindMetalView: ExpoView, MTKViewDelegate {
     vertices.reserveCapacity(curves.count * (Self.halfSteps * 2) * 6)
 
     for curve in curves {
-      let absCycles = 2.0 + min(6.0, (curve.speed / 42.0) * 6.0)
-      let relBoost: Float = spread >= 0.6 ? ((curve.speed - minSpd) / spread - 0.5) * 2.4 : 0
-      let cycles = max(2.0, min(9.0, round(absCycles + relBoost)))
+      // Uncapped continuous speed scaling: stronger winds always glide proportionally faster
+      let absCycles = 1.8 + (curve.speed / 7.0)
+      let relBoost: Float = spread >= 0.6 ? ((curve.speed - minSpd) / spread - 0.5) * 2.0 : 0
+      let cycles = max(1.5, absCycles + relBoost)
       let col4 = SIMD4<Float>(curve.rgb.x, curve.rgb.y, curve.rgb.z, 1.0)
       let pts = curve.pts
       let segCount = pts.count - 1

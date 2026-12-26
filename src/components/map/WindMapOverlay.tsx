@@ -266,10 +266,10 @@ function buildCurvedStreamlines(
     const spread = maxSpd - minSpd;
 
     for (const s of rawLines) {
-      const absCycles = 2 + Math.min(6, (s.speed / 42) * 6);
+      const absCycles = 2 + s.speed / 7;
       const relBoost =
-        spread >= 0.6 ? ((s.speed - minSpd) / spread - 0.5) * 2.4 : 0;
-      s.cycles = Math.max(2, Math.min(9, Math.round(absCycles + relBoost)));
+        spread >= 0.6 ? ((s.speed - minSpd) / spread - 0.5) * 2.0 : 0;
+      s.cycles = Math.max(2, Math.round(absCycles + relBoost));
     }
   }
 
