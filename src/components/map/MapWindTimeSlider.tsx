@@ -4,20 +4,23 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import {
   isLiquidGlassSupported,
   LiquidGlassView,
 } from '@callstack/liquid-glass';
+import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
 import { RADIUS } from '@/theme';
 
 const MAX_OFFSET_MIN = 60;
 const STEP_MIN = 5;
-const THUMB_SIZE = 20;
-const THUMB_GRAB_RADIUS = 26;
-const TICK_MARKS = [0, 15, 30, 45, 60] as const;
+const THUMB_SIZE = 22;
+const THUMB_PAD = 14; // Keeps the thumb & touch target fully inside GestureDetector at 0m and +60m
+const THUMB_GRAB_RADIUS = 34;
+const INNER_TICKS = [0.25, 0.5, 0.75] as const;
 
 interface MapWindTimeSliderProps {
   /** Forecast offset in minutes (0 = live now, 5..60 = future) */
@@ -32,10 +35,10 @@ interface MapWindTimeSliderProps {
 }
 
 /**
- * Compact 1-row Liquid Glass wind forecast time scrubber (Ora -> +60 min).
- * Moves strictly when dragging the circular thumb; tap "Ora" to snap back to live.
- * Keeps 5-min preview local during drag and commits heavy map updates on 15-min ticks
- * and on finger release for zero-jank 120fps sliding.
+ * Refined 1-row iOS 26 Liquid Glass wind forecast time scrubber (Ora -> +60 min).
+ * - Fixed-width left/right controls so the track never shifts while scrubbing.
+ * - Padded touch region + generous grab radius so catching the thumb at 0m or +60m never misses.
+ * - Local 5-min preview during drag with 15-min milestones + exact release commit for 120fps sliding.
  */
 export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   offsetMin,
@@ -49,6 +52,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   const trackWidthSV = useSharedValue(180);
   const progressSV = useSharedValue(offsetMin / MAX_OFFSET_MIN);
   const draggingThumbSV = useSharedValue(false);
+  const thumbScaleSV = useSharedValue(1);
   const startProgressSV = useSharedValue(0);
   const lastPreviewRef = useRef(offsetMin);
   const lastCommittedRef = useRef(offsetMin);
@@ -67,7 +71,6 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
       if (nextMin === lastPreviewRef.current) return;
       lastPreviewRef.current = nextMin;
       setPreviewMin(nextMin);
-      // Commit to heavy map tree only on 15-minute milestones while dragging
       if (nextMin % 15 === 0 && nextMin !== lastCommittedRef.current) {
         lastCommittedRef.current = nextMin;
         onChangeOffset(nextMin);
@@ -93,19 +96,22 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
 
   const notifyDragStart = useCallback(() => {
     onDraggingChange?.(true);
-  }, [onDraggingChange]);
+    if (hapticsEnabled) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, [hapticsEnabled, onDraggingChange]);
 
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-3, 3])
+        .hitSlop({ top: 12, bottom: 12, left: 10, right: 10 })
+        .minDistance(1)
         .onBegin((e) => {
           'worklet';
-          const w = Math.max(1, trackWidthSV.get());
-          const thumbX = progressSV.get() * w;
-          if (Math.abs(e.x - thumbX) <= THUMB_GRAB_RADIUS) {
+          const usableW = Math.max(1, trackWidthSV.get());
+          const thumbCenterX = THUMB_PAD + progressSV.get() * usableW;
+          if (Math.abs(e.x - thumbCenterX) <= THUMB_GRAB_RADIUS) {
             draggingThumbSV.set(true);
             startProgressSV.set(progressSV.get());
+            thumbScaleSV.set(withSpring(1.18, { damping: 16, stiffness: 320 }));
             scheduleOnRN(notifyDragStart);
           } else {
             draggingThumbSV.set(false);
@@ -114,10 +120,10 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
         .onUpdate((e) => {
           'worklet';
           if (!draggingThumbSV.get()) return;
-          const w = Math.max(1, trackWidthSV.get());
+          const usableW = Math.max(1, trackWidthSV.get());
           const next = Math.max(
             0,
-            Math.min(1, startProgressSV.get() + e.translationX / w)
+            Math.min(1, startProgressSV.get() + e.translationX / usableW)
           );
           progressSV.set(next);
           const snapped =
@@ -126,6 +132,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
         })
         .onFinalize(() => {
           'worklet';
+          thumbScaleSV.set(withSpring(1, { damping: 18, stiffness: 280 }));
           if (!draggingThumbSV.get()) return;
           draggingThumbSV.set(false);
           const snapped =
@@ -138,6 +145,7 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
       trackWidthSV,
       progressSV,
       draggingThumbSV,
+      thumbScaleSV,
       startProgressSV,
       notifyDragStart,
       handleDragPreview,
@@ -151,7 +159,11 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: progressSV.get() * trackWidthSV.get() - THUMB_SIZE / 2 },
+      {
+        translateX:
+          THUMB_PAD + progressSV.get() * trackWidthSV.get() - THUMB_SIZE / 2,
+      },
+      { scale: thumbScaleSV.get() },
     ],
   }));
 
@@ -164,26 +176,34 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
   }, [nowMs, previewMin]);
 
   const isLive = previewMin === 0;
+  const activeTint = isLive ? '#30D158' : accentColor;
 
   const content = (
     <View style={styles.innerRow}>
-      {/* Left: Live "Ora" indicator / quick reset button */}
+      {/* Left: Live "Ora" pill / quick reset button */}
       <Pressable
         onPress={() => {
           if (previewMin === 0 && offsetMin === 0) return;
           progressSV.set(0);
           handleDragEnd(0);
         }}
-        hitSlop={6}
-        style={[styles.livePill, isLive ? styles.livePillActive : styles.livePillReset]}
+        hitSlop={8}
+        style={[
+          styles.livePill,
+          isLive ? styles.livePillActive : styles.livePillReset,
+        ]}
         accessibilityLabel="Torna al vento in tempo reale"
       >
-        <View
-          style={[
-            styles.liveDot,
-            { backgroundColor: isLive ? '#30D158' : '#64D2FF' },
-          ]}
-        />
+        {isLive ? (
+          <View style={styles.liveDot} />
+        ) : (
+          <SymbolView
+            name="arrow.counterclockwise"
+            size={10}
+            weight="bold"
+            tintColor="#64D2FF"
+          />
+        )}
         <Text
           style={[
             styles.livePillText,
@@ -194,57 +214,68 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
         </Text>
       </Pressable>
 
-      {/* Center: Draggable thumb-only 0..60m scrubber */}
+      {/* Center: Padded thumb-only 0..60m scrubber */}
       <GestureDetector gesture={panGesture}>
         <View
           style={styles.trackTouchArea}
           onLayout={(e) => {
-            const w = e.nativeEvent.layout.width;
-            if (w > 20) trackWidthSV.set(w);
+            const innerW = e.nativeEvent.layout.width - THUMB_PAD * 2;
+            if (innerW > 20) trackWidthSV.set(innerW);
           }}
         >
-          <View style={styles.trackBg}>
+          <View style={styles.trackRail}>
             <Animated.View
               style={[
                 styles.trackFill,
-                { backgroundColor: isLive ? '#64D2FF' : accentColor },
+                { backgroundColor: activeTint },
                 fillStyle,
               ]}
             />
+            {/* Subtle internal 15 / 30 / 45 min tick notches */}
+            {INNER_TICKS.map((ratio) => {
+              const tickMin = ratio * MAX_OFFSET_MIN;
+              const passed = previewMin >= tickMin && !isLive;
+              return (
+                <View
+                  key={ratio}
+                  pointerEvents="none"
+                  style={[
+                    styles.tickNotch,
+                    { left: `${ratio * 100}%` },
+                    passed && styles.tickNotchActive,
+                  ]}
+                />
+              );
+            })}
           </View>
-          {/* Quarter-hour tick marks (0, 15, 30, 45, 60 min) */}
-          <View style={styles.ticksRow} pointerEvents="none">
-            {TICK_MARKS.map((m) => (
-              <View
-                key={m}
-                style={[
-                  styles.tickDot,
-                  previewMin >= m && previewMin > 0 && styles.tickDotActive,
-                ]}
-              />
-            ))}
-          </View>
+
           <Animated.View style={[styles.thumb, thumbStyle]} pointerEvents="none">
             <View
-              style={[
-                styles.thumbCore,
-                { backgroundColor: isLive ? '#30D158' : accentColor },
-              ]}
+              style={[styles.thumbCore, { backgroundColor: activeTint }]}
             />
           </Animated.View>
         </View>
       </GestureDetector>
 
-      {/* Right: Target time & offset readout */}
+      {/* Right: Fixed-width stacked time readout (zero track shift while dragging) */}
       <View style={styles.readoutCol}>
         <Text
           style={[
-            styles.readoutText,
-            !isLive && styles.readoutTextFuture,
+            styles.readoutPrimary,
+            !isLive && { color: accentColor },
           ]}
           numberOfLines={1}
         >
-          {isLive ? targetTimeLabel : `+${previewMin}m · ${targetTimeLabel}`}
+          {isLive ? targetTimeLabel : `+${previewMin}m`}
+        </Text>
+        <Text
+          style={[
+            styles.readoutSecondary,
+            isLive && styles.readoutSecondaryLive,
+          ]}
+          numberOfLines={1}
+        >
+          {isLive ? 'LIVE' : targetTimeLabel}
         </Text>
       </View>
     </View>
@@ -255,7 +286,6 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
       <LiquidGlassView
         effect="regular"
         colorScheme="dark"
-        interactive
         style={styles.glassPill}
       >
         {content}
@@ -268,79 +298,83 @@ export const MapWindTimeSlider = React.memo(function MapWindTimeSlider({
 
 const styles = StyleSheet.create({
   glassPill: {
-    borderRadius: RADIUS.pill,
+    borderRadius: 22,
     overflow: 'hidden',
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   fallbackPill: {
-    backgroundColor: 'rgba(14, 21, 34, 0.86)',
+    backgroundColor: 'rgba(14, 21, 34, 0.88)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   innerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
   livePill: {
+    width: 52,
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
   livePillActive: {
     backgroundColor: 'rgba(48, 209, 88, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(48, 209, 88, 0.36)',
   },
   livePillReset: {
-    backgroundColor: 'rgba(100, 210, 255, 0.18)',
+    backgroundColor: 'rgba(100, 210, 255, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(100, 210, 255, 0.36)',
   },
   liveDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
+    backgroundColor: '#30D158',
   },
   livePillText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#EAF3FF',
+    letterSpacing: 0.2,
   },
   livePillTextReset: {
     color: '#64D2FF',
   },
   trackTouchArea: {
     flex: 1,
-    height: 28,
+    height: 36,
+    paddingHorizontal: THUMB_PAD,
     justifyContent: 'center',
   },
-  trackBg: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  trackRail: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
+    justifyContent: 'center',
   },
   trackFill: {
-    height: 4,
-    borderRadius: 2,
+    height: 6,
+    borderRadius: 3,
   },
-  ticksRow: {
+  tickNotch: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    width: 2,
+    height: 6,
+    marginLeft: -1,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
-  tickDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-  },
-  tickDotActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  tickNotchActive: {
+    backgroundColor: 'rgba(10, 15, 26, 0.35)',
   },
   thumb: {
     position: 'absolute',
@@ -352,26 +386,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.38,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
   },
   thumbCore: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   readoutCol: {
-    minWidth: 52,
+    width: 50,
     alignItems: 'flex-end',
+    justifyContent: 'center',
   },
-  readoutText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.84)',
+  readoutPrimary: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
+    lineHeight: 15,
   },
-  readoutTextFuture: {
-    color: '#64D2FF',
+  readoutSecondary: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.68)',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 12,
+    letterSpacing: 0.3,
+  },
+  readoutSecondaryLive: {
+    color: '#30D158',
+    letterSpacing: 0.7,
   },
 });
