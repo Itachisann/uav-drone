@@ -1510,6 +1510,7 @@ export default function MapScreen() {
           windFromDeg={wind?.directionDeg ?? null}
           windColor="#64D2FF"
           northUp={compassNorthUp}
+          isCalm={wind?.speedKmh != null && wind.speedKmh <= 2}
           onPress={() => {
             const next = !compassNorthUp;
             setCompassNorthUp(next);

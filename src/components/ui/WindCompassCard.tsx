@@ -102,9 +102,11 @@ export const WindCompassCard = React.memo(function WindCompassCard({
               <Text style={styles.unitText}>{unit}</Text>
             </View>
             <Text style={styles.subText} numberOfLines={1}>
-              {windFromDeg != null
-                ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
-                : 'Direzione n/d'}
+              {wind?.speedKmh != null && wind.speedKmh <= 2
+                ? 'Vento calmo'
+                : windFromDeg != null
+                  ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
+                  : 'Direzione n/d'}
             </Text>
           </View>
 
@@ -219,7 +221,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                 O
               </SvgText>
 
-              {windFromDeg != null && (
+              {windFromDeg != null && (wind?.speedKmh == null || wind.speedKmh > 2) && (
                 <G rotation={windFromDeg} origin={`${HALF}, ${HALF}`}>
                   <Line
                     x1={HALF}

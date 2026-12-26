@@ -42,7 +42,11 @@ export function LocalStationCard({ station, windUnit }: LocalStationCardProps) {
         {station.gustKmh != null
           ? ` (raffiche ${formatWind(station.gustKmh, windUnit)})`
           : ''}
-        {station.windDirDeg != null ? ` · ${degreesToCompass(station.windDirDeg)}` : ''}
+        {station.windKmh != null && station.windKmh <= 2
+          ? ' · Calmo'
+          : station.windDirDeg != null
+            ? ` · ${degreesToCompass(station.windDirDeg)}`
+            : ''}
       </Text>
 
       <Text style={styles.meta}>
