@@ -7,6 +7,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { SpatialWindSector } from '@/hooks/useSpatialWindField';
+import {
+  getWindMetalView,
+  type WindMetalSectorPayload,
+} from '../../../modules/wind-metal';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
@@ -25,12 +29,16 @@ interface WindMapOverlayProps {
   diameterPxSV: SharedValue<number>;
   /** Smooth gesture opacity (fades out during pan/zoom, fades in when settled) */
   gestureOpacitySV: SharedValue<number>;
-  /** Master phase clock [0..1] owned by parent so pan/zoom pauses all 92 SVG redraws immediately */
+  /** Master phase clock [0..1] owned by parent (used by SVG fallback) */
   masterPhaseSV: SharedValue<number>;
   /** Settled screen-space diameter (px) used to make trails finer when zoomed in */
   diameterPx: number;
   /** Selected drone sustained wind limit (km/h); >=100% turns full red */
   maxWindKmh?: number;
+  /** Incremented on zoom/GPS settle to synchronize native Metal launch from 0 */
+  restartToken?: number;
+  /** Pauses native MTKView when hidden */
+  paused?: boolean;
 }
 
 // Drone-limit-relative wind color ramp:
@@ -366,7 +374,12 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
   masterPhaseSV,
   diameterPx,
   maxWindKmh = 36,
+  restartToken = 0,
+  paused = false,
 }: WindMapOverlayProps) {
+  const NativeWindMetal = getWindMetalView();
+  const useMetal = NativeWindMetal != null;
+
   const resolvedSectors = useMemo<readonly SpatialWindSector[]>(
     () =>
       sectors && sectors.length > 0
@@ -387,14 +400,30 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
     [sectors, windSpeedKmh, windFromDeg]
   );
 
+  const metalSectors = useMemo<WindMetalSectorPayload[]>(() => {
+    if (!useMetal) return [];
+    return resolvedSectors.map((s) => {
+      const flowRad =
+        ((((s.directionDeg + 180) % 360) + 360) % 360) * (Math.PI / 180);
+      const spd = Math.max(0.5, s.speedKmh);
+      return {
+        x: s.offsetX,
+        y: s.offsetY,
+        u: spd * Math.sin(flowRad),
+        v: -spd * Math.cos(flowRad),
+        speed: s.speedKmh,
+      };
+    });
+  }, [useMetal, resolvedSectors]);
+
   const batches = useMemo(
-    () => buildCurvedStreamlines(resolvedSectors, maxWindKmh),
-    [resolvedSectors, maxWindKmh]
+    () => (useMetal ? [] : buildCurvedStreamlines(resolvedSectors, maxWindKmh)),
+    [useMetal, resolvedSectors, maxWindKmh]
   );
 
-  // Fixed 440pt Retina SVG canvas (1320px @3x): crisp on zoom with ~34% less GPU fill-rate.
-  // Stroke thickness scales inversely with zoom so zoomed-in trails stay fine and delicate.
-  const RENDER_SIZE = 440;
+  // Native Metal draws directly on GPU at 120fps (560pt Retina = crisp on zoom, ~0% CPU);
+  // SVG fallback stays on lightweight 440pt canvas for older builds.
+  const renderSize = useMetal ? 560 : 440;
   const strokeScale = Math.max(
     0.32,
     Math.min(0.9, 340 / Math.max(260, diameterPx))
@@ -403,44 +432,60 @@ export const WindMapOverlay = React.memo(function WindMapOverlay({
 
   const containerStyle = useAnimatedStyle(() => {
     const d = diameterPxSV.get();
-    const scale = Math.max(0.05, Math.min(4.5, d / RENDER_SIZE));
+    const scale = Math.max(0.05, Math.min(4.5, d / renderSize));
     return {
       opacity: (d < 20 ? 0 : 1) * gestureOpacitySV.get(),
       transform: [{ scale }],
     };
-  });
+  }, [renderSize]);
 
   return (
     <View style={styles.anchorRoot} pointerEvents="none">
-      <Animated.View style={[styles.clipCircle, containerStyle]}>
-        <Svg
-          width={RENDER_SIZE}
-          height={RENDER_SIZE}
-          viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
-        >
-          {/* Batched faint flow guide lines (~6 paths instead of 92) */}
-          {batches.map((batch) => (
-            <Path
-              key={`bg-${batch.key}`}
-              d={batch.d}
-              fill="none"
-              stroke={batch.color}
-              strokeWidth={bgStrokeWidth}
-              strokeOpacity={0.2}
-              strokeLinecap="round"
-            />
-          ))}
+      <Animated.View
+        style={[
+          useMetal ? styles.clipCircleMetal : styles.clipCircle,
+          containerStyle,
+        ]}
+      >
+        {NativeWindMetal ? (
+          <NativeWindMetal
+            style={styles.metalFill}
+            sectors={metalSectors}
+            maxWindKmh={maxWindKmh}
+            strokeScale={strokeScale}
+            restartToken={restartToken}
+            paused={paused}
+          />
+        ) : (
+          <Svg
+            width={440}
+            height={440}
+            viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
+          >
+            {/* Batched faint flow guide lines (~6 paths instead of 92) */}
+            {batches.map((batch) => (
+              <Path
+                key={`bg-${batch.key}`}
+                d={batch.d}
+                fill="none"
+                stroke={batch.color}
+                strokeWidth={bgStrokeWidth}
+                strokeOpacity={0.2}
+                strokeLinecap="round"
+              />
+            ))}
 
-          {/* Batched animated curved wind streamlines (~6-10 AnimatedPaths instead of 92) */}
-          {batches.map((batch) => (
-            <AnimatedStreamlineBatch
-              key={batch.key}
-              batch={batch}
-              masterPhaseSV={masterPhaseSV}
-              strokeScale={strokeScale}
-            />
-          ))}
-        </Svg>
+            {/* Batched animated curved wind streamlines (~6-10 AnimatedPaths instead of 92) */}
+            {batches.map((batch) => (
+              <AnimatedStreamlineBatch
+                key={batch.key}
+                batch={batch}
+                masterPhaseSV={masterPhaseSV}
+                strokeScale={strokeScale}
+              />
+            ))}
+          </Svg>
+        )}
       </Animated.View>
     </View>
   );
@@ -460,5 +505,19 @@ const styles = StyleSheet.create({
     height: 440,
     borderRadius: 220,
     overflow: 'hidden',
+  },
+  clipCircleMetal: {
+    position: 'absolute',
+    top: -279,
+    left: -279,
+    width: 560,
+    height: 560,
+    borderRadius: 280,
+    overflow: 'hidden',
+  },
+  metalFill: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: 'transparent',
   },
 });

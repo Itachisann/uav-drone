@@ -488,6 +488,7 @@ export default function MapScreen() {
 
   const windGestureOpacitySV = useSharedValue(1);
   const windMasterPhaseSV = useSharedValue(0);
+  const [windRestartToken, setWindRestartToken] = useState(0);
   const isMapMovingRef = useRef(false);
   const mapRegionRef = useRef<Region>(mapRegion);
   const lastSettledDeltaRef = useRef(mapRegion.latitudeDelta);
@@ -960,6 +961,7 @@ export default function MapScreen() {
             if (!isMapMovingRef.current) {
               if (shouldRestart) {
                 startWindClock();
+                setWindRestartToken((n) => n + 1);
               }
               windGestureOpacitySV.set(
                 withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) })
@@ -971,6 +973,7 @@ export default function MapScreen() {
           if (!isMapMovingRef.current) {
             if (shouldRestart) {
               startWindClock();
+              setWindRestartToken((n) => n + 1);
             }
             windGestureOpacitySV.set(withTiming(1, { duration: 200 }));
           }
@@ -1251,6 +1254,7 @@ export default function MapScreen() {
               masterPhaseSV={windMasterPhaseSV}
               diameterPx={windZoneScreen.diameterPx}
               maxWindKmh={limits.maxWindKmh}
+              restartToken={windRestartToken}
             />
           </Marker>
         )}
