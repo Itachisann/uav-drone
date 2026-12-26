@@ -1178,12 +1178,12 @@ export default function MapScreen() {
       >
         {topoMap && (
           <UrlTile
-            urlTemplate="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"
-            maximumNativeZ={17}
+            urlTemplate="https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}"
+            maximumNativeZ={16}
             maximumZ={19}
             tileSize={256}
             flipY={false}
-            shouldReplaceMapContent
+            opacity={0.42}
             zIndex={-1}
           />
         )}
