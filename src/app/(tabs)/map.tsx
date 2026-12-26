@@ -312,6 +312,7 @@ export default function MapScreen() {
   const sunOverlayEnabled = mapLayers.sun;
   const radarEnabled = mapLayers.radar;
   const hybridMap = mapLayers.hybrid;
+  const topoMap = mapLayers.topo;
   const compassNorthUp = mapLayers.compassNorthUp;
 
   const setRfEnabled = (v: boolean | ((p: boolean) => boolean)) =>
@@ -326,6 +327,8 @@ export default function MapScreen() {
     setMapLayer('radar', v);
   const setHybridMap = (v: boolean | ((p: boolean) => boolean)) =>
     setMapLayer('hybrid', v);
+  const setTopoMap = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('topo', v);
   const setCompassNorthUp = (v: boolean | ((p: boolean) => boolean)) =>
     setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
@@ -1155,7 +1158,7 @@ export default function MapScreen() {
       <MapView
         ref={mapRef}
         style={styles.map}
-        mapType={hybridMap ? 'hybrid' : 'standard'}
+        mapType={hybridMap && !topoMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass={false}
         legalLabelInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
@@ -1173,6 +1176,18 @@ export default function MapScreen() {
           void handleSelectCoord(latitude, longitude);
         }}
       >
+        {topoMap && (
+          <UrlTile
+            urlTemplate="https://a.tile.opentopomap.org/{z}/{x}/{y}.png"
+            maximumNativeZ={17}
+            maximumZ={19}
+            tileSize={256}
+            flipY={false}
+            shouldReplaceMapContent
+            zIndex={-1}
+          />
+        )}
+
         {radarEnabled && radar && (
           <UrlTile
             urlTemplate={radar.tileUrlTemplate}
@@ -2190,34 +2205,35 @@ export default function MapScreen() {
 
           return (
             <>
-              {/* Map style segmented pill selector (Standard vs Satellite) */}
+              {/* Map style segmented pill selector (Esplora vs Satellite vs Rilievi) */}
               <View style={styles.mapModeRow}>
                 <Pressable
                   onPress={() => {
                     setHybridMap(false);
+                    setTopoMap(false);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                   }}
                   style={[
                     styles.mapModeCard,
-                    !hybridMap && styles.mapModeCardActive,
+                    !hybridMap && !topoMap && styles.mapModeCardActive,
                   ]}
                 >
                   <View
                     style={[
                       styles.mapModeIconWrap,
-                      !hybridMap && styles.mapModeIconWrapActive,
+                      !hybridMap && !topoMap && styles.mapModeIconWrapActive,
                     ]}
                   >
                     <SymbolView
                       name="map.fill"
-                      size={24}
-                      tintColor={!hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      size={22}
+                      tintColor={!hybridMap && !topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
                     />
                   </View>
                   <Text
                     style={[
                       styles.mapModeLabel,
-                      !hybridMap && styles.mapModeLabelActive,
+                      !hybridMap && !topoMap && styles.mapModeLabelActive,
                     ]}
                   >
                     Esplora
@@ -2227,32 +2243,66 @@ export default function MapScreen() {
                 <Pressable
                   onPress={() => {
                     setHybridMap(true);
+                    setTopoMap(false);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                   }}
                   style={[
                     styles.mapModeCard,
-                    hybridMap && styles.mapModeCardActive,
+                    hybridMap && !topoMap && styles.mapModeCardActive,
                   ]}
                 >
                   <View
                     style={[
                       styles.mapModeIconWrap,
-                      hybridMap && styles.mapModeIconWrapActive,
+                      hybridMap && !topoMap && styles.mapModeIconWrapActive,
                     ]}
                   >
                     <SymbolView
                       name="globe.europe.africa.fill"
-                      size={24}
-                      tintColor={hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      size={22}
+                      tintColor={hybridMap && !topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
                     />
                   </View>
                   <Text
                     style={[
                       styles.mapModeLabel,
-                      hybridMap && styles.mapModeLabelActive,
+                      hybridMap && !topoMap && styles.mapModeLabelActive,
                     ]}
                   >
                     Satellite
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setHybridMap(false);
+                    setTopoMap(true);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={[
+                    styles.mapModeCard,
+                    topoMap && styles.mapModeCardActive,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.mapModeIconWrap,
+                      topoMap && styles.mapModeIconWrapActive,
+                    ]}
+                  >
+                    <SymbolView
+                      name="mountain.2.fill"
+                      size={22}
+                      tintColor={topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.mapModeLabel,
+                      topoMap && styles.mapModeLabelActive,
+                    ]}
+                  >
+                    Rilievi
                   </Text>
                 </Pressable>
               </View>
