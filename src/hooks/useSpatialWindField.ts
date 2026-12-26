@@ -568,17 +568,21 @@ export function useSpatialWindField(
       }
     }
 
-    const outerSpread =
-      fastestOuter && calmestOuter
-        ? fastestOuter.speedKmh - calmestOuter.speedKmh
-        : 0;
-    const hasDistinctExtremes =
+    const centerSpeed = sectors[0].speedKmh;
+    const globalSpread = maxSpeedKmh - minSpeedKmh;
+    const fastestOuterId =
       fastestOuter != null &&
+      globalSpread >= 2 &&
+      Math.round(fastestOuter.speedKmh) > Math.round(centerSpeed)
+        ? fastestOuter.id
+        : null;
+    const calmestOuterId =
       calmestOuter != null &&
-      fastestOuter.id !== calmestOuter.id &&
-      outerSpread >= 2;
-    const fastestOuterId = hasDistinctExtremes ? fastestOuter.id : null;
-    const calmestOuterId = hasDistinctExtremes ? calmestOuter.id : null;
+      globalSpread >= 2 &&
+      Math.round(calmestOuter.speedKmh) < Math.round(centerSpeed) &&
+      calmestOuter.id !== fastestOuterId
+        ? calmestOuter.id
+        : null;
 
     let directionSpreadDeg = 0;
     for (let i = 0; i < sectors.length; i++) {
