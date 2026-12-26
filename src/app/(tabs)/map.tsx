@@ -1177,15 +1177,26 @@ export default function MapScreen() {
         }}
       >
         {topoMap && (
-          <UrlTile
-            urlTemplate="https://a.tile.opentopomap.org/{z}/{x}/{y}.png"
-            maximumNativeZ={17}
-            maximumZ={19}
-            tileSize={256}
-            flipY={false}
-            shouldReplaceMapContent
-            zIndex={-1}
-          />
+          <>
+            <UrlTile
+              urlTemplate="https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}"
+              maximumNativeZ={16}
+              maximumZ={19}
+              tileSize={256}
+              flipY={false}
+              shouldReplaceMapContent
+              zIndex={-2}
+            />
+            <UrlTile
+              urlTemplate="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+              maximumNativeZ={16}
+              maximumZ={19}
+              tileSize={256}
+              flipY={false}
+              opacity={0.88}
+              zIndex={-1}
+            />
+          </>
         )}
 
         {radarEnabled && radar && (
