@@ -1072,12 +1072,12 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Geographically anchored curved wind field — zIndex=1 keeps it strictly behind all pins */}
+        {/* Geographically anchored curved wind field — zIndex=-10 keeps it behind the GPS dot and all pins */}
         {windVectorsEnabled && wind?.directionDeg != null && (
           <Marker
             coordinate={activeLocation}
             anchor={{ x: 0.5, y: 0.5 }}
-            zIndex={1}
+            zIndex={-10}
             tappable={false}
             pointerEvents="none"
           >
