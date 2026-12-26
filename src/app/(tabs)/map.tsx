@@ -97,20 +97,23 @@ function DraggableGlassSheet({
   children: React.ReactNode;
 }) {
   const dragY = useSharedValue(0);
+  const dismissingSV = useSharedValue(false);
 
   useEffect(() => {
     if (visible) {
+      dismissingSV.set(false);
       dragY.set(0);
     }
-  }, [visible, dragY]);
+  }, [visible, dragY, dismissingSV]);
 
   const dismissPan = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetY([6, 1000])
+        .activeOffsetY([-6, 6])
         .failOffsetX([-24, 24])
         .onUpdate((e) => {
           'worklet';
+          if (dismissingSV.get()) return;
           if (e.translationY >= 0) {
             dragY.set(e.translationY);
           } else {
@@ -119,20 +122,26 @@ function DraggableGlassSheet({
         })
         .onEnd((e) => {
           'worklet';
-          if (e.translationY > 70 || e.velocityY > 480) {
-            dragY.set(withTiming(460, { duration: 170 }));
-            scheduleOnRN(onClose);
+          if (e.translationY > 65 || e.velocityY > 450) {
+            dismissingSV.set(true);
+            dragY.set(
+              withTiming(460, { duration: 160 }, (finished) => {
+                if (finished) {
+                  scheduleOnRN(onClose);
+                }
+              })
+            );
           } else {
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         })
         .onFinalize(() => {
           'worklet';
-          if (dragY.get() < 70) {
+          if (!dismissingSV.get()) {
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         }),
-    [dragY, onClose]
+    [dragY, dismissingSV, onClose]
   );
 
   const sheetStyle = useAnimatedStyle(() => ({
