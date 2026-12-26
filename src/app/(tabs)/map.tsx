@@ -1059,8 +1059,10 @@ export default function MapScreen() {
     );
   }, [rthEnabled, wind, spec, limits.maxHorizontalSpeedKmh, activeLocation]);
 
-  // All nearby live anemometer & METAR pins (deduplicated if <400m apart)
+  // Show only influential anemometer & METAR pins near/inside the flight circle
+  // (matches the 1.35x radiusM assimilation range of useSpatialWindField, min 3 km)
   const liveStationPins = useMemo(() => {
+    const maxInfluentialKm = Math.max(windCircleRadiusM * 1.35, 3000) / 1000;
     const pins: {
       id: string;
       latitude: number;
@@ -1076,20 +1078,21 @@ export default function MapScreen() {
 
     for (const st of nearbyLocalStations) {
       if (st.latitude == null || st.longitude == null) continue;
+      if (st.distanceKm > maxInfluentialKm) continue;
       if (isTooClose(st.latitude, st.longitude)) continue;
       pins.push({
         id: `local-${st.id}`,
         latitude: st.latitude,
         longitude: st.longitude,
         title: `Anemometro · ${st.name}`,
-        description: `${st.distanceKm} km · Vento ${formatWind(st.windKmh, windUnit)}${
+        description: `${st.distanceKm} km · 10m: ${formatWind(st.windKmh, windUnit)}${
           st.gustKmh != null ? ` / Raff. ${formatWind(st.gustKmh, windUnit)}` : ''
         }`,
       });
     }
 
     for (const m of nearbyMetars) {
-      if (m.distanceKm > 25) continue;
+      if (m.distanceKm > maxInfluentialKm) continue;
       if (isTooClose(m.station.latitude, m.station.longitude)) continue;
       const wKmh = m.windKt != null ? m.windKt * 1.852 : null;
       const gKmh = m.gustKt != null ? m.gustKt * 1.852 : null;
@@ -1098,14 +1101,14 @@ export default function MapScreen() {
         latitude: m.station.latitude,
         longitude: m.station.longitude,
         title: `METAR ${m.station.icao} · ${m.station.name}`,
-        description: `${m.distanceKm.toFixed(1)} km · Vento ${formatWind(wKmh, windUnit)}${
+        description: `${m.distanceKm.toFixed(1)} km · 10m: ${formatWind(wKmh, windUnit)}${
           gKmh != null ? ` / Raff. ${formatWind(gKmh, windUnit)}` : ''
         }`,
       });
     }
 
     return pins;
-  }, [nearbyLocalStations, nearbyMetars, windUnit]);
+  }, [nearbyLocalStations, nearbyMetars, windCircleRadiusM, windUnit]);
 
   const windSpeedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
