@@ -571,9 +571,11 @@ public final class WeatherSkyMetalView: ExpoView {
     let winFrame = convert(bounds, to: win)
     let isNearViewport = winFrame.intersects(win.bounds.insetBy(dx: 0, dy: -160))
 
+    let effPow = CGFloat(pow(Double(eff), 1.30))
+
     if targetKind == "snow" {
       if isNearViewport {
-        let rate = (0.65 + eff * 2.60) * (bounds.width / 340.0) * cardSpawnRateScale
+        let rate = (0.16 + effPow * 3.40) * (bounds.width / 340.0) * cardSpawnRateScale
         let prob = min(0.55, rate * dt)
         if activeIncoming < 10 && CGFloat.random(in: 0..<1) < prob {
           spawnIncomingSnowflake(eff: eff)
@@ -593,14 +595,14 @@ public final class WeatherSkyMetalView: ExpoView {
     // 3. Side border beads stop at weight-dependent heights & merge cumulatively
     // 4. Heavy drops wrap under bottom corner (surface tension) & engulf drops on the way down
     if isNearViewport {
-      let rate = (0.85 + eff * 3.40) * (bounds.width / 340.0) * cardSpawnRateScale
-      let prob = min(0.62, rate * dt)
+      let rate = (0.18 + effPow * 4.40) * (bounds.width / 340.0) * cardSpawnRateScale
+      let prob = min(0.65, rate * dt)
       if activeIncoming < 6 && CGFloat.random(in: 0..<1) < prob {
         spawnIncomingRaindrop(eff: eff)
       }
     }
 
-    stepCornerOverflow(dt: dt)
+    stepCornerOverflow(dt: dt, eff: eff)
     stepSideBeads(dt: dt)
   }
 
@@ -612,17 +614,20 @@ public final class WeatherSkyMetalView: ExpoView {
     let slantX = startH * 0.08 // Subtle natural breeze drift
     let startPt = CGPoint(x: landX + slantX, y: -startH)
 
-    // Wide, realistic raindrop size spectrum: tiny micro-drops, medium drops, occasional big fat drops
+    // Drop size distribution scales strictly with precipitation intensity:
+    // light drizzle -> almost all tiny micro-beads; heavy downpour -> frequent big fat drops!
+    let bigProb = max(0.02, min(0.34, (eff - 0.10) * 0.38))
+    let medProb = 0.24 + eff * 0.30
     let tier = CGFloat.random(in: 0..<1)
     let rawVol: CGFloat
-    if tier < 0.36 {
-      rawVol = CGFloat.random(in: 0.28...0.78)
-    } else if tier < 0.78 {
-      rawVol = CGFloat.random(in: 0.95...2.55)
+    if tier < bigProb {
+      rawVol = CGFloat.random(in: 2.60...(3.80 + eff * 3.40))
+    } else if tier < bigProb + medProb {
+      rawVol = CGFloat.random(in: 0.85...(1.80 + eff * 1.15))
     } else {
-      rawVol = CGFloat.random(in: 2.90...6.40)
+      rawVol = CGFloat.random(in: 0.24...0.72)
     }
-    let dropVol = rawVol * (0.85 + eff * 0.30)
+    let dropVol = rawVol * (0.78 + eff * 0.38)
 
     // Match incoming glass-bubble size to its actual volume
     let c = CGFloat(pow(Double(max(0.20, dropVol)), 0.38))
@@ -631,9 +636,10 @@ public final class WeatherSkyMetalView: ExpoView {
     let dropH = base * 1.38
     let endPt = CGPoint(x: landX, y: 0.8 - dropH * 0.34)
 
-    // Bigger heavier drops fall a bit faster; tiny droplets descend more gently (never bullet-fast)
-    let sizeSpeedFactor = Double(min(1.0, max(0.0, (dropVol - 0.3) / 4.5)))
-    let fallDur = Double.random(in: 0.38...0.56) - sizeSpeedFactor * 0.10
+    // Gentle descent in light rain, slightly brisker for heavier drops / downpours (never bullets)
+    let sizeSpeedFactor = Double(min(1.0, max(0.0, (dropVol - 0.3) / 5.0)))
+    let intensitySpeedFactor = Double(eff) * 0.08
+    let fallDur = max(0.28, Double.random(in: 0.42...0.60) - sizeSpeedFactor * 0.10 - intensitySpeedFactor)
 
     let bubble = CALayer()
     bubble.contents = Self.glassDropSprite
@@ -974,13 +980,15 @@ public final class WeatherSkyMetalView: ExpoView {
 
   // MARK: - Edge-Only Overflow from Localized Pozzetti / Corner Beads
 
-  private func stepCornerOverflow(dt: CGFloat) {
+  private func stepCornerOverflow(dt: CGFloat, eff: CGFloat) {
     guard bounds.width > 48, bounds.height > 40 else { return }
     if cornerCooldownLeft > 0 { cornerCooldownLeft = max(0, cornerCooldownLeft - CFTimeInterval(dt)) }
     if cornerCooldownRight > 0 { cornerCooldownRight = max(0, cornerCooldownRight - CFTimeInterval(dt)) }
 
     guard activeRunners < Self.maxActiveRunners else { return }
     let range = cardTopRange()
+    let minCd = max(0.60, 1.90 - Double(eff) * 1.25)
+    let maxCd = max(1.25, 3.20 - Double(eff) * 1.85)
 
     // ONLY a bead or pozzetto whose outer edge actually reaches the left or right corner
     // can break off a water slug down the side border!
@@ -1004,7 +1012,7 @@ public final class WeatherSkyMetalView: ExpoView {
           lb.x = min(range.rightX, lb.x + 3.5)
           updateBeadVisual(lb, animated: true, jiggle: true)
         }
-        cornerCooldownLeft = Double.random(in: 1.0...2.0)
+        cornerCooldownLeft = Double.random(in: minCd...maxCd)
         launchTopCornerRollover(isLeft: true, volume: releaseVol)
       }
     }
@@ -1028,7 +1036,7 @@ public final class WeatherSkyMetalView: ExpoView {
           rb.x = max(range.leftX, rb.x - 3.5)
           updateBeadVisual(rb, animated: true, jiggle: true)
         }
-        cornerCooldownRight = Double.random(in: 1.0...2.0)
+        cornerCooldownRight = Double.random(in: minCd...maxCd)
         launchTopCornerRollover(isLeft: false, volume: releaseVol)
       }
     }
@@ -1518,24 +1526,28 @@ public final class WeatherSkyMetalView: ExpoView {
     let h = bounds.height
     guard w > 60, h > 80 else { return }
 
-    // 1. Spawn varied droplets across the background glass — from tiny mist beads up to
-    //    real big fat "gocciolone" that land with an organic splash-wobble and can merge & slide!
-    let rate = (1.6 + eff * 4.2) * (w / 390.0)
-    let prob = min(0.65, rate * dt)
+    // 1. Spawn rate and probability of big "gocciolone" scale strictly with rainfall intensity:
+    //    light drizzle -> sparse tiny beads; heavy rain/storm -> lively drenched glass & big gocciolone!
+    let effPow = CGFloat(pow(Double(eff), 1.30))
+    let rate = (0.28 + effPow * 5.80) * (w / 390.0)
+    let prob = min(0.70, rate * dt)
     if CGFloat.random(in: 0..<1) < prob {
       let x = CGFloat.random(in: 14...(w - 14))
       let y = CGFloat.random(in: 24...(h * 0.92))
+
+      let bigProb = max(0.015, min(0.32, (eff - 0.10) * 0.36))
+      let medProb = 0.24 + eff * 0.30
       let tier = CGFloat.random(in: 0..<1)
       let vol: CGFloat
-      if tier < 0.44 {
-        vol = CGFloat.random(in: 0.35...1.05)
-      } else if tier < 0.82 {
-        vol = CGFloat.random(in: 1.30...4.40)
+      if tier < bigProb {
+        // Big realistic "gocciolone" landing directly on the glass (rare in drizzle, common in downpour!)
+        vol = CGFloat.random(in: 4.80...(7.50 + eff * 8.50))
+      } else if tier < bigProb + medProb {
+        vol = CGFloat.random(in: 1.10...(2.40 + eff * 2.40))
       } else {
-        // Big realistic "gocciolone" landing directly on the glass!
-        vol = CGFloat.random(in: 5.80...14.50)
+        vol = CGFloat.random(in: 0.28...0.95)
       }
-      landBackgroundGlassDrop(at: CGPoint(x: x, y: y), volume: vol * (0.85 + eff * 0.25))
+      landBackgroundGlassDrop(at: CGPoint(x: x, y: y), volume: vol * (0.78 + eff * 0.36))
     }
 
     // 2. Age resting drops & gently evaporate oldest tiny ones when the glass is busy
@@ -1573,10 +1585,11 @@ public final class WeatherSkyMetalView: ExpoView {
     }
 
     // 3. Trigger gravity slide when a droplet grows heavy enough (from big impact or merging!)
+    let speedScale: CGFloat = 0.72 + eff * 0.50
     for d in bgDrops where !d.isSliding {
       if d.volume >= d.slideThreshold {
         d.isSliding = true
-        d.vy = CGFloat.random(in: 14...28)
+        d.vy = CGFloat.random(in: 14...28) * speedScale
         let fullSlideVol = CGFloat.random(in: 20.0...32.0)
         if d.volume >= fullSlideVol {
           d.reachesBottom = true
@@ -1593,8 +1606,8 @@ public final class WeatherSkyMetalView: ExpoView {
     let sliders = bgDrops.filter { $0.isSliding }
     for d in sliders {
       guard bgDrops.contains(where: { $0 === d }) else { continue }
-      let maxVy = min(155.0, 34.0 + d.volume * 4.2)
-      d.vy = min(maxVy, d.vy + (32.0 + d.volume * 2.6) * dt)
+      let maxVy = min(165.0, (32.0 + d.volume * 4.2) * speedScale)
+      d.vy = min(maxVy, d.vy + (30.0 + d.volume * 2.6) * speedScale * dt)
       if !d.reachesBottom {
         let rem = d.stopY - d.y
         if rem < 30.0 {
@@ -2719,22 +2732,24 @@ public final class WeatherSkyMetalView: ExpoView {
     // Fog
     fogEmitter.birthRate = targetKind == "fog" ? 1.4 : 0.0
 
-    // Distant atmospheric rain streaks scaled dynamically by mm/h
-    // (foreground background-glass droplets run via unified discrete skyGlassFXLayer!)
+    // Distant atmospheric rain streaks scaled proportionally by mm/h:
+    // sparse & gentle in drizzle -> dense & fast in heavy downpour / storm!
     if targetKind == "storm" || targetKind == "rain" {
       let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
-      rainEmitter.birthRate = Float(0.20 + effRain * 1.65)
-      rainEmitter.velocity = Float(0.76 + effRain * 0.46)
-      rainEmitter.scale = Float(0.82 + effRain * 0.28)
+      let effPow = CGFloat(pow(Double(effRain), 1.35))
+      rainEmitter.birthRate = Float(0.03 + effPow * 1.95)
+      rainEmitter.velocity = Float(0.62 + effRain * 0.65)
+      rainEmitter.scale = Float(0.68 + effRain * 0.44)
     } else {
       rainEmitter.birthRate = 0.0
     }
 
-    // Fine Snow scaled dynamically by snowfall intensity (flurries -> heavy snow)
+    // Fine Snow scaled proportionally by snowfall intensity (sparse flurries -> heavy snow)
     if targetKind == "snow" {
-      snowEmitter.birthRate = Float(0.22 + t * 1.68)
-      snowEmitter.velocity = Float(0.74 + t * 0.46)
-      snowEmitter.scale = Float(0.80 + t * 0.34)
+      let snowPow = CGFloat(pow(Double(t), 1.30))
+      snowEmitter.birthRate = Float(0.04 + snowPow * 1.90)
+      snowEmitter.velocity = Float(0.66 + t * 0.54)
+      snowEmitter.scale = Float(0.72 + t * 0.42)
     } else {
       snowEmitter.birthRate = 0.0
     }

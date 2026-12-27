@@ -348,23 +348,25 @@ function computePrecipIntensity(
   if (kind !== 'rain' && kind !== 'snow' && kind !== 'storm') return 0.5;
 
   // WMO baseline fallback when mm/h is unavailable or 0 during active precip code
-  let wmoBase = 0.5;
+  let wmoBase = 0.45;
   switch (weatherCode) {
     case 51: // light drizzle
     case 56: // light freezing drizzle
+      wmoBase = 0.12;
+      break;
     case 61: // slight rain
     case 66: // light freezing rain
     case 71: // slight snow
     case 77: // snow grains
     case 80: // slight rain showers
     case 85: // slight snow showers
-      wmoBase = 0.24;
+      wmoBase = 0.20;
       break;
     case 53: // moderate drizzle
     case 63: // moderate rain
     case 73: // moderate snow
     case 81: // moderate rain showers
-      wmoBase = 0.56;
+      wmoBase = 0.54;
       break;
     case 55: // dense drizzle
     case 57: // dense freezing drizzle
@@ -376,7 +378,7 @@ function computePrecipIntensity(
       wmoBase = 0.88;
       break;
     case 95: // thunderstorm
-      wmoBase = 0.80;
+      wmoBase = 0.82;
       break;
     case 96: // thunderstorm w/ slight hail
     case 99: // thunderstorm w/ heavy hail
@@ -386,14 +388,14 @@ function computePrecipIntensity(
 
   if (precipitationMm != null && Number.isFinite(precipitationMm) && precipitationMm > 0) {
     if (kind === 'snow') {
-      // Snow water equivalent: 0.2 mm/h = light flurries, 1.5 = moderate, 3.5+ = heavy
-      const norm = Math.min(1, Math.pow(precipitationMm / 3.5, 0.58));
-      return Math.max(0.14, Math.min(1, 0.14 + 0.86 * norm));
+      // Snow water equivalent: 0.1 mm/h = very light flurries, 1.5 = moderate, 4.0+ = heavy
+      const norm = Math.min(1, Math.pow(precipitationMm / 4.0, 0.66));
+      return Math.max(0.06, Math.min(1, 0.06 + 0.94 * norm));
     }
-    // Rain / storm: 0.2 mm/h = drizzle, 2.0 = moderate, 8.0+ = heavy downpour
-    const norm = Math.min(1, Math.pow(precipitationMm / 8.0, 0.58));
-    const stormFloor = kind === 'storm' ? 0.55 : 0.12;
-    return Math.max(stormFloor, Math.min(1, 0.12 + 0.88 * norm));
+    // Rain / storm: 0.1 mm/h = sparse drizzle, 2.0 = moderate, 9.0+ = torrential downpour
+    const norm = Math.min(1, Math.pow(precipitationMm / 9.0, 0.66));
+    const stormFloor = kind === 'storm' ? 0.52 : 0.06;
+    return Math.max(stormFloor, Math.min(1, 0.06 + 0.94 * norm));
   }
 
   return wmoBase;
