@@ -22,6 +22,8 @@ export interface WeatherSkyMetalViewProps extends ViewProps {
   kind: 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
   dayAmount: number;
   twilightAmount: number;
+  intensity?: number;
+  glassOverlay?: boolean;
   paused?: boolean;
 }
 

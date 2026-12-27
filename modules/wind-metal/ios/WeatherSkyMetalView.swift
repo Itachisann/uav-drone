@@ -17,10 +17,13 @@ public final class WeatherSkyMetalView: ExpoView {
   private let fogEmitter = CAEmitterLayer()
   private let rainEmitter = CAEmitterLayer()
   private let snowEmitter = CAEmitterLayer()
+  private let glassDropsEmitter = CAEmitterLayer()
 
   private var targetKind: String = "clear"
   private var targetDayAmount: CGFloat = 0.0
   private var targetTwilightAmount: CGFloat = 0.0
+  private var targetIntensity: CGFloat = 0.55
+  private var isGlassOverlay: Bool = false
   private var isExternallyPaused: Bool = false
   private var hasLaidOutBounds: Bool = false
 
@@ -30,6 +33,7 @@ public final class WeatherSkyMetalView: ExpoView {
   private static let cloudSprite: CGImage? = makeRadialSprite(size: 128, innerAlpha: 0.34, falloffPower: 2.1)
   private static let haloSprite: CGImage? = makeRadialSprite(size: 256, innerAlpha: 0.55, falloffPower: 2.6)
   private static let rainSprite: CGImage? = makeRainStreakSprite(width: 4, height: 52)
+  private static let glassDropSprite: CGImage? = makeGlassDropSprite(size: 64)
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -89,6 +93,11 @@ public final class WeatherSkyMetalView: ExpoView {
     snowEmitter.emitterPosition = CGPoint(x: b.width * 0.52, y: -14)
     snowEmitter.emitterSize = CGSize(width: b.width * 1.25, height: 1)
 
+    // Realistic water droplets clinging & trickling across the glass viewport
+    glassDropsEmitter.frame = b
+    glassDropsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.45)
+    glassDropsEmitter.emitterSize = CGSize(width: b.width * 0.96, height: b.height * 0.88)
+
     // Pre-warm emitter timelines ONLY once real screen bounds are set so particles
     // immediately fill the entire viewport top-to-bottom without clumping at (0, 0).
     if !hasLaidOutBounds {
@@ -99,6 +108,7 @@ public final class WeatherSkyMetalView: ExpoView {
       fogEmitter.beginTime = now - 20.0
       rainEmitter.beginTime = now - 3.0
       snowEmitter.beginTime = now - 18.0
+      glassDropsEmitter.beginTime = now - 4.0
     }
 
     CATransaction.commit()
@@ -127,6 +137,21 @@ public final class WeatherSkyMetalView: ExpoView {
     guard abs(clamped - targetTwilightAmount) > 0.005 else { return }
     targetTwilightAmount = clamped
     applyWeatherState(animated: true)
+  }
+
+  func setIntensity(_ value: Double) {
+    let clamped = CGFloat(max(0.0, min(1.0, value)))
+    guard abs(clamped - targetIntensity) > 0.01 else { return }
+    targetIntensity = clamped
+    applyWeatherState(animated: true)
+  }
+
+  func setGlassOverlay(_ enabled: Bool) {
+    guard enabled != isGlassOverlay else { return }
+    isGlassOverlay = enabled
+    isOpaque = !enabled
+    backgroundColor = enabled ? .clear : UIColor(red: 0.03, green: 0.05, blue: 0.10, alpha: 1.0)
+    applyWeatherState(animated: false)
   }
 
   func setPaused(_ paused: Bool) {
@@ -267,6 +292,46 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
     vignetteLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
     layer.addSublayer(vignetteLayer)
+
+    // 11. Photorealistic glass screen raindrops (only visible when glassOverlay == true)
+    glassDropsEmitter.emitterShape = .rectangle
+    glassDropsEmitter.emitterMode = .surface
+    glassDropsEmitter.renderMode = .unordered
+    glassDropsEmitter.birthRate = 0
+    glassDropsEmitter.isHidden = true
+
+    let staticDrop = CAEmitterCell()
+    staticDrop.contents = Self.glassDropSprite
+    staticDrop.birthRate = 2.6
+    staticDrop.lifetime = 6.5
+    staticDrop.lifetimeRange = 2.5
+    staticDrop.velocity = 0
+    staticDrop.scale = 0.23
+    staticDrop.scaleRange = 0.13
+    staticDrop.scaleSpeed = 0.008
+    staticDrop.alphaRange = 0.18
+    staticDrop.alphaSpeed = -0.10
+    staticDrop.color = UIColor(white: 1.0, alpha: 0.68).cgColor
+
+    let slidingDrop = CAEmitterCell()
+    slidingDrop.contents = Self.glassDropSprite
+    slidingDrop.birthRate = 0.85
+    slidingDrop.lifetime = 5.2
+    slidingDrop.lifetimeRange = 1.6
+    slidingDrop.velocity = 4.0
+    slidingDrop.velocityRange = 3.0
+    slidingDrop.xAcceleration = 0
+    slidingDrop.yAcceleration = 26.0
+    slidingDrop.emissionLongitude = .pi
+    slidingDrop.emissionRange = 0.04
+    slidingDrop.scale = 0.34
+    slidingDrop.scaleRange = 0.10
+    slidingDrop.alphaRange = 0.14
+    slidingDrop.alphaSpeed = -0.12
+    slidingDrop.color = UIColor(white: 1.0, alpha: 0.76).cgColor
+
+    glassDropsEmitter.emitterCells = [staticDrop, slidingDrop]
+    layer.addSublayer(glassDropsEmitter)
   }
 
   private func makeRainCell(
@@ -354,6 +419,40 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.setDisableActions(!animated)
     CATransaction.setAnimationDuration(0.32)
 
+    let hideSky = isGlassOverlay
+    skyGradient.isHidden = hideSky
+    twilightGradient.isHidden = hideSky
+    celestialLayer.isHidden = hideSky
+    starsEmitter.isHidden = hideSky
+    cloudsEmitter.isHidden = hideSky
+    fogEmitter.isHidden = hideSky
+    lightningLayer.isHidden = hideSky
+    rainEmitter.isHidden = hideSky
+    snowEmitter.isHidden = hideSky
+    vignetteLayer.isHidden = hideSky
+    glassDropsEmitter.isHidden = !isGlassOverlay
+
+    let t = max(0.0, min(1.0, targetIntensity))
+
+    if isGlassOverlay {
+      let showGlassDrops = (targetKind == "rain" || targetKind == "storm")
+      let effDrops = min(1.0, t + (targetKind == "storm" ? 0.22 : 0.0))
+      glassDropsEmitter.birthRate = showGlassDrops ? Float(0.28 + effDrops * 1.55) : 0.0
+      glassDropsEmitter.scale = Float(0.82 + effDrops * 0.28)
+
+      starsEmitter.birthRate = 0
+      cloudsEmitter.birthRate = 0
+      fogEmitter.birthRate = 0
+      rainEmitter.birthRate = 0
+      snowEmitter.birthRate = 0
+      CATransaction.commit()
+      lightningLayer.removeAnimation(forKey: "stormFlash")
+      lightningLayer.opacity = 0
+      return
+    }
+
+    glassDropsEmitter.birthRate = 0
+
     skyGradient.colors = palette(for: targetKind, day: targetDayAmount)
     twilightGradient.opacity = Float(targetTwilightAmount * 0.75)
 
@@ -370,26 +469,33 @@ public final class WeatherSkyMetalView: ExpoView {
     switch targetKind {
     case "partlyCloudy": cloudsEmitter.birthRate = 0.7
     case "cloudy":       cloudsEmitter.birthRate = 1.4
-    case "rain":         cloudsEmitter.birthRate = 1.5
-    case "snow":         cloudsEmitter.birthRate = 1.2
-    case "storm":        cloudsEmitter.birthRate = 1.8
+    case "rain":         cloudsEmitter.birthRate = Float(1.1 + t * 0.65)
+    case "snow":         cloudsEmitter.birthRate = Float(0.95 + t * 0.55)
+    case "storm":        cloudsEmitter.birthRate = 1.85
     default:             cloudsEmitter.birthRate = 0.0
     }
 
     // Fog
     fogEmitter.birthRate = targetKind == "fog" ? 1.4 : 0.0
 
-    // Rain & Storm
-    if targetKind == "storm" {
-      rainEmitter.birthRate = 1.35
-    } else if targetKind == "rain" {
-      rainEmitter.birthRate = 1.0
+    // Rain & Storm scaled dynamically by precipitation intensity (drizzle -> downpour)
+    if targetKind == "storm" || targetKind == "rain" {
+      let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
+      rainEmitter.birthRate = Float(0.20 + effRain * 1.65)
+      rainEmitter.velocity = Float(0.76 + effRain * 0.46)
+      rainEmitter.scale = Float(0.82 + effRain * 0.28)
     } else {
       rainEmitter.birthRate = 0.0
     }
 
-    // Fine Snow
-    snowEmitter.birthRate = targetKind == "snow" ? 1.0 : 0.0
+    // Fine Snow scaled dynamically by snowfall intensity (flurries -> heavy snow)
+    if targetKind == "snow" {
+      snowEmitter.birthRate = Float(0.22 + t * 1.68)
+      snowEmitter.velocity = Float(0.74 + t * 0.46)
+      snowEmitter.scale = Float(0.80 + t * 0.34)
+    } else {
+      snowEmitter.birthRate = 0.0
+    }
 
     CATransaction.commit()
 
@@ -483,6 +589,147 @@ public final class WeatherSkyMetalView: ExpoView {
       end: CGPoint(x: 0, y: 0),
       options: []
     )
+    return ctx.makeImage()
+  }
+
+  /// Photorealistic translucent water droplet on glass:
+  /// subtle contact shadow, dark inverted top, crystal-clear center, bright refracted
+  /// bottom caustic crescent, and crisp specular upper-left highlight.
+  private static func makeGlassDropSprite(size: Int) -> CGImage? {
+    let s = CGFloat(size)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+      data: nil,
+      width: size,
+      height: size,
+      bitsPerComponent: 8,
+      bytesPerRow: size * 4,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    // Slightly elongated oval (gravity-sagged water bead)
+    let dropRect = CGRect(
+      x: s * 0.17,
+      y: s * 0.11,
+      width: s * 0.66,
+      height: s * 0.78
+    )
+
+    // 1. Soft dark contact shadow just underneath the droplet
+    if let shadowGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(red: 0.0, green: 0.03, blue: 0.08, alpha: 0.34).cgColor,
+        UIColor(red: 0.0, green: 0.03, blue: 0.08, alpha: 0.0).cgColor,
+      ] as CFArray,
+      locations: [0.55, 1.0]
+    ) {
+      let shadowCenter = CGPoint(x: s * 0.50, y: s * 0.45)
+      ctx.drawRadialGradient(
+        shadowGrad,
+        startCenter: shadowCenter,
+        startRadius: s * 0.10,
+        endCenter: shadowCenter,
+        endRadius: s * 0.43,
+        options: []
+      )
+    }
+
+    // 2. Clip to droplet silhouette
+    ctx.saveGState()
+    let dropPath = CGPath(ellipseIn: dropRect, transform: nil)
+    ctx.addPath(dropPath)
+    ctx.clip()
+
+    // 3. Refractive body gradient (CGContext y=s is top, y=0 is bottom)
+    if let bodyGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(red: 0.04, green: 0.09, blue: 0.16, alpha: 0.38).cgColor,
+        UIColor(red: 0.72, green: 0.86, blue: 0.98, alpha: 0.10).cgColor,
+        UIColor(red: 0.84, green: 0.94, blue: 1.00, alpha: 0.36).cgColor,
+        UIColor(red: 0.96, green: 0.99, blue: 1.00, alpha: 0.66).cgColor,
+      ] as CFArray,
+      locations: [0.0, 0.44, 0.78, 1.0]
+    ) {
+      ctx.drawLinearGradient(
+        bodyGrad,
+        start: CGPoint(x: dropRect.midX, y: dropRect.maxY),
+        end: CGPoint(x: dropRect.midX, y: dropRect.minY),
+        options: []
+      )
+    }
+
+    // 4. Concentrated bottom caustic glow (convex lens sky refraction)
+    if let causticGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.48).cgColor,
+        UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.0).cgColor,
+      ] as CFArray,
+      locations: [0.0, 1.0]
+    ) {
+      let causticCenter = CGPoint(x: s * 0.50, y: s * 0.24)
+      ctx.drawRadialGradient(
+        causticGrad,
+        startCenter: causticCenter,
+        startRadius: 0,
+        endCenter: causticCenter,
+        endRadius: s * 0.26,
+        options: []
+      )
+    }
+
+    // 5. Crisp upper-left specular highlight
+    if let specGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(white: 1.0, alpha: 0.96).cgColor,
+        UIColor(white: 1.0, alpha: 0.32).cgColor,
+        UIColor(white: 1.0, alpha: 0.0).cgColor,
+      ] as CFArray,
+      locations: [0.0, 0.45, 1.0]
+    ) {
+      let specCenter = CGPoint(x: s * 0.38, y: s * 0.69)
+      ctx.drawRadialGradient(
+        specGrad,
+        startCenter: specCenter,
+        startRadius: 0,
+        endCenter: specCenter,
+        endRadius: s * 0.11,
+        options: []
+      )
+    }
+
+    // 6. Subtle secondary micro-glint in lower-right
+    if let microGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(white: 1.0, alpha: 0.55).cgColor,
+        UIColor(white: 1.0, alpha: 0.0).cgColor,
+      ] as CFArray,
+      locations: [0.0, 1.0]
+    ) {
+      let microCenter = CGPoint(x: s * 0.60, y: s * 0.29)
+      ctx.drawRadialGradient(
+        microGrad,
+        startCenter: microCenter,
+        startRadius: 0,
+        endCenter: microCenter,
+        endRadius: s * 0.055,
+        options: []
+      )
+    }
+
+    ctx.restoreGState()
+
+    // 7. Delicate light-catching glass rim
+    ctx.addPath(dropPath)
+    ctx.setStrokeColor(UIColor(red: 0.88, green: 0.95, blue: 1.0, alpha: 0.28).cgColor)
+    ctx.setLineWidth(max(1.0, s * 0.018))
+    ctx.strokePath()
+
     return ctx.makeImage()
   }
 }

@@ -20,7 +20,10 @@ import { StatusHero } from '@/components/dashboard/StatusHero';
 import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import {
+  WeatherGlassDropsOverlay,
+  WeatherSkyBackground,
+} from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
   assessIcingAndCondensation,
@@ -137,6 +140,7 @@ export default function DashboardScreen() {
       <WeatherSkyBackground
         weatherCode={currentHour?.weatherCode ?? null}
         isDay={currentHour?.isDay ?? true}
+        precipitationMm={currentHour?.precipitationMm ?? null}
       />
       <ScrollView
         style={styles.screen}
@@ -280,6 +284,10 @@ export default function DashboardScreen() {
         )
       )}
       </ScrollView>
+      <WeatherGlassDropsOverlay
+        weatherCode={currentHour?.weatherCode ?? null}
+        precipitationMm={currentHour?.precipitationMm ?? null}
+      />
     </View>
   );
 }

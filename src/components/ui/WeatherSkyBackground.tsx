@@ -328,8 +328,72 @@ function LightningFlash() {
 interface WeatherSkyBackgroundProps {
   weatherCode: number | null;
   isDay: boolean;
+  precipitationMm?: number | null;
   epochMs?: number;
   sun?: DailySun | null;
+}
+
+/**
+ * Maps real precipitation rate (mm/h) and WMO code to a normalized [0.12 .. 1.0]
+ * intensity factor driving particle density, velocity, scale, and glass droplet rate.
+ */
+function computePrecipIntensity(
+  kind: SkyKind,
+  weatherCode: number | null,
+  precipitationMm?: number | null
+): number {
+  if (kind !== 'rain' && kind !== 'snow' && kind !== 'storm') return 0.5;
+
+  // WMO baseline fallback when mm/h is unavailable or 0 during active precip code
+  let wmoBase = 0.5;
+  switch (weatherCode) {
+    case 51: // light drizzle
+    case 56: // light freezing drizzle
+    case 61: // slight rain
+    case 66: // light freezing rain
+    case 71: // slight snow
+    case 77: // snow grains
+    case 80: // slight rain showers
+    case 85: // slight snow showers
+      wmoBase = 0.24;
+      break;
+    case 53: // moderate drizzle
+    case 63: // moderate rain
+    case 73: // moderate snow
+    case 81: // moderate rain showers
+      wmoBase = 0.56;
+      break;
+    case 55: // dense drizzle
+    case 57: // dense freezing drizzle
+    case 65: // heavy rain
+    case 67: // heavy freezing rain
+    case 75: // heavy snow
+    case 82: // violent rain showers
+    case 86: // heavy snow showers
+      wmoBase = 0.88;
+      break;
+    case 95: // thunderstorm
+      wmoBase = 0.80;
+      break;
+    case 96: // thunderstorm w/ slight hail
+    case 99: // thunderstorm w/ heavy hail
+      wmoBase = 1.0;
+      break;
+  }
+
+  if (precipitationMm != null && Number.isFinite(precipitationMm) && precipitationMm > 0) {
+    if (kind === 'snow') {
+      // Snow water equivalent: 0.2 mm/h = light flurries, 1.5 = moderate, 3.5+ = heavy
+      const norm = Math.min(1, Math.pow(precipitationMm / 3.5, 0.58));
+      return Math.max(0.14, Math.min(1, 0.14 + 0.86 * norm));
+    }
+    // Rain / storm: 0.2 mm/h = drizzle, 2.0 = moderate, 8.0+ = heavy downpour
+    const norm = Math.min(1, Math.pow(precipitationMm / 8.0, 0.58));
+    const stormFloor = kind === 'storm' ? 0.55 : 0.12;
+    return Math.max(stormFloor, Math.min(1, 0.12 + 0.88 * norm));
+  }
+
+  return wmoBase;
 }
 
 function computeSolarBlend(
@@ -377,6 +441,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
       props.epochMs,
       props.sun
     );
+    const intensity = computePrecipIntensity(kind, props.weatherCode, props.precipitationMm);
     return (
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <NativeWeatherSkyMetal
@@ -384,12 +449,47 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
           kind={kind}
           dayAmount={dayAmount}
           twilightAmount={twilightAmount}
+          intensity={intensity}
           paused={!isFocused}
         />
       </View>
     );
   }
   return <WeatherSkyBackgroundFallback {...props} />;
+});
+
+interface WeatherGlassDropsOverlayProps {
+  weatherCode: number | null;
+  precipitationMm?: number | null;
+}
+
+/**
+ * Full-screen native CoreAnimation raindrop glass overlay (pointerEvents="none", 0% CPU).
+ * Renders photorealistic clinging & trickling water beads over the viewport during rain/storm,
+ * scaled dynamically by precipitation rate (mm/h).
+ */
+export const WeatherGlassDropsOverlay = React.memo(function WeatherGlassDropsOverlay({
+  weatherCode,
+  precipitationMm,
+}: WeatherGlassDropsOverlayProps) {
+  const isFocused = useIsFocused();
+  if (!NativeWeatherSkyMetal) return null;
+  const kind = classifyWmo(weatherCode);
+  if (kind !== 'rain' && kind !== 'storm') return null;
+  const intensity = computePrecipIntensity(kind, weatherCode, precipitationMm);
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <NativeWeatherSkyMetal
+        style={StyleSheet.absoluteFill}
+        kind={kind}
+        dayAmount={0}
+        twilightAmount={0}
+        intensity={intensity}
+        glassOverlay
+        paused={!isFocused}
+      />
+    </View>
+  );
 });
 
 const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFallback({

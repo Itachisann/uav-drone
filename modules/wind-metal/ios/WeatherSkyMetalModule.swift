@@ -20,6 +20,14 @@ public class WeatherSkyMetalModule: Module {
       Prop("paused") { (view: WeatherSkyMetalView, paused: Bool) in
         view.setPaused(paused)
       }
+
+      Prop("intensity") { (view: WeatherSkyMetalView, intensity: Double) in
+        view.setIntensity(intensity)
+      }
+
+      Prop("glassOverlay") { (view: WeatherSkyMetalView, glassOverlay: Bool) in
+        view.setGlassOverlay(glassOverlay)
+      }
     }
   }
 }

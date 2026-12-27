@@ -17,7 +17,10 @@ import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import {
+  WeatherGlassDropsOverlay,
+  WeatherSkyBackground,
+} from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
   formatCoords,
@@ -91,6 +94,7 @@ export default function ForecastScreen() {
       <WeatherSkyBackground
         weatherCode={activePoint?.weatherCode ?? null}
         isDay={activePoint?.isDay ?? true}
+        precipitationMm={activePoint?.precipitationMm ?? null}
         epochMs={liveEpochMs}
         sun={currentSun}
       />
@@ -219,6 +223,10 @@ export default function ForecastScreen() {
           </>
         )}
       </ScrollView>
+      <WeatherGlassDropsOverlay
+        weatherCode={activePoint?.weatherCode ?? null}
+        precipitationMm={activePoint?.precipitationMm ?? null}
+      />
     </View>
   );
 }
