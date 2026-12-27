@@ -53,7 +53,7 @@ export function GlassCard({
         effect={effect}
         interactive={interactive}
         tintColor={tintColor}
-        style={[styles.base, styles.glassBorder, !hasEdgePrecip && style]}
+        style={[styles.base, styles.glassBorder, !weather && style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
       </LiquidGlassView>
@@ -63,33 +63,35 @@ export function GlassCard({
       <BlurView
         intensity={42}
         tint={scheme === 'dark' ? 'systemThinMaterialDark' : 'systemThinMaterialDark'}
-        style={[styles.base, styles.blurFallback, !hasEdgePrecip && style]}
+        style={[styles.base, styles.blurFallback, !weather && style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
       </BlurView>
     );
   } else {
     card = (
-      <View style={[styles.base, styles.solidFallback, !hasEdgePrecip && style]}>
+      <View style={[styles.base, styles.solidFallback, !weather && style]}>
         <View style={[styles.content, contentStyle]}>{children}</View>
       </View>
     );
   }
 
-  if (!hasEdgePrecip || !weather) {
+  if (!weather) {
     return card;
   }
 
   return (
     <View style={[styles.edgeWrap, style]}>
       {card}
-      <WeatherCardEdge
-        kind={weather.kind}
-        intensity={weather.intensity}
-        windX={weather.windX}
-        gustFactor={weather.gustFactor}
-        paused={weather.paused}
-      />
+      {hasEdgePrecip && (
+        <WeatherCardEdge
+          kind={weather.kind}
+          intensity={weather.intensity}
+          windX={weather.windX}
+          gustFactor={weather.gustFactor}
+          paused={weather.paused}
+        />
+      )}
     </View>
   );
 }

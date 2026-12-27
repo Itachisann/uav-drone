@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -42,6 +42,21 @@ export default function ForecastScreen() {
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [selectedEpochMs, setSelectedEpochMs] = useState<number | undefined>(undefined);
   const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  const handleScrubEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(ms);
+  }, []);
+
+  const handleChangeEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(undefined);
+    setSelectedEpochMs(ms);
+  }, []);
+
+  const handleResetToNow = useCallback(() => {
+    setScrubEpochMs(undefined);
+    setSelectedEpochMs(undefined);
+  }, []);
 
   const {
     nowMs,
@@ -111,6 +126,7 @@ export default function ForecastScreen() {
       >
       <ScrollView
         style={styles.screen}
+        scrollEnabled={!isScrubbing}
         contentContainerStyle={[
           styles.container,
           {
@@ -179,15 +195,10 @@ export default function ForecastScreen() {
               selectedEpochMs={activeEpochMs}
               nowMs={nowMs}
               hapticsEnabled={hapticsEnabled}
-              onScrubEpochMs={(ms) => setScrubEpochMs(ms)}
-              onChangeEpochMs={(ms) => {
-                setScrubEpochMs(undefined);
-                setSelectedEpochMs(ms);
-              }}
-              onResetToNow={() => {
-                setScrubEpochMs(undefined);
-                setSelectedEpochMs(undefined);
-              }}
+              onScrubbingChange={setIsScrubbing}
+              onScrubEpochMs={handleScrubEpochMs}
+              onChangeEpochMs={handleChangeEpochMs}
+              onResetToNow={handleResetToNow}
             />
 
             {activePoint && (
