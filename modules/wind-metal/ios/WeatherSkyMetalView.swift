@@ -127,44 +127,44 @@ public final class WeatherSkyMetalView: ExpoView {
     }
 
     var tier: Int {
-      if volume < 1.25 { return 0 }      // tiny crisp dome
-      if volume < 3.20 { return 1 }      // medium plump sessile drop
-      if volume < 6.80 { return 2 }      // large heavy gocciolona dome
-      if volume < 13.0 { return 3 }      // unified organic coalesced coagulo
-      return 4                            // wide heavy undulating rim pool
+      if volume < 1.15 { return 0 }      // delicate tiny micro-bead
+      if volume < 3.10 { return 1 }      // medium plump sessile drop
+      if volume < 8.40 { return 2 }      // GIANT heavy gocciolona dome
+      if volume < 15.0 { return 3 }      // giant unified organic coagulo
+      return 4                            // extra-wide heavy undulating rim pool
     }
 
     /// Natural physical dimensions matched to each unified sprite's native aspect ratio
-    /// (zero artificial horizontal stretching!).
+    /// (zero artificial horizontal stretching!), spanning delicate tiny beads to giant drops.
     var layerSize: CGSize {
-      let v = max(0.30, min(24.0, volume))
+      let v = max(0.25, min(26.0, volume))
       let j = sizeJitter
       switch tier {
       case 0:
-        // Micro bead: 6.5..9.6 pt wide, 5.7..8.4 pt tall (native ~1.14:1)
-        let t = (v - 0.30) / 0.95
-        let w = (6.5 + 3.1 * t) * j
+        // Delicate tiny bead: 4.2..7.6 pt wide, 3.7..6.7 pt tall (native ~1.14:1)
+        let t = (v - 0.25) / 0.90
+        let w = (4.2 + 3.4 * t) * j
         return CGSize(width: w, height: w / 1.14)
       case 1:
-        // Medium sessile dome: 10.4..15.6 pt wide, 8.2..12.2 pt tall (native ~1.28:1)
-        let t = (v - 1.25) / 1.95
-        let w = (10.4 + 5.2 * t) * j
+        // Medium sessile dome: 8.8..14.4 pt wide, 6.9..11.2 pt tall (native ~1.28:1)
+        let t = (v - 1.15) / 1.95
+        let w = (8.8 + 5.6 * t) * j
         return CGSize(width: w, height: w / 1.28)
       case 2:
-        // Large plump gocciolona: 16.8..24.2 pt wide, 11.8..15.6 pt tall (native ~1.52:1)
-        let t = (v - 3.20) / 3.60
-        let w = (16.8 + 7.4 * t) * j
-        return CGSize(width: w, height: (11.8 + 3.8 * t) * j)
+        // GIANT plump gocciolona: 16.2..27.0 pt wide, 11.4..18.2 pt tall (native ~1.48:1)
+        let t = (v - 3.10) / 5.30
+        let w = (16.2 + 10.8 * t) * j
+        return CGSize(width: w, height: (11.4 + 6.8 * t) * j)
       case 3:
-        // Unified organic coagulo: 25.5..35.5 pt wide, 14.2..17.2 pt tall (native ~1.95:1)
-        let t = (v - 6.80) / 6.20
-        let w = (25.5 + 10.0 * t) * j
-        return CGSize(width: w, height: (14.2 + 3.0 * t) * j)
+        // Giant unified organic coagulo: 28.0..39.5 pt wide, 15.2..19.4 pt tall (native ~1.95:1)
+        let t = (v - 8.40) / 6.60
+        let w = (28.0 + 11.5 * t) * j
+        return CGSize(width: w, height: (15.2 + 4.2 * t) * j)
       default:
-        // Wide heavy undulating rim pool: 36.5..48.0 pt wide, 16.2..19.0 pt tall (native ~2.45:1)
-        let t = min(1.0, (v - 13.0) / 11.0)
-        let w = (36.5 + 11.5 * t) * j
-        return CGSize(width: w, height: (16.2 + 2.8 * t) * j)
+        // Extra-wide heavy undulating rim pool: 40.5..54.0 pt wide, 17.5..21.2 pt tall (native ~2.45:1)
+        let t = min(1.0, (v - 15.0) / 11.0)
+        let w = (40.5 + 13.5 * t) * j
+        return CGSize(width: w, height: (17.5 + 3.7 * t) * j)
       }
     }
 
@@ -347,21 +347,21 @@ public final class WeatherSkyMetalView: ExpoView {
     }
 
     var layerSize: CGSize {
-      let c = CGFloat(pow(Double(min(16.0, max(0.45, volume))), 0.38))
-      let baseW = min(16.5, 4.4 * c + 2.8)
+      let c = CGFloat(pow(Double(min(18.0, max(0.30, volume))), 0.44))
+      let baseW = min(19.5, 4.9 * c + 2.0)
       switch stage {
       case 0:
-        // Plump hanging bead (~1.08 tall/wide)
+        // Small to medium hanging bead
         return CGSize(width: baseW, height: baseW * 1.12)
       case 1:
-        // Heavy swollen hanging teardrop (~1.36 tall/wide), gently sagging as neck starts
-        let sag = isNecking ? (1.0 + neckProgress * 0.32) : 1.0
-        return CGSize(width: baseW * (1.02 - (isNecking ? neckProgress * 0.08 : 0)), height: baseW * 1.36 * sag)
+        // Heavy swollen hanging teardrop, gently sagging as neck starts
+        let sag = isNecking ? (1.0 + neckProgress * 0.34) : 1.0
+        return CGSize(width: baseW * (1.02 - (isNecking ? neckProgress * 0.08 : 0)), height: baseW * 1.38 * sag)
       default:
         // Visibly elongated hanging neck right before snapping off!
         let p = max(0.0, min(1.0, (neckProgress - 0.32) / 0.68))
         let w = baseW * (0.94 - p * 0.14)
-        let h = baseW * (1.72 + p * 0.68)
+        let h = baseW * (1.76 + p * 0.72)
         return CGSize(width: w, height: h)
       }
     }
@@ -428,10 +428,10 @@ public final class WeatherSkyMetalView: ExpoView {
 
   // MARK: - Simulation Limits & State
   private static let snowBinCount = 40
-  private static let maxTopEntities = 14
-  private static let maxSideBeadsPerSide = 5
-  private static let maxBottomDrops = 7
-  private static let maxActiveRollovers = 4
+  private static let maxTopEntities = 22
+  private static let maxSideBeadsPerSide = 7
+  private static let maxBottomDrops = 9
+  private static let maxActiveRollovers = 5
 
   private var topEntities: [TopBorderEntity] = []
   private var sideBeads: [SideBead] = []
@@ -495,28 +495,28 @@ public final class WeatherSkyMetalView: ExpoView {
   private static let pendantNeckingSprite: CGImage? = makePendantSprite(width: 82, height: 152, style: .necking)
 
   private static func fallingDropSprite(for volume: CGFloat) -> CGImage? {
-    if volume < 1.35 { return dropSmallSprite }
-    if volume < 3.40 { return dropMediumSprite }
+    if volume < 1.15 { return dropSmallSprite }
+    if volume < 3.10 { return dropMediumSprite }
     return dropHeavySprite
   }
 
   private static func fallingDropSize(for volume: CGFloat) -> CGSize {
-    let v = max(0.30, min(14.0, volume))
-    if v < 1.35 {
-      // Small droplet: 5.5..8.2 pt wide
-      let t = (v - 0.30) / 1.05
-      let w = 5.5 + 2.7 * t
+    let v = max(0.25, min(16.0, volume))
+    if v < 1.15 {
+      // Delicate small droplet: 4.0..6.8 pt wide
+      let t = (v - 0.25) / 0.90
+      let w = 4.0 + 2.8 * t
       return CGSize(width: w, height: w * 1.12)
-    } else if v < 3.40 {
-      // Medium teardrop: 8.4..11.4 pt wide
-      let t = (v - 1.35) / 2.05
-      let w = 8.4 + 3.0 * t
+    } else if v < 3.10 {
+      // Medium teardrop: 7.6..11.2 pt wide
+      let t = (v - 1.15) / 1.95
+      let w = 7.6 + 3.6 * t
       return CGSize(width: w, height: w * 1.32)
     } else {
-      // Heavy gocciolona teardrop: 11.6..15.2 pt wide, 17..22.5 pt tall!
-      let t = min(1.0, (v - 3.40) / 7.5)
-      let w = 11.6 + 3.6 * t
-      return CGSize(width: w, height: w * 1.48)
+      // GIANT heavy gocciolona teardrop: 12.6..19.5 pt wide, 18.8..29.0 pt tall!
+      let t = min(1.0, (v - 3.10) / 8.5)
+      let w = 12.6 + 6.9 * t
+      return CGSize(width: w, height: w * 1.49)
     }
   }
 
@@ -771,13 +771,13 @@ public final class WeatherSkyMetalView: ExpoView {
     return max(-1.25, min(1.25, targetWindX * (1.0 + gustBoost)))
   }
 
-  private func sampleNonUniformTopX() -> CGFloat {
+  private func sampleNonUniformTopX(hotspotBias: CGFloat = 0.62) -> CGFloat {
     let range = cardTopRange()
     let span = range.rightX - range.leftX
     let u: CGFloat
-    if !cardHotspots.isEmpty && CGFloat.random(in: 0..<1) < 0.70 {
+    if !cardHotspots.isEmpty && CGFloat.random(in: 0..<1) < hotspotBias {
       let center = cardHotspots[Int.random(in: 0..<cardHotspots.count)]
-      let spread = (CGFloat.random(in: -1...1) + CGFloat.random(in: -1...1)) * 0.09
+      let spread = (CGFloat.random(in: -1...1) + CGFloat.random(in: -1...1)) * 0.095
       u = max(0.02, min(0.98, center + spread))
     } else {
       u = CGFloat.random(in: 0.02...0.98)
@@ -861,9 +861,9 @@ public final class WeatherSkyMetalView: ExpoView {
     // Rain / Storm — strictly border-only (zero drops inside card body!)
     // Rain intensity strongly governs formation rate, drop size spectrum, and fall speed.
     if isNearViewport {
-      let rate = (0.18 + effPow * 5.60) * (bounds.width / 340.0) * cardSpawnRateScale
-      let prob = min(0.65, rate * dt)
-      let maxInFlight = eff > 0.65 ? 9 : 6
+      let rate = (0.20 + effPow * 6.40) * (bounds.width / 340.0) * cardSpawnRateScale
+      let prob = min(0.72, rate * dt)
+      let maxInFlight = eff > 0.65 ? 11 : 7
       if activeIncoming < maxInFlight && CGFloat.random(in: 0..<1) < prob {
         spawnIncomingTopDrop(eff: eff, windLat: windLat)
       }
@@ -877,43 +877,46 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.commit()
   }
 
-  // MARK: - Incoming Top-Border Drops (Intensity-Driven Size Spectrum & Shapes)
+  // MARK: - Incoming Top-Border Drops (Bimodal Mix: Lots of Tiny + Intensity-Scaled Giants!)
 
-  /// Samples realistic raindrop mass according to current rain intensity (`eff` 0.06..1.0):
-  /// - Light drizzle: almost exclusively tiny micro-droplets.
-  /// - Moderate rain: wide mix of small + medium drops + occasional heavy gocciolone.
-  /// - Heavy rain / storm: dramatic mix including big heavy falling gocciolone!
+  /// Bimodal raindrop distribution scaled directly by rain intensity (`eff` 0.06..1.0):
+  /// - Light drizzle: almost exclusively tiny delicate beads (~88% tiny, ~12% medium, 0% giant).
+  /// - Moderate rain: lots of tiny beads (~66%), some medium (~24%), plus occasional giants (~10%).
+  /// - Heavy rain / storm: STILL lots of tiny beads (~58%) coexisting with a dramatic share
+  ///   of GIANT heavy falling drops (~18-20%) and medium drops (~22%)!
   private func sampleIncomingDropVolume(eff: CGFloat) -> CGFloat {
     let roll = CGFloat.random(in: 0..<1)
-    let heavyChance = max(0.0, (eff - 0.22) * 0.34)   // 0% in drizzle -> up to ~26% in heavy storm
-    let mediumChance = 0.14 + eff * 0.42               // ~16% in drizzle -> ~56% in heavy rain
+    let giantChance = max(0.0, (eff - 0.18) * 0.24)   // 0% in drizzle -> ~10% moderate -> ~20% heavy storm
+    let mediumChance = 0.11 + eff * 0.12               // ~12% in drizzle -> ~23% in heavy rain
+    // Remaining ~57-88% are ALWAYS crisp tiny droplets so heavy rain has BOTH lots of small & some giants!
 
-    if roll < heavyChance {
-      // Big heavy falling "gocciolona"!
-      return CGFloat.random(in: 3.40...(4.80 + eff * 3.00))
-    } else if roll < heavyChance + mediumChance {
+    if roll < giantChance {
+      // GIANT heavy falling "gocciolona"! Scales even larger with rain intensity.
+      return CGFloat.random(in: 3.60...(5.40 + eff * 4.40))
+    } else if roll < giantChance + mediumChance {
       // Medium plump raindrop
-      return CGFloat.random(in: 1.35...(2.40 + eff * 1.00))
+      return CGFloat.random(in: 1.25...(2.50 + eff * 0.55))
     } else {
-      // Small delicate raindrop
-      return CGFloat.random(in: 0.35...(1.05 + eff * 0.30))
+      // Delicate small/tiny raindrop (stays crisp and small even in heavy rain!)
+      return CGFloat.random(in: 0.26...0.98)
     }
   }
 
   private func spawnIncomingTopDrop(eff: CGFloat, windLat: CGFloat) {
-    let landX = sampleNonUniformTopX()
+    let dropVol = sampleIncomingDropVolume(eff: eff)
+    // Tiny drops scatter freely all along the rim; medium/giant drops lean slightly toward hotspots
+    let landX = sampleNonUniformTopX(hotspotBias: dropVol < 1.15 ? 0.44 : 0.68)
     let startH = CGFloat.random(in: 42...88)
     let slantPerPt = windLat * 0.34
     let startPt = CGPoint(x: landX - slantPerPt * startH, y: -startH)
 
-    let dropVol = sampleIncomingDropVolume(eff: eff)
     let sz = Self.fallingDropSize(for: dropVol)
     let endPt = CGPoint(x: landX, y: 0.8 - sz.height * 0.38)
 
     // Bigger drops & heavier rain fall noticeably faster!
-    let sizeSpeedBoost = min(0.14, Double(dropVol) * 0.022)
+    let sizeSpeedBoost = min(0.16, Double(dropVol) * 0.020)
     let intensityBoost = Double(eff) * 0.14
-    let fallDur = max(0.16, Double.random(in: 0.36...0.52) - intensityBoost - sizeSpeedBoost)
+    let fallDur = max(0.15, Double.random(in: 0.36...0.52) - intensityBoost - sizeSpeedBoost)
 
     let drop = CALayer()
     drop.contents = Self.fallingDropSprite(for: dropVol)
@@ -1046,14 +1049,15 @@ public final class WeatherSkyMetalView: ExpoView {
     let range = cardTopRange()
     let x = max(range.leftX, min(range.rightX, rawX))
 
-    if fromCascade || addVol >= 2.2 {
-      let splashStrength = min(1.65, (fromCascade ? 0.95 : 0.65) + addVol * 0.14)
+    if fromCascade || addVol >= 2.6 {
+      let splashStrength = min(1.75, (fromCascade ? 0.95 : 0.65) + addVol * 0.13)
       spawnMicroSplash(at: CGPoint(x: x, y: 0.2), intensity: splashStrength, isSnow: false)
     }
 
     var best: TopBorderEntity?
     var bestDist: CGFloat = .greatestFiniteMagnitude
-    let extraReach: CGFloat = fromCascade ? 10.0 : 6.0
+    // Small drops only merge when they genuinely touch an existing drop, so tiny droplets stay visible beside giants!
+    let extraReach: CGFloat = fromCascade ? 9.0 : (addVol < 1.15 ? 2.4 : 6.5)
     for ent in topEntities {
       let dist = abs(ent.x - x)
       let capture = ent.visualHalfWidth + extraReach
@@ -1066,7 +1070,7 @@ public final class WeatherSkyMetalView: ExpoView {
     if best == nil && topEntities.count >= Self.maxTopEntities {
       for ent in topEntities {
         let dist = abs(ent.x - x)
-        if dist < 38.0 && dist < bestDist {
+        if dist < 32.0 && dist < bestDist {
           bestDist = dist
           best = ent
         }
@@ -1074,7 +1078,7 @@ public final class WeatherSkyMetalView: ExpoView {
     }
 
     if let target = best {
-      let totalVol = min(24.0, target.volume + addVol)
+      let totalVol = min(26.0, target.volume + addVol)
       let newX = (target.x * target.volume + x * addVol) / max(0.01, target.volume + addVol)
       target.x = max(range.leftX, min(range.rightX, newX))
       target.volume = totalVol
@@ -1133,7 +1137,7 @@ public final class WeatherSkyMetalView: ExpoView {
         topEntities.remove(at: rIdx)
       }
 
-      let combined = min(24.0, survivor.volume + absorbed.volume)
+      let combined = min(26.0, survivor.volume + absorbed.volume)
       let weightedX = (survivor.x * survivor.volume + absorbed.x * absorbed.volume) / max(0.01, survivor.volume + absorbed.volume)
       survivor.x = max(range.leftX, min(range.rightX, weightedX))
       survivor.volume = combined
@@ -1199,7 +1203,7 @@ public final class WeatherSkyMetalView: ExpoView {
     let minCd = max(0.45, 1.65 - Double(eff) * 1.10)
     let maxCd = max(0.95, 2.75 - Double(eff) * 1.65)
 
-    let releaseVol = min(11.0, max(2.2, ent.volume * CGFloat.random(in: 0.40...0.62)))
+    let releaseVol = min(14.0, max(1.8, ent.volume * CGFloat.random(in: 0.36...0.64)))
     let remaining = ent.volume - releaseVol
     if remaining < 0.85 {
       if let idx = topEntities.firstIndex(where: { $0 === ent }) {
