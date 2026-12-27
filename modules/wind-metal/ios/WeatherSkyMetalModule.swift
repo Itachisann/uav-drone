@@ -1,0 +1,25 @@
+import ExpoModulesCore
+
+public class WeatherSkyMetalModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("WeatherSkyMetal")
+
+    View(WeatherSkyMetalView.self) {
+      Prop("kind") { (view: WeatherSkyMetalView, kind: String) in
+        view.setKind(kind)
+      }
+
+      Prop("dayAmount") { (view: WeatherSkyMetalView, dayAmount: Double) in
+        view.setDayAmount(dayAmount)
+      }
+
+      Prop("twilightAmount") { (view: WeatherSkyMetalView, twilightAmount: Double) in
+        view.setTwilightAmount(twilightAmount)
+      }
+
+      Prop("paused") { (view: WeatherSkyMetalView, paused: Bool) in
+        view.setPaused(paused)
+      }
+    }
+  }
+}

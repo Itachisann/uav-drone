@@ -18,20 +18,45 @@ export interface WindMetalViewProps extends ViewProps {
   paused: boolean;
 }
 
-let cachedNativeView: React.ComponentType<WindMetalViewProps> | null = null;
-let resolved = false;
+export interface WeatherSkyMetalViewProps extends ViewProps {
+  kind: 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
+  dayAmount: number;
+  twilightAmount: number;
+  paused?: boolean;
+}
+
+let cachedWindView: React.ComponentType<WindMetalViewProps> | null = null;
+let windResolved = false;
 
 export function getWindMetalView(): React.ComponentType<WindMetalViewProps> | null {
   if (Platform.OS !== 'ios') return null;
-  if (resolved) return cachedNativeView;
-  resolved = true;
+  if (windResolved) return cachedWindView;
+  windResolved = true;
   try {
     const mod = requireOptionalNativeModule('WindMetal');
     if (!mod) return null;
-    cachedNativeView = requireNativeView<WindMetalViewProps>('WindMetal');
-    return cachedNativeView;
+    cachedWindView = requireNativeView<WindMetalViewProps>('WindMetal');
+    return cachedWindView;
   } catch {
-    cachedNativeView = null;
+    cachedWindView = null;
+    return null;
+  }
+}
+
+let cachedSkyView: React.ComponentType<WeatherSkyMetalViewProps> | null = null;
+let skyResolved = false;
+
+export function getWeatherSkyMetalView(): React.ComponentType<WeatherSkyMetalViewProps> | null {
+  if (Platform.OS !== 'ios') return null;
+  if (skyResolved) return cachedSkyView;
+  skyResolved = true;
+  try {
+    const mod = requireOptionalNativeModule('WeatherSkyMetal');
+    if (!mod) return null;
+    cachedSkyView = requireNativeView<WeatherSkyMetalViewProps>('WeatherSkyMetal');
+    return cachedSkyView;
+  } catch {
+    cachedSkyView = null;
     return null;
   }
 }

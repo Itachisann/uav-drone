@@ -19,6 +19,7 @@ import Svg, {
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { DailySun } from '@/domain';
+import { getWeatherSkyMetalView } from '../../../modules/wind-metal';
 
 type SkyKind = 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
 
@@ -362,7 +363,33 @@ function computeSolarBlend(
   return { dayAmount, twilightAmount };
 }
 
-export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
+const NativeWeatherSkyMetal = getWeatherSkyMetalView();
+
+export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
+  props: WeatherSkyBackgroundProps
+) {
+  if (NativeWeatherSkyMetal) {
+    const kind = classifyWmo(props.weatherCode);
+    const { dayAmount, twilightAmount } = computeSolarBlend(
+      props.isDay,
+      props.epochMs,
+      props.sun
+    );
+    return (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <NativeWeatherSkyMetal
+          style={StyleSheet.absoluteFill}
+          kind={kind}
+          dayAmount={dayAmount}
+          twilightAmount={twilightAmount}
+        />
+      </View>
+    );
+  }
+  return <WeatherSkyBackgroundFallback {...props} />;
+});
+
+const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFallback({
   weatherCode,
   isDay,
   epochMs,
