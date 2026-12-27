@@ -144,6 +144,8 @@ export default function DashboardScreen() {
         windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
         windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
         windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
+        epochMs={scrubEpochMs ?? nowMs}
+        sun={currentSun}
       />
       <WeatherVisualProvider
         weatherCode={currentHour?.weatherCode ?? null}

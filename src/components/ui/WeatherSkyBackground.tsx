@@ -471,6 +471,19 @@ function computeSolarBlend(
   return { dayAmount, twilightAmount };
 }
 
+const SYNODIC_MONTH_MS = 29.530588853 * 86_400_000;
+const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+
+/**
+ * Returns astronomical lunar phase in [0, 1):
+ * 0.0 = New Moon, 0.25 = First Quarter, 0.50 = Full Moon, 0.75 = Last Quarter.
+ */
+function computeMoonPhase(epochMs?: number): number {
+  const ms = epochMs != null && Number.isFinite(epochMs) ? epochMs : Date.now();
+  const cycles = (ms - REF_NEW_MOON_MS) / SYNODIC_MONTH_MS;
+  return ((cycles % 1) + 1) % 1;
+}
+
 const NativeWeatherSkyMetal = getWeatherSkyMetalView();
 const HAS_NATIVE_CARD_EDGE = supportsWeatherCardEdge();
 
@@ -529,6 +542,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
       props.epochMs,
       props.sun
     );
+    const moonPhase = computeMoonPhase(props.epochMs);
     const intensity = computePrecipIntensity(kind, props.weatherCode, props.precipitationMm);
     const { windX, gustFactor } = computeWindVector(
       props.windSpeedKmh,
@@ -542,6 +556,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
           kind={kind}
           dayAmount={dayAmount}
           twilightAmount={twilightAmount}
+          moonPhase={moonPhase}
           intensity={intensity}
           windX={windX}
           gustFactor={gustFactor}
@@ -727,12 +742,12 @@ const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFal
                 <Stop
                   offset="0"
                   stopColor={isDay ? '#FFF4C2' : '#DCE8FF'}
-                  stopOpacity={isDay ? '0.45' : '0.22'}
+                  stopOpacity={isDay ? '0.45' : '0.24'}
                 />
                 <Stop
                   offset="0.45"
                   stopColor={isDay ? '#FFE08A' : '#8EB2E6'}
-                  stopOpacity={isDay ? '0.18' : '0.08'}
+                  stopOpacity={isDay ? '0.18' : '0.09'}
                 />
                 <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
               </RadialGradient>
@@ -740,6 +755,50 @@ const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFal
             <Circle cx={160} cy={160} r={160} fill="url(#celestial-halo)" />
           </Svg>
         </View>
+      )}
+
+      {stars.length > 0 && (
+        <Animated.View style={[StyleSheet.absoluteFill, starsLayerStyle]}>
+          {stars.map((s) => (
+            <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
+          ))}
+        </Animated.View>
+      )}
+
+      {/* Night Moon disc with maria & atmospheric glow */}
+      {(kind === 'clear' || kind === 'partlyCloudy' || kind === 'cloudy') && (
+        <Animated.View
+          style={[
+            styles.moonWrap,
+            {
+              opacity:
+                kind === 'clear' ? 0.96 : kind === 'partlyCloudy' ? 0.72 : 0.28,
+            },
+            starsLayerStyle,
+          ]}
+        >
+          <Svg width={132} height={132}>
+            <Defs>
+              <RadialGradient id="moon-corona" cx="50%" cy="50%" r="50%">
+                <Stop offset="0" stopColor="#D8E8FF" stopOpacity="0.42" />
+                <Stop offset="0.48" stopColor="#9EC0F0" stopOpacity="0.16" />
+                <Stop offset="1" stopColor="#9EC0F0" stopOpacity="0" />
+              </RadialGradient>
+              <RadialGradient id="moon-disc" cx="38%" cy="34%" r="68%">
+                <Stop offset="0" stopColor="#FBFAF4" stopOpacity="1" />
+                <Stop offset="0.65" stopColor="#E1E6EE" stopOpacity="1" />
+                <Stop offset="1" stopColor="#AEB9C9" stopOpacity="1" />
+              </RadialGradient>
+            </Defs>
+            <Circle cx={66} cy={66} r={66} fill="url(#moon-corona)" />
+            <Circle cx={66} cy={66} r={30} fill="url(#moon-disc)" />
+            <Circle cx={58} cy={58} r={7.5} fill="rgba(104, 116, 134, 0.28)" />
+            <Circle cx={74} cy={61} r={6.0} fill="rgba(96, 108, 126, 0.26)" />
+            <Circle cx={71} cy={72} r={8.0} fill="rgba(92, 104, 122, 0.24)" />
+            <Circle cx={55} cy={71} r={4.5} fill="rgba(108, 120, 138, 0.22)" />
+            <Circle cx={64} cy={80} r={3.2} fill="rgba(120, 132, 148, 0.20)" />
+          </Svg>
+        </Animated.View>
       )}
 
       {showClouds && (
@@ -765,14 +824,6 @@ const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFal
             screenW={screenW}
           />
         </>
-      )}
-
-      {stars.length > 0 && (
-        <Animated.View style={[StyleSheet.absoluteFill, starsLayerStyle]}>
-          {stars.map((s) => (
-            <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
-          ))}
-        </Animated.View>
       )}
 
       {rainStreaks.map((spec) => (
@@ -801,6 +852,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -110,
     right: -90,
+  },
+  moonWrap: {
+    position: 'absolute',
+    top: 42,
+    right: 12,
   },
   splashRing: {
     position: 'absolute',

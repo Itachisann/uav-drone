@@ -21,6 +21,10 @@ public class WeatherSkyMetalModule: Module {
         view.setTwilightAmount(twilightAmount)
       }
 
+      Prop("moonPhase") { (view: WeatherSkyMetalView, moonPhase: Double) in
+        view.setMoonPhase(moonPhase)
+      }
+
       Prop("paused") { (view: WeatherSkyMetalView, paused: Bool) in
         view.setPaused(paused)
       }

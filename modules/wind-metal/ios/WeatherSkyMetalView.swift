@@ -114,6 +114,8 @@ public final class WeatherSkyMetalView: ExpoView {
   private let skyGradient = CAGradientLayer()
   private let twilightGradient = CAGradientLayer()
   private let celestialLayer = CALayer()
+  private let moonGlowLayer = CALayer()
+  private let moonLayer = CALayer()
   private let vignetteLayer = CAGradientLayer()
   private let lightningLayer = CALayer()
 
@@ -124,7 +126,6 @@ public final class WeatherSkyMetalView: ExpoView {
   private let snowEmitter = CAEmitterLayer()
 
   // MARK: - Card-Border Layers (active ONLY when isCardEdge == true)
-  private let cardSnowCapLayer = CAShapeLayer()
   private let cardFXLayer = CALayer()
 
   // Weak registry of active card-edge views for card-to-card cascade physics
@@ -470,23 +471,164 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
+  /// Single unified photorealistic snow puff / coalesced snowdrift resting strictly on the TOP
+  /// card rim (snow NEVER slides down side borders and NEVER hangs on the bottom edge).
+  /// Mirrors `TopBorderEntity` principles identically: starts empty, builds non-uniformly from
+  /// falling flakes of varying sizes, and upgrades seamlessly as neighbors coagulate together!
+  private final class TopSnowEntity {
+    var x: CGFloat
+    var volume: CGFloat
+    let shapeVariant: Int // 0 or 1 for natural left/right organic asymmetry
+    let sizeJitter: CGFloat
+    var currentTier: Int = -1
+    var shedAge: CFTimeInterval = 0
+
+    let layer = CALayer()
+
+    init(x: CGFloat, volume: CGFloat) {
+      self.x = x
+      self.volume = volume
+      self.shapeVariant = Int.random(in: 0...1)
+      self.sizeJitter = CGFloat.random(in: 0.93...1.08)
+
+      // Anchor right on the glass top contact lip so cushion settle bounces stay locked to the edge
+      layer.anchorPoint = CGPoint(x: 0.5, y: 0.88)
+      layer.opacity = 0.97
+      layer.contentsGravity = .resize
+    }
+
+    var tier: Int {
+      if volume < 1.15 { return 0 }      // crisp tiny snow grain / micro-tuft
+      if volume < 3.10 { return 1 }      // small soft snow puff
+      if volume < 8.40 { return 2 }      // chunky pillowy snow mound
+      if volume < 15.0 { return 3 }      // coalesced organic asymmetric snowdrift
+      return 4                            // lush wide wind-sculpted snow bank
+    }
+
+    /// Natural physical dimensions matched to each unified snow sprite's native aspect ratio
+    /// (zero flat bars, zero artificial stretching!).
+    var layerSize: CGSize {
+      let v = max(0.25, min(26.0, volume))
+      let j = sizeJitter
+      switch tier {
+      case 0:
+        let t = (v - 0.25) / 0.90
+        let w = (4.2 + 3.2 * t) * j
+        return CGSize(width: w, height: w / 1.22)
+      case 1:
+        let t = (v - 1.15) / 1.95
+        let w = (8.6 + 5.6 * t) * j
+        return CGSize(width: w, height: w / 1.38)
+      case 2:
+        let t = (v - 3.10) / 5.30
+        let w = (16.0 + 10.6 * t) * j
+        return CGSize(width: w, height: (10.4 + 6.0 * t) * j)
+      case 3:
+        let t = (v - 8.40) / 6.60
+        let w = (27.5 + 11.5 * t) * j
+        return CGSize(width: w, height: (13.6 + 4.2 * t) * j)
+      default:
+        let t = min(1.0, (v - 15.0) / 11.0)
+        let w = (40.0 + 14.0 * t) * j
+        return CGSize(width: w, height: (16.0 + 3.8 * t) * j)
+      }
+    }
+
+    var visualHalfWidth: CGFloat {
+      return layerSize.width * 0.44
+    }
+
+    func spriteImage() -> CGImage? {
+      switch tier {
+      case 0:
+        return WeatherSkyMetalView.snowMicroSprite
+      case 1:
+        return shapeVariant == 0 ? WeatherSkyMetalView.snowSmallASprite : WeatherSkyMetalView.snowSmallBSprite
+      case 2:
+        return shapeVariant == 0 ? WeatherSkyMetalView.snowMediumASprite : WeatherSkyMetalView.snowMediumBSprite
+      case 3:
+        return shapeVariant == 0 ? WeatherSkyMetalView.snowDriftASprite : WeatherSkyMetalView.snowDriftBSprite
+      default:
+        return shapeVariant == 0 ? WeatherSkyMetalView.snowBankASprite : WeatherSkyMetalView.snowBankBSprite
+      }
+    }
+
+    func applyLayout(animated: Bool) {
+      let targetTier = tier
+      let sz = layerSize
+      let changedTier = targetTier != currentTier
+
+      CATransaction.begin()
+      if animated {
+        CATransaction.setDisableActions(false)
+        CATransaction.setAnimationDuration(0.26)
+      } else {
+        CATransaction.setDisableActions(true)
+      }
+
+      if changedTier {
+        currentTier = targetTier
+        if animated {
+          let cross = CABasicAnimation(keyPath: "contents")
+          cross.duration = 0.20
+          layer.add(cross, forKey: "snowTierMorph")
+        }
+        layer.contents = spriteImage()
+      }
+
+      layer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
+      layer.position = CGPoint(x: x, y: 0.9)
+      CATransaction.commit()
+    }
+
+    /// Soft pillowy cushion compression when fresh snowflakes or neighbor drifts coagulate
+    func playMergeJiggle(strong: Bool = false) {
+      let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
+      sx.values = strong ? [1.0, 1.18, 0.94, 1.04, 1.0] : [1.0, 1.12, 0.96, 1.02, 1.0]
+      sx.keyTimes = [0.0, 0.30, 0.62, 0.84, 1.0]
+      sx.duration = strong ? 0.36 : 0.30
+
+      let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
+      sy.values = strong ? [1.0, 0.80, 1.14, 0.97, 1.0] : [1.0, 0.86, 1.09, 0.98, 1.0]
+      sy.keyTimes = [0.0, 0.30, 0.62, 0.84, 1.0]
+      sy.duration = strong ? 0.36 : 0.30
+
+      layer.add(sx, forKey: "snowJiggleX")
+      layer.add(sy, forKey: "snowJiggleY")
+    }
+
+    /// Feathery landing puff settle when a new snow grain lands on a bare top-edge spot
+    func playLandingPop() {
+      let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
+      sx.values = [0.45, 1.18, 0.95, 1.0]
+      sx.keyTimes = [0.0, 0.38, 0.72, 1.0]
+      sx.duration = 0.26
+
+      let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
+      sy.values = [1.28, 0.82, 1.05, 1.0]
+      sy.keyTimes = [0.0, 0.38, 0.72, 1.0]
+      sy.duration = 0.26
+
+      layer.add(sx, forKey: "snowPopX")
+      layer.add(sy, forKey: "snowPopY")
+    }
+  }
+
   // MARK: - Simulation Limits & State
-  private static let snowBinCount = 40
   private static let maxTopEntities = 22
+  private static let maxTopSnowEntities = 22
   private static let maxBottomDrops = 9
   private static let maxActiveRollovers = 5
 
   private var topEntities: [TopBorderEntity] = []
   private var sideBeads: [SideBead] = []
   private var bottomDrops: [BottomPendantDrop] = []
+  private var snowEntities: [TopSnowEntity] = []
 
   private var cornerCooldownLeft: CFTimeInterval = 0
   private var cornerCooldownRight: CFTimeInterval = 0
   private var bottomDetachCooldown: CFTimeInterval = 0
-
-  private var snowBins: [CGFloat] = Array(repeating: 0, count: WeatherSkyMetalView.snowBinCount)
-  private var snowBinBias: [CGFloat] = []
-  private var snowSettleAccum: CFTimeInterval = 0
+  private var snowShedCooldown: CFTimeInterval = 0
 
   private var cardSpawnRateScale: CGFloat = 1.0
   private var cardHotspots: [CGFloat] = [0.18, 0.82]
@@ -501,6 +643,8 @@ public final class WeatherSkyMetalView: ExpoView {
   private var targetKind: String = "clear"
   private var targetDayAmount: CGFloat = 0.0
   private var targetTwilightAmount: CGFloat = 0.0
+  private var targetMoonPhase: CGFloat = WeatherSkyMetalView.currentAstronomicalMoonPhase()
+  private var renderedMoonPhaseBucket: Int = -1
   private var targetIntensity: CGFloat = 0.55
   private var targetWindX: CGFloat = -0.15
   private var targetGustFactor: CGFloat = 0.15
@@ -519,6 +663,15 @@ public final class WeatherSkyMetalView: ExpoView {
   private static let starSprite: CGImage? = makeRadialSprite(size: 8, innerAlpha: 1.0, falloffPower: 2.2)
   private static let cloudSprite: CGImage? = makeRadialSprite(size: 128, innerAlpha: 0.34, falloffPower: 2.1)
   private static let haloSprite: CGImage? = makeRadialSprite(size: 256, innerAlpha: 0.55, falloffPower: 2.6)
+  private static let moonHaloSprite: CGImage? = makeTintedRadialSprite(
+    size: 256,
+    r: 0.76,
+    g: 0.87,
+    b: 1.0,
+    innerAlpha: 0.44,
+    falloffPower: 2.25
+  )
+  private static var moonSpriteCache: [Int: CGImage] = [:]
   private static let rainSprite: CGImage? = makeRainStreakSprite(width: 4, height: 52)
 
   // Unified single-entity photorealistic glass-water sprites (top sessile domes & organic coaguli)
@@ -531,6 +684,22 @@ public final class WeatherSkyMetalView: ExpoView {
   private static let coaguloWideBSprite: CGImage? = makeSessileSprite(width: 184, height: 86, style: .coagulo, flipX: true)
   private static let coaguloPoolASprite: CGImage? = makeSessileSprite(width: 240, height: 88, style: .pool, flipX: false)
   private static let coaguloPoolBSprite: CGImage? = makeSessileSprite(width: 240, height: 88, style: .pool, flipX: true)
+
+  // Unified single-entity photorealistic snow sprites (top-edge puffs & coalesced uneven snowdrifts)
+  private static let snowMicroSprite: CGImage? = makeTopSnowSprite(width: 72, height: 60, style: .micro, flipX: false)
+  private static let snowSmallASprite: CGImage? = makeTopSnowSprite(width: 96, height: 70, style: .small, flipX: false)
+  private static let snowSmallBSprite: CGImage? = makeTopSnowSprite(width: 96, height: 70, style: .small, flipX: true)
+  private static let snowMediumASprite: CGImage? = makeTopSnowSprite(width: 132, height: 82, style: .medium, flipX: false)
+  private static let snowMediumBSprite: CGImage? = makeTopSnowSprite(width: 132, height: 82, style: .medium, flipX: true)
+  private static let snowDriftASprite: CGImage? = makeTopSnowSprite(width: 184, height: 86, style: .drift, flipX: false)
+  private static let snowDriftBSprite: CGImage? = makeTopSnowSprite(width: 184, height: 86, style: .drift, flipX: true)
+  private static let snowBankASprite: CGImage? = makeTopSnowSprite(width: 240, height: 88, style: .bank, flipX: false)
+  private static let snowBankBSprite: CGImage? = makeTopSnowSprite(width: 240, height: 88, style: .bank, flipX: true)
+
+  // Crystalline & fluffy falling snowflake sprites by mass (fine grain -> crystal flake -> heavy wet clump)
+  private static let fallingSnowSmallSprite: CGImage? = makeFallingSnowSprite(size: 40, style: .small)
+  private static let fallingSnowMediumSprite: CGImage? = makeFallingSnowSprite(size: 64, style: .medium)
+  private static let fallingSnowHeavySprite: CGImage? = makeFallingSnowSprite(size: 84, style: .heavy)
 
   // Dedicated side-edge clinging meniscus sprites (flat inner vertical edge kissing the glass rim!)
   private static let sideLeftSmallSprite: CGImage? = makeSideClingSprite(width: 64, height: 84, isLeft: true, heavy: false)
@@ -604,6 +773,32 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
+  private static func fallingSnowSprite(for volume: CGFloat) -> CGImage? {
+    if volume < 1.15 { return fallingSnowSmallSprite }
+    if volume < 3.10 { return fallingSnowMediumSprite }
+    return fallingSnowHeavySprite
+  }
+
+  private static func fallingSnowSize(for volume: CGFloat) -> CGSize {
+    let v = max(0.25, min(14.0, volume))
+    if v < 1.15 {
+      // Crisp small powdery flake: 3.6..6.0 pt
+      let t = (v - 0.25) / 0.90
+      let s = 3.6 + 2.4 * t
+      return CGSize(width: s, height: s)
+    } else if v < 3.10 {
+      // Medium fluffy crystalline snowflake: 6.8..10.4 pt
+      let t = (v - 1.15) / 1.95
+      let s = 6.8 + 3.6 * t
+      return CGSize(width: s, height: s)
+    } else {
+      // Big heavy wet-snow clump ("chicco grande"): 11.2..16.5 pt
+      let t = min(1.0, (v - 3.10) / 5.5)
+      let s = 11.2 + 5.3 * t
+      return CGSize(width: s, height: s * 0.94)
+    }
+  }
+
   // MARK: - Init & Lifecycle
 
   public required init(appContext: AppContext? = nil) {
@@ -630,15 +825,6 @@ public final class WeatherSkyMetalView: ExpoView {
       ]
     }
     cardTilt = CGFloat.random(in: -0.35...0.35)
-
-    let phase1 = CGFloat.random(in: 0...(2 * .pi))
-    let phase2 = CGFloat.random(in: 0...(2 * .pi))
-    snowBinBias = (0..<Self.snowBinCount).map { i in
-      let u = CGFloat(i) / CGFloat(Self.snowBinCount - 1)
-      let wave = 0.28 * sin(u * .pi * 2.3 + phase1) + 0.20 * sin(u * .pi * 5.1 + phase2)
-      let jitter = CGFloat.random(in: -0.22...0.22)
-      return max(0.32, min(1.65, 0.92 + wave + (u - 0.5) * cardTilt + jitter))
-    }
 
     setupLayers()
     applyWeatherState(animated: false)
@@ -669,6 +855,23 @@ public final class WeatherSkyMetalView: ExpoView {
       height: haloSize
     )
 
+    // Realistic Moon placed cleanly in the open upper-right night sky
+    let moonDia = min(74.0, max(54.0, min(b.width, b.height) * 0.165))
+    let moonCenter = CGPoint(x: b.width * 0.80, y: max(96.0, b.height * 0.125))
+    moonLayer.frame = CGRect(
+      x: moonCenter.x - moonDia * 0.5,
+      y: moonCenter.y - moonDia * 0.5,
+      width: moonDia,
+      height: moonDia
+    )
+    let moonGlowSize = moonDia * 3.4
+    moonGlowLayer.frame = CGRect(
+      x: moonCenter.x - moonGlowSize * 0.5,
+      y: moonCenter.y - moonGlowSize * 0.5,
+      width: moonGlowSize,
+      height: moonGlowSize
+    )
+
     starsEmitter.frame = b
     starsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.30)
     starsEmitter.emitterSize = CGSize(width: b.width, height: b.height * 0.60)
@@ -692,7 +895,6 @@ public final class WeatherSkyMetalView: ExpoView {
 
     // Card-border layers
     let r = cardCornerRadius()
-    cardSnowCapLayer.frame = b
     cardFXLayer.frame = b
 
     if isCardEdge {
@@ -710,8 +912,9 @@ public final class WeatherSkyMetalView: ExpoView {
         bd.x = max(range.leftX, min(range.rightX, bd.x))
         bd.applyLayout(cardHeight: b.height, animated: false)
       }
-      if targetKind == "snow" {
-        rebuildSnowPath(animated: false)
+      for se in snowEntities {
+        se.x = max(range.leftX, min(range.rightX, se.x))
+        se.applyLayout(animated: false)
       }
     }
 
@@ -754,6 +957,16 @@ public final class WeatherSkyMetalView: ExpoView {
     guard abs(clamped - targetTwilightAmount) > 0.005 else { return }
     targetTwilightAmount = clamped
     applyWeatherState(animated: true)
+  }
+
+  func setMoonPhase(_ value: Double) {
+    guard value.isFinite else { return }
+    let norm = CGFloat(((value.truncatingRemainder(dividingBy: 1.0)) + 1.0).truncatingRemainder(dividingBy: 1.0))
+    guard abs(norm - targetMoonPhase) > 0.005 else { return }
+    targetMoonPhase = norm
+    if !isCardEdge {
+      applyWeatherState(animated: false)
+    }
   }
 
   func setIntensity(_ value: Double) {
@@ -873,10 +1086,10 @@ public final class WeatherSkyMetalView: ExpoView {
     simGeneration += 1
     activeIncoming = 0
     activeRollovers = 0
-    snowSettleAccum = 0
     cornerCooldownLeft = 0
     cornerCooldownRight = 0
     bottomDetachCooldown = 0
+    snowShedCooldown = 0
 
     for ent in topEntities {
       ent.layer.removeAllAnimations()
@@ -896,22 +1109,18 @@ public final class WeatherSkyMetalView: ExpoView {
     }
     bottomDrops.removeAll()
 
+    for se in snowEntities {
+      se.layer.removeAllAnimations()
+      se.layer.removeFromSuperlayer()
+    }
+    snowEntities.removeAll()
+
     if let sublayers = cardFXLayer.sublayers {
       for sub in sublayers {
         sub.removeAllAnimations()
         sub.removeFromSuperlayer()
       }
     }
-
-    for i in 0..<Self.snowBinCount {
-      snowBins[i] = 0
-    }
-
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    cardSnowCapLayer.removeAllAnimations()
-    cardSnowCapLayer.path = nil
-    CATransaction.commit()
   }
 
   // MARK: - Synchronized 60fps Frame Step (Border-Only Physics)
@@ -957,15 +1166,22 @@ public final class WeatherSkyMetalView: ExpoView {
     let windLat = currentWindLateral(at: now)
 
     if targetKind == "snow" {
-      let rate = (0.16 + effPow * 3.60) * (bounds.width / 340.0) * cardSpawnRateScale
-      let prob = min(0.45, rate * dt)
-      if activeIncoming < 10 && CGFloat.random(in: 0..<1) < prob {
+      // Snow — strictly TOP-BORDER ONLY (never slides down side borders, never hangs on bottom).
+      // Identical intensity-driven physics as rain: spawn rate, flake size (tiny to big clumps),
+      // fall speed, and gradual non-uniform single-entity coagulation!
+      let rate = (0.20 + effPow * 5.80) * (bounds.width / 340.0) * cardSpawnRateScale
+      let prob = min(0.68, rate * dt)
+      let maxInFlight = eff > 0.65 ? 12 : 8
+      if activeIncoming < maxInFlight && CGFloat.random(in: 0..<1) < prob {
         spawnIncomingSnowflake(eff: eff, windLat: windLat)
       }
-      snowSettleAccum += CFTimeInterval(dt)
-      if snowSettleAccum >= 0.45 {
-        snowSettleAccum = 0
-        stepSnowSettleAndClumps(eff: eff, windLat: windLat)
+
+      if snowShedCooldown > 0 { snowShedCooldown = max(0, snowShedCooldown - CFTimeInterval(dt)) }
+      if !snowEntities.isEmpty {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stepTopSnowEquilibrium(dt: dt, eff: eff, windLat: windLat)
+        CATransaction.commit()
       }
       return
     }
@@ -2005,39 +2221,85 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
-  // MARK: - Snow: Discrete Falling Flakes, Animated Drift Growth & Break-Off Clumps
+  // MARK: - Snow: Unified Top-Border-Only Physics (Same Principles as Rain, Strictly Top Edge!)
 
-  private func snowHeightAt(x: CGFloat) -> CGFloat {
-    let range = cardTopRange()
-    let span = max(1.0, range.rightX - range.leftX)
-    let u = max(0.0, min(1.0, (x - range.leftX) / span))
-    let idx = min(Self.snowBinCount - 1, max(0, Int(round(u * CGFloat(Self.snowBinCount - 1)))))
-    let edgeTaper = min(1.0, min(u, 1.0 - u) * 8.0)
-    return snowBins[idx] * edgeTaper
+  /// Bimodal snowflake mass distribution scaled directly by snowfall intensity (`eff` 0.06..1.0):
+  /// - Light flurries: delicate tiny powdery grains (`~84%`) + occasional medium flakes (`~16%`).
+  /// - Heavy snow: plentiful fine flakes + rich medium crystalline flakes + chunky big clumps!
+  private func sampleIncomingSnowVolume(eff: CGFloat) -> CGFloat {
+    let roll = CGFloat.random(in: 0..<1)
+    let bigClumpChance = max(0.0, (eff - 0.22) * 0.14) // 0% flurries -> ~4% moderate -> ~11% heavy snow
+    let mediumChance = 0.15 + eff * 0.17               // ~16% flurries -> ~32% heavy snow
+
+    if roll < bigClumpChance {
+      // Big heavy wet-snow clump ("chicco grande" / fioccone) in stronger snow
+      return CGFloat.random(in: 3.20...(4.40 + eff * 2.20))
+    } else if roll < bigClumpChance + mediumChance {
+      // Medium fluffy crystalline snowflake
+      return CGFloat.random(in: 1.20...(2.35 + eff * 0.45))
+    } else {
+      // Crisp tiny powdery snowflake (always stays delicate and fine!)
+      return CGFloat.random(in: 0.26...0.95)
+    }
+  }
+
+  /// Highest existing snow crest (in local points above the top glass lip) near `x`.
+  private func snowCrestHeight(near x: CGFloat) -> CGFloat {
+    var maxH: CGFloat = 0
+    for se in snowEntities {
+      if abs(se.x - x) <= se.visualHalfWidth + 4.0 {
+        maxH = max(maxH, se.layerSize.height * 0.68)
+      }
+    }
+    return maxH
   }
 
   private func spawnIncomingSnowflake(eff: CGFloat, windLat: CGFloat) {
-    let landX = sampleNonUniformTopX()
-    let pileH = snowHeightAt(x: landX)
-    let landY = -pileH + 0.3
-    let startH = CGFloat.random(in: 54...108)
-    let startDrift = -windLat * startH * 0.45 + CGFloat.random(in: -16...16)
-    let swayAmp = CGFloat.random(in: 8...16) * (Bool.random() ? 1.0 : -1.0)
-    let flakeSize = CGFloat.random(in: 4.0...7.5) * (0.85 + eff * 0.30)
-    let fallDur = Double.random(in: 1.4...2.4)
-    let depositAmt = CGFloat.random(in: 0.42...0.80) * (0.85 + eff * 0.42)
+    let snowVol = sampleIncomingSnowVolume(eff: eff)
+    // Tiny flakes scatter freely along the top rim; larger flakes lean toward per-card non-uniform hotspots
+    let landX = sampleNonUniformTopX(hotspotBias: snowVol < 1.15 ? 0.44 : 0.68)
+
+    // Never draw sky snowflakes flying through the body of a card directly above!
+    var startH = CGFloat.random(in: 52...102)
+    if let gapAbove = findGapAbove(localX: landX) {
+      if gapAbove < 26.0 {
+        // Card sits tightly under another card: receives lighter wind-drifted snowfall inside the gap
+        if CGFloat.random(in: 0..<1) < 0.56 { return }
+        startH = max(7.0, gapAbove - 1.5)
+      } else {
+        startH = min(startH, gapAbove - 2.0)
+      }
+    }
+
+    let sz = Self.fallingSnowSize(for: snowVol)
+    let crestH = snowCrestHeight(near: landX)
+    let landY = 0.7 - crestH - sz.height * 0.28
+
+    // Gentle snow flutter on tiny flakes; steadier wind-slanted descent on heavy wet clumps
+    let flutterScale: CGFloat = snowVol < 1.15 ? 1.0 : (snowVol < 3.10 ? 0.65 : 0.35)
+    let gapFactor = min(1.0, startH / 64.0)
+    let startDrift = -windLat * startH * 0.44 + CGFloat.random(in: -10...10) * flutterScale * gapFactor
+    let swayDir: CGFloat = Bool.random() ? 1.0 : -1.0
+    let swayAmp = CGFloat.random(in: 5...14) * flutterScale * gapFactor * swayDir
+
+    let p0 = CGPoint(x: landX + startDrift, y: -startH)
+    let p1 = CGPoint(x: landX + startDrift * 0.58 + swayAmp, y: -startH * 0.64)
+    let p2 = CGPoint(x: landX + startDrift * 0.20 - swayAmp * 0.72, y: -startH * 0.28)
+    let p3 = CGPoint(x: landX, y: landY)
 
     let path = UIBezierPath()
-    let p0 = CGPoint(x: landX + startDrift, y: -startH)
-    let p1 = CGPoint(x: landX + startDrift * 0.55 + swayAmp, y: -startH * 0.66)
-    let p2 = CGPoint(x: landX + startDrift * 0.20 - swayAmp * 0.75, y: -startH * 0.30)
-    let p3 = CGPoint(x: landX, y: landY)
     path.move(to: p0)
     path.addCurve(to: p3, controlPoint1: p1, controlPoint2: p2)
 
+    // Bigger snow clumps & heavier snowfall fall noticeably faster!
+    let sizeSpeedBoost = min(0.55, Double(snowVol) * 0.085)
+    let intensityBoost = Double(eff) * 0.48
+    let fallScale = Double(min(1.0, max(0.32, startH / 74.0)))
+    let fallDur = max(0.28, (Double.random(in: 1.38...1.96) - intensityBoost - sizeSpeedBoost) * fallScale)
+
     let flake = CALayer()
-    flake.contents = Self.snowSprite
-    flake.bounds = CGRect(x: 0, y: 0, width: flakeSize, height: flakeSize)
+    flake.contents = Self.fallingSnowSprite(for: snowVol)
+    flake.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
     flake.position = p3
     flake.opacity = 0.0
     cardFXLayer.addSublayer(flake)
@@ -2050,7 +2312,7 @@ public final class WeatherSkyMetalView: ExpoView {
       flake?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
       if self.activeIncoming > 0 { self.activeIncoming -= 1 }
-      self.depositSnow(at: landX, amount: depositAmt, animate: true)
+      self.landTopSnow(at: landX, volume: snowVol)
     }
 
     let pos = CAKeyframeAnimation(keyPath: "position")
@@ -2062,255 +2324,268 @@ public final class WeatherSkyMetalView: ExpoView {
     pos.isRemovedOnCompletion = false
 
     let alpha = CAKeyframeAnimation(keyPath: "opacity")
-    alpha.values = [0.0, 0.88, 0.92]
-    alpha.keyTimes = [0.0, 0.22, 1.0]
+    alpha.values = [0.0, 0.88, 0.96]
+    alpha.keyTimes = [0.0, 0.24, 1.0]
     alpha.duration = fallDur
     alpha.fillMode = .forwards
     alpha.isRemovedOnCompletion = false
 
+    let spinDir: CGFloat = Bool.random() ? 1.0 : -1.0
+    let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+    spin.fromValue = CGFloat.random(in: -0.6...0.6)
+    spin.toValue = spinDir * CGFloat.random(in: 0.7...2.2)
+    spin.duration = fallDur
+
     flake.add(pos, forKey: "flakeFall")
     flake.add(alpha, forKey: "flakeFade")
+    flake.add(spin, forKey: "flakeSpin")
     CATransaction.commit()
   }
 
-  private func depositSnow(at rawX: CGFloat, amount: CGFloat, animate: Bool) {
-    guard isCardEdge, bounds.width > 48 else { return }
-    let range = cardTopRange()
-    let span = max(1.0, range.rightX - range.leftX)
-    let u = max(0.0, min(1.0, (rawX - range.leftX) / span))
-    let centerIdx = u * CGFloat(Self.snowBinCount - 1)
-    let eff = min(1.0, targetIntensity)
-    let maxH: CGFloat = 5.2 + eff * 6.2
-    let sigma: CGFloat = 1.45
+  private func animateQuickMergeSnow(from startPt: CGPoint, to endPt: CGPoint, volume: CGFloat) {
+    let sz = Self.fallingSnowSize(for: volume)
+    let join = CALayer()
+    join.contents = Self.fallingSnowSprite(for: volume)
+    join.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height * 0.86)
+    join.position = endPt
+    join.opacity = 0.0
+    cardFXLayer.addSublayer(join)
 
-    let lo = max(1, Int(floor(centerIdx - 4)))
-    let hi = min(Self.snowBinCount - 2, Int(ceil(centerIdx + 4)))
-    if lo <= hi {
-      for i in lo...hi {
-        let d = CGFloat(i) - centerIdx
-        let w = exp(-(d * d) / (2.0 * sigma * sigma))
-        let bias = snowBinBias[i]
-        snowBins[i] = min(maxH * 1.15, snowBins[i] + amount * w * bias)
-      }
+    let dur: CFTimeInterval = 0.22
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak join] in
+      join?.removeFromSuperlayer()
     }
-    rebuildSnowPath(animated: animate)
+    let slide = CABasicAnimation(keyPath: "position")
+    slide.fromValue = NSValue(cgPoint: startPt)
+    slide.toValue = NSValue(cgPoint: endPt)
+    slide.duration = dur
+    slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    slide.fillMode = .both
+    slide.isRemovedOnCompletion = false
+
+    let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
+    sx.values = [0.95, 1.24, 0.50]
+    sx.keyTimes = [0.0, 0.52, 1.0]
+    sx.duration = dur
+
+    let fade = CAKeyframeAnimation(keyPath: "opacity")
+    fade.values = [0.92, 0.78, 0.0]
+    fade.keyTimes = [0.0, 0.60, 1.0]
+    fade.duration = dur
+    fade.fillMode = .both
+    fade.isRemovedOnCompletion = false
+
+    join.add(slide, forKey: "sMergeSlide")
+    join.add(sx, forKey: "sMergeStretch")
+    join.add(fade, forKey: "sMergeFade")
+    CATransaction.commit()
   }
 
-  private func stepSnowSettleAndClumps(eff: CGFloat, windLat: CGFloat) {
-    guard isCardEdge, bounds.width > 48, bounds.height > 36 else { return }
-    let maxVal = snowBins.max() ?? 0
-    guard maxVal > 0.1 else { return }
+  private func landTopSnow(at rawX: CGFloat, volume addVol: CGFloat) {
+    guard isCardEdge, bounds.width > 48 else { return }
+    let range = cardTopRange()
+    let x = max(range.leftX, min(range.rightX, rawX))
 
-    let maxH: CGFloat = 5.2 + eff * 6.2
-    var next = snowBins
-    for i in 1..<(Self.snowBinCount - 1) {
-      let avg = (snowBins[i - 1] + snowBins[i + 1]) * 0.5
-      next[i] = snowBins[i] + (avg - snowBins[i]) * 0.045
-      if next[i] > maxH {
-        let excess = next[i] - maxH
-        next[i] = maxH
-        if i < Self.snowBinCount / 2 {
-          next[max(1, i - 1)] += excess * 0.72
-        } else {
-          next[min(Self.snowBinCount - 2, i + 1)] += excess * 0.72
+    if addVol >= 2.2 {
+      let puffStrength = min(1.45, 0.55 + addVol * 0.12)
+      spawnMicroSplash(at: CGPoint(x: x, y: 0.2), intensity: puffStrength, isSnow: true)
+    }
+
+    var best: TopSnowEntity?
+    var bestDist: CGFloat = .greatestFiniteMagnitude
+    // Fine snowflakes stay crisp and distinct until they physically touch a neighbor!
+    let extraReach: CGFloat = addVol < 1.15 ? 2.4 : 6.2
+    for se in snowEntities {
+      let dist = abs(se.x - x)
+      let capture = se.visualHalfWidth + extraReach
+      if dist <= capture && dist < bestDist {
+        bestDist = dist
+        best = se
+      }
+    }
+
+    if best == nil && snowEntities.count >= Self.maxTopSnowEntities {
+      for se in snowEntities {
+        let dist = abs(se.x - x)
+        if dist < 34.0 && dist < bestDist {
+          bestDist = dist
+          best = se
         }
       }
     }
-    next[0] = 0
-    next[Self.snowBinCount - 1] = 0
-    snowBins = next
 
-    let leftLoad = (snowBins[1] + snowBins[2] + snowBins[3] + snowBins[4]) * 0.25
-    let rightLoad = (
-      snowBins[Self.snowBinCount - 2] +
-      snowBins[Self.snowBinCount - 3] +
-      snowBins[Self.snowBinCount - 4] +
-      snowBins[Self.snowBinCount - 5]
-    ) * 0.25
-    let clumpThreshold = CGFloat.random(in: 3.3...5.8)
+    if let target = best {
+      let totalVol = min(26.0, target.volume + addVol)
+      let newX = (target.x * target.volume + x * addVol) / max(0.01, target.volume + addVol)
+      target.x = max(range.leftX, min(range.rightX, newX))
+      target.volume = totalVol
 
-    if activeRollovers < Self.maxActiveRollovers && leftLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
-      let taken = leftLoad * 0.55
-      for i in 1...4 { snowBins[i] *= 0.45 }
-      spawnSnowCornerClump(isLeft: true, volume: max(1.4, taken), windLat: windLat)
+      if abs(target.x - x) > 1.5 {
+        animateQuickMergeSnow(
+          from: CGPoint(x: x, y: -target.layerSize.height * 0.30),
+          to: CGPoint(x: target.x, y: -target.layerSize.height * 0.34),
+          volume: addVol
+        )
+      }
+
+      target.applyLayout(animated: true)
+      target.playMergeJiggle(strong: addVol >= 2.4)
+      coalesceTouchingSnowEntities(around: target)
+    } else if snowEntities.count < Self.maxTopSnowEntities {
+      let se = TopSnowEntity(x: x, volume: addVol)
+      cardFXLayer.addSublayer(se.layer)
+      se.applyLayout(animated: false)
+      se.playLandingPop()
+      snowEntities.append(se)
+
+      coalesceTouchingSnowEntities(around: se)
     }
-
-    if activeRollovers < Self.maxActiveRollovers && rightLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
-      let taken = rightLoad * 0.55
-      for i in (Self.snowBinCount - 5)...(Self.snowBinCount - 2) { snowBins[i] *= 0.45 }
-      spawnSnowCornerClump(isLeft: false, volume: max(1.4, taken), windLat: windLat)
-    }
-
-    rebuildSnowPath(animated: true)
   }
 
-  private func spawnSnowCornerClump(isLeft: Bool, volume: CGFloat, windLat: CGFloat) {
-    let w = bounds.width
-    let h = bounds.height
-    guard w > 48, h > 40 else { return }
-
-    let r = cardCornerRadius()
-    let clumpSize = max(6.5, min(11.0, 5.5 + volume * 1.1))
-
-    let clump = CALayer()
-    clump.bounds = CGRect(x: 0, y: 0, width: clumpSize, height: clumpSize)
-    clump.opacity = 0.96
-
-    let mainPuff = CALayer()
-    mainPuff.contents = Self.snowSprite
-    mainPuff.frame = clump.bounds
-    clump.addSublayer(mainPuff)
-
-    let sub1 = CALayer()
-    sub1.contents = Self.snowSprite
-    sub1.frame = CGRect(x: -clumpSize * 0.22, y: clumpSize * 0.14, width: clumpSize * 0.70, height: clumpSize * 0.70)
-    clump.addSublayer(sub1)
-
-    let sub2 = CALayer()
-    sub2.contents = Self.snowSprite
-    sub2.frame = CGRect(x: clumpSize * 0.36, y: clumpSize * 0.18, width: clumpSize * 0.62, height: clumpSize * 0.62)
-    clump.addSublayer(sub2)
-
-    cardFXLayer.addSublayer(clump)
-
-    let offset: CGFloat = 2.0
-    let arcR = r + offset
-    let rollPath = UIBezierPath()
-    let detachPt: CGPoint
-
-    if isLeft {
-      rollPath.move(to: CGPoint(x: r + 5.0, y: -offset))
-      rollPath.addLine(to: CGPoint(x: r, y: -offset))
-      rollPath.addArc(
-        withCenter: CGPoint(x: r, y: r),
-        radius: arcR,
-        startAngle: -.pi * 0.5,
-        endAngle: .pi,
-        clockwise: false
-      )
-      detachPt = CGPoint(x: -offset, y: r + 2.0)
-      rollPath.addLine(to: detachPt)
-    } else {
-      rollPath.move(to: CGPoint(x: w - r - 5.0, y: -offset))
-      rollPath.addLine(to: CGPoint(x: w - r, y: -offset))
-      rollPath.addArc(
-        withCenter: CGPoint(x: w - r, y: r),
-        radius: arcR,
-        startAngle: -.pi * 0.5,
-        endAngle: 0,
-        clockwise: true
-      )
-      detachPt = CGPoint(x: w + offset, y: r + 2.0)
-      rollPath.addLine(to: detachPt)
-    }
-
-    clump.position = detachPt
-    let rollDur: CFTimeInterval = 0.40
-
-    activeRollovers += 1
-    let gen = simGeneration
-
-    CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak self, weak clump] in
-      clump?.removeFromSuperlayer()
-      guard let self = self, self.simGeneration == gen else { return }
-      if self.activeRollovers > 0 { self.activeRollovers -= 1 }
-      self.detachAndFall(
-        from: detachPt,
-        cardBottomRefY: detachPt.y,
-        volume: volume,
-        windLat: windLat,
-        isSnow: true
-      )
-    }
-
-    let pos = CAKeyframeAnimation(keyPath: "position")
-    pos.path = rollPath.cgPath
-    pos.duration = rollDur
-    pos.calculationMode = .paced
-    pos.timingFunction = CAMediaTimingFunction(name: .easeIn)
-    pos.fillMode = .forwards
-    pos.isRemovedOnCompletion = false
-
-    let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-    spin.fromValue = 0.0
-    spin.toValue = isLeft ? -CGFloat.pi * 0.65 : CGFloat.pi * 0.65
-    spin.duration = rollDur
-
-    clump.add(pos, forKey: "clumpRoll")
-    clump.add(spin, forKey: "clumpSpin")
-    CATransaction.commit()
-  }
-
-  private func makeSnowPath(heights: [CGFloat]) -> CGPath? {
-    let w = bounds.width
-    guard w > 48 else { return nil }
+  @discardableResult
+  private func coalesceTouchingSnowEntities(around seed: TopSnowEntity) -> TopSnowEntity {
     let range = cardTopRange()
-    let span = range.rightX - range.leftX
+    var current = seed
 
-    var pts: [CGPoint] = []
-    pts.reserveCapacity(Self.snowBinCount)
-    for i in 0..<Self.snowBinCount {
-      let u = CGFloat(i) / CGFloat(Self.snowBinCount - 1)
-      let x = range.leftX + u * span
-      let edgeTaper = min(1.0, min(u, 1.0 - u) * 8.0)
-      let h = heights[i] * edgeTaper
-      pts.append(CGPoint(x: x, y: -h))
+    while true {
+      var matchIdx: Int?
+      for (idx, other) in snowEntities.enumerated() {
+        if other === current { continue }
+        let touch = (current.visualHalfWidth + other.visualHalfWidth) * 0.88 + 2.5
+        if abs(other.x - current.x) < touch {
+          matchIdx = idx
+          break
+        }
+      }
+      guard let idx = matchIdx else { break }
+
+      let other = snowEntities[idx]
+      let survivor = other.volume > current.volume ? other : current
+      let absorbed = survivor === other ? current : other
+
+      if let rIdx = snowEntities.firstIndex(where: { $0 === absorbed }) {
+        snowEntities.remove(at: rIdx)
+      }
+
+      let combined = min(26.0, survivor.volume + absorbed.volume)
+      let weightedX = (survivor.x * survivor.volume + absorbed.x * absorbed.volume) / max(0.01, survivor.volume + absorbed.volume)
+      survivor.x = max(range.leftX, min(range.rightX, weightedX))
+      survivor.volume = combined
+
+      // Animate the absorbed snow mound smoothly merging into the unified snowdrift!
+      let absLayer = absorbed.layer
+      let startPt = absLayer.position
+      let endPt = CGPoint(x: survivor.x, y: 0.9)
+      absLayer.opacity = 0.0
+      let dur: CFTimeInterval = 0.25
+
+      CATransaction.begin()
+      CATransaction.setCompletionBlock { [weak absLayer] in
+        absLayer?.removeFromSuperlayer()
+      }
+      let slide = CABasicAnimation(keyPath: "position")
+      slide.fromValue = NSValue(cgPoint: startPt)
+      slide.toValue = NSValue(cgPoint: endPt)
+      slide.duration = dur
+      slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      slide.fillMode = .both
+      slide.isRemovedOnCompletion = false
+
+      let squish = CABasicAnimation(keyPath: "transform.scale.x")
+      squish.fromValue = 1.0
+      squish.toValue = 0.58
+      squish.duration = dur
+
+      let fade = CAKeyframeAnimation(keyPath: "opacity")
+      fade.values = [0.95, 0.80, 0.0]
+      fade.keyTimes = [0.0, 0.58, 1.0]
+      fade.duration = dur
+      fade.fillMode = .both
+      fade.isRemovedOnCompletion = false
+
+      absLayer.add(slide, forKey: "snowEntSlide")
+      absLayer.add(squish, forKey: "snowEntSquish")
+      absLayer.add(fade, forKey: "snowEntFade")
+      CATransaction.commit()
+
+      survivor.applyLayout(animated: true)
+      survivor.playMergeJiggle(strong: absorbed.volume >= 2.0)
+      current = survivor
     }
 
-    let path = UIBezierPath()
-    path.move(to: CGPoint(x: range.leftX, y: 0.9))
-    path.addLine(to: pts[0])
-    for i in 1..<(pts.count - 1) {
-      let mid = CGPoint(
-        x: (pts[i].x + pts[i + 1].x) * 0.5,
-        y: (pts[i].y + pts[i + 1].y) * 0.5
-      )
-      path.addQuadCurve(to: mid, controlPoint: pts[i])
-    }
-    path.addLine(to: pts[pts.count - 1])
-    path.addLine(to: CGPoint(x: range.rightX, y: 0.9))
-    path.close()
-    return path.cgPath
+    return current
   }
 
-  private func rebuildSnowPath(animated: Bool) {
-    let maxVal = snowBins.max() ?? 0
-    if maxVal < 0.05 || bounds.width <= 48 {
+  /// Keeps heavy top-edge snowdrifts dynamic and alive via subtle wind-blown spindrift wisps
+  /// lifting off tall crests — snow NEVER slides along the left/right edges or hangs underneath!
+  private func stepTopSnowEquilibrium(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
+    guard !snowEntities.isEmpty else { return }
+    let windMag = abs(windLat)
+    for se in snowEntities {
+      guard se.volume >= 15.5 else { continue }
+      se.shedAge += CFTimeInterval(dt) * (0.65 + Double(eff) * 0.60 + Double(windMag) * 0.70)
+      if se.shedAge >= 4.2 && snowShedCooldown <= 0 {
+        se.shedAge = 0
+        snowShedCooldown = Double.random(in: 1.6...3.4) / (0.7 + Double(eff) * 0.6)
+        let shedVol = CGFloat.random(in: 1.4...2.6)
+        se.volume = max(12.0, se.volume - shedVol)
+        se.applyLayout(animated: true)
+        se.playMergeJiggle(strong: false)
+
+        let crestY = -se.layerSize.height * 0.65
+        spawnWindSpindriftPuff(
+          from: CGPoint(x: se.x + CGFloat.random(in: -se.visualHalfWidth * 0.4...se.visualHalfWidth * 0.4), y: crestY),
+          windLat: windLat
+        )
+      }
+    }
+  }
+
+  private func spawnWindSpindriftPuff(from origin: CGPoint, windLat: CGFloat) {
+    let dir: CGFloat = abs(windLat) > 0.08 ? (windLat >= 0 ? 1.0 : -1.0) : (Bool.random() ? 1.0 : -1.0)
+    let count = Int.random(in: 2...4)
+    for _ in 0..<count {
+      let puff = CALayer()
+      let sz = CGFloat.random(in: 3.0...5.5)
+      puff.contents = Self.fallingSnowSmallSprite
+      puff.bounds = CGRect(x: 0, y: 0, width: sz, height: sz)
+      puff.position = origin
+      puff.opacity = 0.0
+      cardFXLayer.addSublayer(puff)
+
+      let dx = dir * CGFloat.random(in: 18...44) * (0.6 + abs(windLat) * 0.8)
+      let dy = CGFloat.random(in: -14...4)
+      let endPt = CGPoint(x: origin.x + dx, y: origin.y + dy)
+      let ctrlPt = CGPoint(x: origin.x + dx * 0.48, y: origin.y - CGFloat.random(in: 8...18))
+      let dur = Double.random(in: 0.55...0.95)
+
+      let path = UIBezierPath()
+      path.move(to: origin)
+      path.addQuadCurve(to: endPt, controlPoint: ctrlPt)
+
       CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      cardSnowCapLayer.removeAnimation(forKey: "snowMorph")
-      cardSnowCapLayer.path = nil
+      CATransaction.setCompletionBlock { [weak puff] in
+        puff?.removeFromSuperlayer()
+      }
+      let pos = CAKeyframeAnimation(keyPath: "position")
+      pos.path = path.cgPath
+      pos.duration = dur
+      pos.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      pos.fillMode = .both
+      pos.isRemovedOnCompletion = false
+
+      let op = CAKeyframeAnimation(keyPath: "opacity")
+      op.values = [0.80, 0.55, 0.0]
+      op.keyTimes = [0.0, 0.45, 1.0]
+      op.duration = dur
+      op.fillMode = .both
+      op.isRemovedOnCompletion = false
+
+      puff.add(pos, forKey: "spindriftPos")
+      puff.add(op, forKey: "spindriftFade")
       CATransaction.commit()
-      return
     }
-
-    guard let newPath = makeSnowPath(heights: snowBins) else { return }
-
-    if animated {
-      let fromPath: CGPath?
-      if let pres = cardSnowCapLayer.presentation()?.path {
-        fromPath = pres
-      } else if let cur = cardSnowCapLayer.path {
-        fromPath = cur
-      } else {
-        fromPath = makeSnowPath(heights: Array(repeating: 0, count: Self.snowBinCount))
-      }
-
-      if let startPath = fromPath {
-        let anim = CABasicAnimation(keyPath: "path")
-        anim.fromValue = startPath
-        anim.toValue = newPath
-        anim.duration = 0.24
-        anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        cardSnowCapLayer.add(anim, forKey: "snowMorph")
-      }
-    }
-
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    cardSnowCapLayer.path = newPath
-    CATransaction.commit()
   }
 
   // MARK: - Wind-Tilted Cascade Fall, Gap Occlusion & Card-to-Card Handoff
@@ -2529,14 +2804,13 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
-  /// Receives a cascading water drop (small droplet OR heavy gocciolona) or snow clump from
+  /// Receives a cascading water drop (small droplet OR heavy gocciolona) or snow puff from
   /// an upper card onto this card's top border, applying the exact same border physics!
   func receiveDrop(localX: CGFloat, volume: CGFloat, isSnow: Bool) {
     guard isCardEdge, bounds.width > 48, window != nil, !isExternallyPaused else { return }
     if isSnow {
       guard targetKind == "snow" else { return }
-      spawnMicroSplash(at: CGPoint(x: localX, y: 0.2), intensity: 1.05, isSnow: true)
-      depositSnow(at: localX, amount: volume, animate: true)
+      landTopSnow(at: localX, volume: volume)
     } else {
       guard targetKind == "rain" || targetKind == "storm" else { return }
       landTopDrop(at: localX, volume: volume, fromCascade: true)
@@ -2565,13 +2839,13 @@ public final class WeatherSkyMetalView: ExpoView {
     twilightGradient.opacity = 0
     layer.addSublayer(twilightGradient)
 
-    // 3. Celestial glow (Sun / Moon)
+    // 3. Solar glow (Day / Twilight)
     celestialLayer.contents = Self.haloSprite
     celestialLayer.contentsGravity = .resizeAspect
     celestialLayer.opacity = 0
     layer.addSublayer(celestialLayer)
 
-    // 4. Twinkling starfield emitter
+    // 4. Twinkling starfield emitter (behind the Moon so stars never shine through the lunar disc)
     starsEmitter.emitterShape = .rectangle
     starsEmitter.emitterMode = .surface
     starsEmitter.renderMode = .unordered
@@ -2590,7 +2864,17 @@ public final class WeatherSkyMetalView: ExpoView {
     starsEmitter.emitterCells = [starCell]
     layer.addSublayer(starsEmitter)
 
-    // 5. Soft drifting clouds emitter
+    // 4b. Photorealistic Night Moon + soft silvery atmospheric corona (above stars, behind clouds!)
+    moonGlowLayer.contents = Self.moonHaloSprite
+    moonGlowLayer.contentsGravity = .resizeAspect
+    moonGlowLayer.opacity = 0
+    layer.addSublayer(moonGlowLayer)
+
+    moonLayer.contentsGravity = .resizeAspect
+    moonLayer.opacity = 0
+    layer.addSublayer(moonLayer)
+
+    // 5. Soft drifting clouds emitter (drifts naturally in front of the Moon!)
     cloudsEmitter.emitterShape = .rectangle
     cloudsEmitter.emitterMode = .surface
     cloudsEmitter.renderMode = .unordered
@@ -2647,15 +2931,15 @@ public final class WeatherSkyMetalView: ExpoView {
     ]
     layer.addSublayer(rainEmitter)
 
-    // 9. 3-plane active snow emitter (drifted by real UI windX)
+    // 9. 3-plane active snow emitter (fine grains -> crystalline flakes -> big fluffy clumps, drifted by windX)
     snowEmitter.emitterShape = .line
     snowEmitter.emitterMode = .outline
     snowEmitter.renderMode = .unordered
     snowEmitter.birthRate = 0
     snowEmitter.emitterCells = [
-      makeSnowCell(name: "s0", birthRate: 16, velocity: 46, scale: 0.15, alpha: 0.42),
-      makeSnowCell(name: "s1", birthRate: 12, velocity: 68, scale: 0.24, alpha: 0.70),
-      makeSnowCell(name: "s2", birthRate: 8,  velocity: 92, scale: 0.34, alpha: 0.88),
+      makeSnowCell(name: "s0", contents: Self.fallingSnowSmallSprite,  birthRate: 18, velocity: 46, scale: 0.085, alpha: 0.48, spin: 0.4),
+      makeSnowCell(name: "s1", contents: Self.fallingSnowMediumSprite, birthRate: 13, velocity: 70, scale: 0.095, alpha: 0.74, spin: 0.8),
+      makeSnowCell(name: "s2", contents: Self.fallingSnowHeavySprite,  birthRate: 7,  velocity: 98, scale: 0.125, alpha: 0.90, spin: 0.5),
     ]
     layer.addSublayer(snowEmitter)
 
@@ -2669,18 +2953,7 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
     layer.addSublayer(vignetteLayer)
 
-    // 11. Card-border layers (active ONLY when isCardEdge == true)
-    cardSnowCapLayer.fillColor = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.94).cgColor
-    cardSnowCapLayer.strokeColor = UIColor(white: 1.0, alpha: 0.45).cgColor
-    cardSnowCapLayer.lineWidth = 0.5
-    cardSnowCapLayer.shadowColor = UIColor(red: 0.08, green: 0.16, blue: 0.28, alpha: 0.48).cgColor
-    cardSnowCapLayer.shadowOffset = CGSize(width: 0, height: 1.5)
-    cardSnowCapLayer.shadowRadius = 2.6
-    cardSnowCapLayer.shadowOpacity = 1.0
-    cardSnowCapLayer.opacity = 0
-    cardSnowCapLayer.isHidden = true
-    layer.addSublayer(cardSnowCapLayer)
-
+    // 11. Card-border layer (active ONLY when isCardEdge == true)
     cardFXLayer.masksToBounds = false
     cardFXLayer.isHidden = true
     layer.addSublayer(cardFXLayer)
@@ -2713,27 +2986,31 @@ public final class WeatherSkyMetalView: ExpoView {
 
   private func makeSnowCell(
     name: String,
+    contents: CGImage?,
     birthRate: Float,
     velocity: CGFloat,
     scale: CGFloat,
-    alpha: CGFloat
+    alpha: CGFloat,
+    spin: CGFloat
   ) -> CAEmitterCell {
     let cell = CAEmitterCell()
     cell.name = name
-    cell.contents = Self.snowSprite
+    cell.contents = contents ?? Self.snowSprite
     cell.birthRate = birthRate
     cell.lifetime = 24.0
     cell.lifetimeRange = 4.0
     cell.velocity = velocity
     cell.velocityRange = velocity * 0.22
     cell.xAcceleration = 0
-    cell.yAcceleration = 3.0
+    cell.yAcceleration = 3.5
     cell.emissionLongitude = .pi
     cell.emissionRange = 0.24
     cell.scale = scale
-    cell.scaleRange = scale * 0.25
+    cell.scaleRange = scale * 0.28
+    cell.spin = 0
+    cell.spinRange = spin
     cell.alphaRange = 0.18
-    cell.color = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: alpha).cgColor
+    cell.color = UIColor(red: 0.96, green: 0.99, blue: 1.0, alpha: alpha).cgColor
     return cell
   }
 
@@ -2795,6 +3072,8 @@ public final class WeatherSkyMetalView: ExpoView {
     skyGradient.isHidden = hideSky
     twilightGradient.isHidden = hideSky
     celestialLayer.isHidden = hideSky
+    moonGlowLayer.isHidden = hideSky
+    moonLayer.isHidden = hideSky
     starsEmitter.isHidden = hideSky
     cloudsEmitter.isHidden = hideSky
     fogEmitter.isHidden = hideSky
@@ -2804,7 +3083,6 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.isHidden = hideSky
 
     let hideCard = !isCardEdge
-    cardSnowCapLayer.isHidden = hideCard
     cardFXLayer.isHidden = hideCard
 
     let t = max(0.0, min(1.0, targetIntensity))
@@ -2816,9 +3094,6 @@ public final class WeatherSkyMetalView: ExpoView {
       rainEmitter.birthRate = 0
       snowEmitter.birthRate = 0
 
-      let isSnow = (targetKind == "snow")
-      cardSnowCapLayer.opacity = isSnow ? 1.0 : 0.0
-
       CATransaction.commit()
       lightningLayer.removeAnimation(forKey: "stormFlash")
       lightningLayer.opacity = 0
@@ -2826,16 +3101,39 @@ public final class WeatherSkyMetalView: ExpoView {
       return
     }
 
-    cardSnowCapLayer.opacity = 0
-
     skyGradient.colors = palette(for: targetKind, day: targetDayAmount)
     twilightGradient.opacity = Float(targetTwilightAmount * 0.75)
 
     let isClearish = (targetKind == "clear" || targetKind == "partlyCloudy")
     let isNight = targetDayAmount < 0.55
 
-    celestialLayer.opacity = isClearish ? (targetKind == "clear" ? 0.85 : 0.45) : 0.0
+    // Solar glow appears during day/twilight; at night the dedicated photorealistic Moon takes over!
+    let dayGlowFactor = max(0.0, min(1.0, (targetDayAmount - 0.15) / 0.85))
+    let clearGlow: CGFloat = targetKind == "clear" ? 0.85 : 0.45
+    celestialLayer.opacity = isClearish ? Float(clearGlow * dayGlowFactor) : 0.0
     starsEmitter.birthRate = (isClearish && isNight) ? Float(max(0.0, 1.0 - targetDayAmount * 1.6)) : 0.0
+
+    // Photorealistic Moon with real astronomical phase & atmospheric cloud veiling
+    let nightAmount = max(0.0, min(1.0, (0.60 - targetDayAmount) / 0.50))
+    let moonSkyVis: CGFloat
+    switch targetKind {
+    case "clear":        moonSkyVis = 1.00
+    case "partlyCloudy": moonSkyVis = 0.74
+    case "cloudy":       moonSkyVis = 0.24
+    case "snow":         moonSkyVis = 0.14
+    default:             moonSkyVis = 0.0
+    }
+    let moonAlpha = nightAmount * moonSkyVis
+    if moonAlpha > 0.01 {
+      let bucket = ((Int(round(targetMoonPhase * 24.0)) % 24) + 24) % 24
+      if bucket != renderedMoonPhaseBucket || moonLayer.contents == nil {
+        renderedMoonPhaseBucket = bucket
+        moonLayer.contents = Self.moonSprite(forPhase: targetMoonPhase)
+      }
+    }
+    let lunarIllum = 0.5 * (1.0 - cos(Double(targetMoonPhase) * 2.0 * Double.pi))
+    moonLayer.opacity = Float(moonAlpha * 0.96)
+    moonGlowLayer.opacity = Float(moonAlpha * CGFloat(0.42 + 0.58 * lunarIllum))
 
     switch targetKind {
     case "partlyCloudy": cloudsEmitter.birthRate = 0.7
@@ -2859,10 +3157,11 @@ public final class WeatherSkyMetalView: ExpoView {
     }
 
     if targetKind == "snow" {
-      let snowPow = CGFloat(pow(Double(t), 1.30))
-      snowEmitter.birthRate = Float(0.04 + snowPow * 1.90)
-      snowEmitter.velocity = Float(0.66 + t * 0.54)
-      snowEmitter.scale = Float(0.72 + t * 0.42)
+      // Expressive snowfall intensity scaling: sparse gentle flurries -> heavy fast big-flake squalls!
+      let snowPow = CGFloat(pow(Double(t), 1.32))
+      snowEmitter.birthRate = Float(0.05 + snowPow * 2.15)
+      snowEmitter.velocity = Float(0.58 + t * 0.76)
+      snowEmitter.scale = Float(0.64 + t * 0.62)
     } else {
       snowEmitter.birthRate = 0.0
     }
@@ -3468,9 +3767,560 @@ public final class WeatherSkyMetalView: ExpoView {
     )
   }
 
-  // MARK: - General Particle Sprites
+  // MARK: - Photorealistic 3D Procedural Moon Pipeline
 
-  private static func makeRadialSprite(size: Int, innerAlpha: CGFloat, falloffPower: CGFloat) -> CGImage? {
+  private struct LunarMare {
+    let cx: Double
+    let cy: Double
+    let rx: Double
+    let ry: Double
+    let depth: Double
+    let angle: Double
+  }
+
+  private struct LunarCrater {
+    let cx: Double
+    let cy: Double
+    let radius: Double
+    let depth: Double
+    let brightEjecta: Double
+  }
+
+  private static func currentAstronomicalMoonPhase() -> CGFloat {
+    let synodicMonthSec: Double = 29.530588853 * 86400.0
+    let refNewMoonSec: Double = 947182440.0 // 2000-01-06 18:14:00 UTC
+    let nowSec = Date().timeIntervalSince1970
+    let cycles = (nowSec - refNewMoonSec) / synodicMonthSec
+    let phase = ((cycles.truncatingRemainder(dividingBy: 1.0)) + 1.0).truncatingRemainder(dividingBy: 1.0)
+    return CGFloat(phase)
+  }
+
+  private static func moonSprite(forPhase phase: CGFloat) -> CGImage? {
+    let bucket = ((Int(round(phase * 24.0)) % 24) + 24) % 24
+    if let cached = moonSpriteCache[bucket] {
+      return cached
+    }
+    let quantized = CGFloat(bucket) / 24.0
+    if let img = renderPhotorealisticMoon(size: 256, phase: quantized) {
+      moonSpriteCache[bucket] = img
+      return img
+    }
+    return nil
+  }
+
+  private static func lunarHash2D(_ ix: Int, _ iy: Int) -> Double {
+    var n = ix &* 374761393 &+ iy &* 668265263
+    n = (n ^ (n >> 13)) &* 1274126177
+    return Double((n ^ (n >> 16)) & 0x7fffffff) / 2147483647.0
+  }
+
+  private static func lunarValueNoise(_ x: Double, _ y: Double) -> Double {
+    let ix = Int(floor(x))
+    let iy = Int(floor(y))
+    let fx = x - Double(ix)
+    let fy = y - Double(iy)
+    let ux = fx * fx * (3.0 - 2.0 * fx)
+    let uy = fy * fy * (3.0 - 2.0 * fy)
+    let a = lunarHash2D(ix, iy)
+    let b = lunarHash2D(ix + 1, iy)
+    let c = lunarHash2D(ix, iy + 1)
+    let d = lunarHash2D(ix + 1, iy + 1)
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
+  }
+
+  private static func lunarFbm(_ x: Double, _ y: Double) -> Double {
+    var val = 0.0
+    var amp = 0.52
+    var fx = x
+    var fy = y
+    for _ in 0..<4 {
+      val += amp * lunarValueNoise(fx, fy)
+      fx = fx * 2.07 + 13.7
+      fy = fy * 2.07 - 9.3
+      amp *= 0.48
+    }
+    return val
+  }
+
+  /// Renders a Retina 256x256 3D normal-mapped lunar globe with realistic near-side maria basins,
+  /// relief-shaded impact craters + Tycho ejecta rays, dusty Lommel-Seeliger phase illumination,
+  /// soft terminator shadows, and subtle blue Earthshine on the unlit hemisphere.
+  private static func renderPhotorealisticMoon(size: Int, phase: CGFloat) -> CGImage? {
+    let phi = Double(phase) * 2.0 * Double.pi
+    let rawLx = sin(phi)
+    let rawLy = 0.14
+    let rawLz = -cos(phi)
+    let lLen = sqrt(rawLx * rawLx + rawLy * rawLy + rawLz * rawLz)
+    let lx = rawLx / lLen
+    let ly = rawLy / lLen
+    let lz = rawLz / lLen
+
+    // Authentic near-side lunar maria (north = +y, east/right = +x)
+    let maria: [LunarMare] = [
+      LunarMare(cx: -0.26, cy:  0.34, rx: 0.34, ry: 0.30, depth: 0.36, angle: -0.20), // Mare Imbrium
+      LunarMare(cx:  0.22, cy:  0.36, rx: 0.22, ry: 0.21, depth: 0.34, angle:  0.15), // Mare Serenitatis
+      LunarMare(cx:  0.36, cy:  0.10, rx: 0.26, ry: 0.20, depth: 0.38, angle: -0.35), // Mare Tranquillitatis
+      LunarMare(cx:  0.54, cy: -0.06, rx: 0.18, ry: 0.20, depth: 0.30, angle:  0.10), // Mare Foecunditatis
+      LunarMare(cx:  0.65, cy:  0.25, rx: 0.11, ry: 0.14, depth: 0.40, angle:  0.08), // Mare Crisium
+      LunarMare(cx: -0.54, cy:  0.06, rx: 0.30, ry: 0.42, depth: 0.32, angle:  0.18), // Oceanus Procellarum
+      LunarMare(cx: -0.22, cy: -0.28, rx: 0.24, ry: 0.18, depth: 0.28, angle: -0.22), // Mare Nubium
+      LunarMare(cx: -0.44, cy: -0.30, rx: 0.14, ry: 0.14, depth: 0.29, angle:  0.00), // Mare Humorum
+      LunarMare(cx:  0.02, cy:  0.66, rx: 0.38, ry: 0.10, depth: 0.24, angle:  0.05), // Mare Frigoris
+    ]
+
+    // Notable lunar impact craters with subtle 3D rim relief and bright ray systems
+    let craters: [LunarCrater] = [
+      LunarCrater(cx: -0.14, cy: -0.64, radius: 0.085, depth: 0.72, brightEjecta: 0.34), // Tycho
+      LunarCrater(cx: -0.32, cy:  0.14, radius: 0.075, depth: 0.65, brightEjecta: 0.26), // Copernicus
+      LunarCrater(cx: -0.56, cy:  0.12, radius: 0.052, depth: 0.55, brightEjecta: 0.20), // Kepler
+      LunarCrater(cx: -0.58, cy:  0.34, radius: 0.044, depth: 0.50, brightEjecta: 0.24), // Aristarchus
+      LunarCrater(cx: -0.10, cy:  0.58, radius: 0.055, depth: 0.58, brightEjecta: 0.00), // Plato
+      LunarCrater(cx:  0.16, cy: -0.52, radius: 0.070, depth: 0.52, brightEjecta: 0.10), // Maurolycus
+      LunarCrater(cx: -0.20, cy: -0.78, radius: 0.092, depth: 0.56, brightEjecta: 0.06), // Clavius
+      LunarCrater(cx:  0.42, cy: -0.34, radius: 0.058, depth: 0.48, brightEjecta: 0.12), // Petavius
+      LunarCrater(cx:  0.04, cy: -0.12, radius: 0.060, depth: 0.44, brightEjecta: 0.08), // Ptolemaeus
+      LunarCrater(cx:  0.26, cy:  0.54, radius: 0.046, depth: 0.44, brightEjecta: 0.06), // Aristoteles
+      LunarCrater(cx: -0.02, cy:  0.22, radius: 0.042, depth: 0.42, brightEjecta: 0.08), // Archimedes
+      LunarCrater(cx:  0.60, cy: -0.26, radius: 0.050, depth: 0.46, brightEjecta: 0.10), // Langrenus
+    ]
+
+    let bytesPerRow = size * 4
+    var pixels = [UInt8](repeating: 0, count: size * bytesPerRow)
+    let invHalf = 2.0 / Double(size)
+    let discScale = 1.0 / 0.94 // leave a crisp 3% AA margin around the lunar limb
+
+    for py in 0..<size {
+      let sy = (1.0 - (Double(py) + 0.5) * invHalf) * discScale
+      for px in 0..<size {
+        let sx = ((Double(px) + 0.5) * invHalf - 1.0) * discScale
+        let r2 = sx * sx + sy * sy
+        if r2 >= 1.04 { continue }
+
+        let r = sqrt(r2)
+        // Smooth anti-aliased limb edge
+        let edgeAlpha: Double
+        if r <= 0.985 {
+          edgeAlpha = 1.0
+        } else if r >= 1.012 {
+          continue
+        } else {
+          let t = (1.012 - r) / (1.012 - 0.985)
+          edgeAlpha = t * t * (3.0 - 2.0 * t)
+        }
+
+        let nz = sqrt(max(0.0, 1.0 - min(0.999, r2)))
+        let nx = sx
+        let ny = sy
+
+        // 1. Multi-scale lunar regolith fBm texture
+        let warpX = (lunarFbm(nx * 2.4 + 4.1, ny * 2.4 - 2.3) - 0.5) * 0.14
+        let warpY = (lunarFbm(nx * 2.4 - 7.3, ny * 2.4 + 5.7) - 0.5) * 0.14
+        let macroNoise = lunarFbm(nx * 3.8 + warpX * 4.0, ny * 3.8 + warpY * 4.0)
+        let detailNoise = lunarFbm(nx * 14.0 + 11.2, ny * 14.0 - 6.4)
+
+        var albedo = 0.78 + (macroNoise - 0.5) * 0.14 + (detailNoise - 0.5) * 0.11
+
+        // 2. Dark basalt maria basins
+        var mareMask = 0.0
+        for m in maria {
+          let dx = (nx + warpX) - m.cx
+          let dy = (ny + warpY) - m.cy
+          let ca = cos(m.angle)
+          let sa = sin(m.angle)
+          let rx = (dx * ca - dy * sa) / m.rx
+          let ry = (dx * sa + dy * ca) / m.ry
+          let d2 = rx * rx + ry * ry
+          if d2 < 1.35 {
+            let fall = max(0.0, 1.0 - d2 / 1.35)
+            mareMask = max(mareMask, fall * fall * m.depth)
+          }
+        }
+        albedo -= mareMask * (0.78 + 0.35 * macroNoise)
+
+        // 3. Craters: normal-map rim relief + bowl darkening + bright ejecta halo
+        var dnx = (detailNoise - 0.5) * 0.10
+        var dny = (macroNoise - 0.5) * 0.08
+        for c in craters {
+          let dx = nx - c.cx
+          let dy = ny - c.cy
+          let d = sqrt(dx * dx + dy * dy)
+          if d < c.radius * 3.4 {
+            let rn = d / c.radius
+            if rn < 1.0 {
+              // Concave crater bowl + raised inner rim
+              let slope = rn * (1.0 - rn) * 2.2 * c.depth
+              let invD = 1.0 / max(0.0001, d)
+              dnx -= (dx * invD) * slope
+              dny -= (dy * invD) * slope
+              albedo -= (1.0 - rn * rn) * 0.065 * c.depth
+            } else if rn < 1.35 {
+              // Outer crater rim bevel
+              let rimT = (1.35 - rn) / 0.35
+              let invD = 1.0 / max(0.0001, d)
+              dnx += (dx * invD) * rimT * 0.32 * c.depth
+              dny += (dy * invD) * rimT * 0.32 * c.depth
+              albedo += rimT * 0.075 * c.depth
+            }
+            if c.brightEjecta > 0.0 {
+              let angle = atan2(dy, dx)
+              let rays = 0.55 + 0.45 * sin(angle * 7.0 + c.cx * 12.0) * cos(angle * 5.0 - c.cy * 9.0)
+              let halo = max(0.0, 1.0 - rn / 3.4)
+              albedo += halo * halo * rays * c.brightEjecta * 0.42
+            }
+          }
+        }
+        albedo = max(0.28, min(0.98, albedo))
+
+        // 4. Perturbed 3D surface normal
+        let pnx = nx + dnx
+        let pny = ny + dny
+        let pnz = nz
+        let pnLen = sqrt(pnx * pnx + pny * pny + pnz * pnz)
+        let dotL = (pnx * lx + pny * ly + pnz * lz) / pnLen
+
+        // Smooth terminator rolloff + authentic dusty Lommel-Seeliger lunar reflectance
+        let litRaw = max(0.0, dotL)
+        let terminatorSoft = max(0.0, min(1.0, (dotL + 0.055) / 0.13))
+        let lommel = litRaw / (litRaw + nz * 0.42 + 0.08)
+        let sunlit = pow(lommel, 0.72) * terminatorSoft * (0.86 + 0.14 * pow(nz, 0.35))
+
+        // Subtle cool-blue Earthshine on the unlit hemisphere + delicate backlit limb near New Moon
+        let limbRim = pow(max(0.0, 1.0 - nz), 3.0)
+        let earthshine = (0.11 + 0.03 * (1.0 - mareMask)) * (0.72 + 0.28 * nz)
+        let newMoonRim = max(0.0, -lz - 0.55) * limbRim * 0.38
+
+        // Warm creamy-silver sunlit regolith + cool slate-blue Earthshine shadow
+        let sunR = albedo * sunlit * 1.04
+        let sunG = albedo * sunlit * 1.01
+        let sunB = albedo * sunlit * 0.94
+
+        let shadeFactor = max(0.0, 1.0 - sunlit * 1.25)
+        let esR = albedo * earthshine * 0.62 * shadeFactor + newMoonRim * 0.78
+        let esG = albedo * earthshine * 0.78 * shadeFactor + newMoonRim * 0.88
+        let esB = albedo * earthshine * 1.08 * shadeFactor + newMoonRim * 1.00
+
+        let outR = min(1.0, sunR + esR)
+        let outG = min(1.0, sunG + esG)
+        let outB = min(1.0, sunB + esB)
+
+        let idx = py * bytesPerRow + px * 4
+        pixels[idx + 0] = UInt8(max(0.0, min(255.0, outR * edgeAlpha * 255.0)))
+        pixels[idx + 1] = UInt8(max(0.0, min(255.0, outG * edgeAlpha * 255.0)))
+        pixels[idx + 2] = UInt8(max(0.0, min(255.0, outB * edgeAlpha * 255.0)))
+        pixels[idx + 3] = UInt8(max(0.0, min(255.0, edgeAlpha * 255.0)))
+      }
+    }
+
+    let data = Data(pixels)
+    guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+    return CGImage(
+      width: size,
+      height: size,
+      bitsPerComponent: 8,
+      bitsPerPixel: 32,
+      bytesPerRow: bytesPerRow,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider,
+      decode: nil,
+      shouldInterpolate: true,
+      intent: .defaultIntent
+    )
+  }
+
+  // MARK: - Unified Photorealistic 3D Fluffy Snow Sprite Pipeline
+
+  private enum SnowTopStyle { case micro, small, medium, drift, bank }
+
+  private struct SnowSparkle {
+    let x: CGFloat
+    let y: CGFloat
+    let r: CGFloat
+    let alpha: CGFloat
+  }
+
+  /// Renders ONE seamless 3D volumetric snow puff or coalesced snowdrift resting on a glass rim:
+  /// soft cool ambient contact shadow, pure snowy white sunlit crest -> icy glacial-blue shaded
+  /// underside lip, soft powdery top highlight puffs, micro ice-crystal sparkles, and velvety rim.
+  private static func renderFluffySnowSprite(
+    width: Int,
+    height: Int,
+    path: CGPath,
+    crestPuffs: [SpecGlint],
+    sparkles: [SnowSparkle]
+  ) -> CGImage? {
+    let w = CGFloat(width)
+    let h = CGFloat(height)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+      data: nil,
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: width * 4,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    let bbox = path.boundingBoxOfPath
+
+    // 1. Soft cool dark-blue contact shadow anchoring the snow on the frosted glass top lip
+    ctx.saveGState()
+    ctx.setShadow(
+      offset: CGSize(width: 0, height: -max(1.2, h * 0.03)),
+      blur: max(3.2, min(w, h) * 0.08),
+      color: UIColor(red: 0.04, green: 0.10, blue: 0.22, alpha: 0.44).cgColor
+    )
+    ctx.addPath(path)
+    ctx.setFillColor(UIColor(red: 0.80, green: 0.89, blue: 0.98, alpha: 0.88).cgColor)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    // 2. Clip to the unified snow mound silhouette
+    ctx.saveGState()
+    ctx.addPath(path)
+    ctx.clip()
+
+    // 3. 3D Volumetric snow shading: pure bright white crest -> powdery ice -> cool glacial underside AO
+    if let snowGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 0.98).cgColor,
+        UIColor(red: 0.94, green: 0.97, blue: 1.00, alpha: 0.97).cgColor,
+        UIColor(red: 0.80, green: 0.89, blue: 0.97, alpha: 0.95).cgColor,
+        UIColor(red: 0.65, green: 0.77, blue: 0.90, alpha: 0.93).cgColor,
+      ] as CFArray,
+      locations: [0.0, 0.44, 0.78, 1.0]
+    ) {
+      ctx.drawLinearGradient(
+        snowGrad,
+        start: CGPoint(x: bbox.midX, y: bbox.maxY),
+        end: CGPoint(x: bbox.midX, y: bbox.minY),
+        options: []
+      )
+    }
+
+    // 4. Soft sunlit powdery crest puffs giving pillowy 3D fullness
+    for p in crestPuffs {
+      if let puffGrad = CGGradient(
+        colorsSpace: colorSpace,
+        colors: [
+          UIColor(white: 1.0, alpha: p.alpha).cgColor,
+          UIColor(red: 0.96, green: 0.99, blue: 1.0, alpha: p.alpha * 0.40).cgColor,
+          UIColor(white: 1.0, alpha: 0.0).cgColor,
+        ] as CFArray,
+        locations: [0.0, 0.55, 1.0]
+      ) {
+        ctx.saveGState()
+        ctx.translateBy(x: p.x, y: p.y)
+        ctx.scaleBy(x: max(1.0, p.rx), y: max(1.0, p.ry))
+        ctx.drawRadialGradient(
+          puffGrad,
+          startCenter: .zero,
+          startRadius: 0,
+          endCenter: .zero,
+          endRadius: 1.0,
+          options: []
+        )
+        ctx.restoreGState()
+      }
+    }
+
+    // 5. Crisp micro ice-crystal sparkles glinting on the snow surface
+    for sp in sparkles {
+      ctx.setFillColor(UIColor(white: 1.0, alpha: sp.alpha).cgColor)
+      let r = max(0.8, sp.r)
+      ctx.fillEllipse(in: CGRect(x: sp.x - r, y: sp.y - r, width: r * 2.0, height: r * 2.0))
+    }
+
+    ctx.restoreGState()
+
+    // 6. Soft velvety frosted edge glow
+    ctx.addPath(path)
+    ctx.setStrokeColor(UIColor(red: 0.96, green: 0.99, blue: 1.0, alpha: 0.48).cgColor)
+    ctx.setLineWidth(max(1.0, min(w, h) * 0.018))
+    ctx.strokePath()
+
+    return ctx.makeImage()
+  }
+
+  /// Generates ONE continuous seamless snow puff or organic coalesced snowdrift resting on the top rim.
+  private static func makeTopSnowSprite(width: Int, height: Int, style: SnowTopStyle, flipX: Bool) -> CGImage? {
+    let w = CGFloat(width)
+    let h = CGFloat(height)
+    let padX = w * 0.08
+    let baseY = h * 0.12
+    let spanW = w - padX * 2.0
+    let maxH = h * 0.76
+
+    func px(_ u: CGFloat) -> CGFloat {
+      let uu = flipX ? (1.0 - u) : u
+      return padX + uu * spanW
+    }
+    func py(_ v: CGFloat) -> CGFloat {
+      return baseY + v * maxH
+    }
+
+    let path = CGMutablePath()
+    var puffs: [SpecGlint] = []
+    var sparkles: [SnowSparkle] = []
+
+    switch style {
+    case .micro:
+      path.move(to: CGPoint(x: px(0.12), y: py(0.0)))
+      path.addCurve(
+        to: CGPoint(x: px(0.50), y: py(0.92)),
+        control1: CGPoint(x: px(0.00), y: py(0.46)),
+        control2: CGPoint(x: px(0.18), y: py(0.94))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.88), y: py(0.0)),
+        control1: CGPoint(x: px(0.82), y: py(0.94)),
+        control2: CGPoint(x: px(1.00), y: py(0.46))
+      )
+      path.addQuadCurve(to: CGPoint(x: px(0.12), y: py(0.0)), control: CGPoint(x: px(0.50), y: py(-0.04)))
+      path.closeSubpath()
+      puffs = [
+        SpecGlint(x: px(0.42), y: py(0.68), rx: w * 0.24, ry: h * 0.20, alpha: 0.72),
+      ]
+      sparkles = [
+        SnowSparkle(x: px(0.38), y: py(0.70), r: w * 0.028, alpha: 0.92),
+      ]
+
+    case .small:
+      path.move(to: CGPoint(x: px(0.08), y: py(0.0)))
+      path.addCurve(
+        to: CGPoint(x: px(0.44), y: py(0.92)),
+        control1: CGPoint(x: px(-0.01), y: py(0.42)),
+        control2: CGPoint(x: px(0.16), y: py(0.94))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.92), y: py(0.0)),
+        control1: CGPoint(x: px(0.78), y: py(0.90)),
+        control2: CGPoint(x: px(1.01), y: py(0.40))
+      )
+      path.addQuadCurve(to: CGPoint(x: px(0.08), y: py(0.0)), control: CGPoint(x: px(0.50), y: py(-0.03)))
+      path.closeSubpath()
+      puffs = [
+        SpecGlint(x: px(0.38), y: py(0.66), rx: w * 0.24, ry: h * 0.20, alpha: 0.74),
+        SpecGlint(x: px(0.64), y: py(0.56), rx: w * 0.16, ry: h * 0.14, alpha: 0.45),
+      ]
+      sparkles = [
+        SnowSparkle(x: px(0.34), y: py(0.72), r: w * 0.022, alpha: 0.94),
+        SnowSparkle(x: px(0.62), y: py(0.58), r: w * 0.018, alpha: 0.80),
+      ]
+
+    case .medium:
+      // Chunky pillowy snow mound with soft asymmetric peak
+      path.move(to: CGPoint(x: px(0.06), y: py(0.0)))
+      path.addCurve(
+        to: CGPoint(x: px(0.42), y: py(0.94)),
+        control1: CGPoint(x: px(-0.01), y: py(0.46)),
+        control2: CGPoint(x: px(0.16), y: py(0.96))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.94), y: py(0.0)),
+        control1: CGPoint(x: px(0.74), y: py(0.90)),
+        control2: CGPoint(x: px(1.01), y: py(0.42))
+      )
+      path.addQuadCurve(to: CGPoint(x: px(0.06), y: py(0.0)), control: CGPoint(x: px(0.50), y: py(-0.03)))
+      path.closeSubpath()
+      puffs = [
+        SpecGlint(x: px(0.35), y: py(0.68), rx: w * 0.22, ry: h * 0.20, alpha: 0.76),
+        SpecGlint(x: px(0.62), y: py(0.58), rx: w * 0.18, ry: h * 0.16, alpha: 0.56),
+      ]
+      sparkles = [
+        SnowSparkle(x: px(0.31), y: py(0.74), r: w * 0.018, alpha: 0.95),
+        SnowSparkle(x: px(0.54), y: py(0.66), r: w * 0.015, alpha: 0.85),
+        SnowSparkle(x: px(0.72), y: py(0.46), r: w * 0.014, alpha: 0.78),
+      ]
+
+    case .drift:
+      // Organic coalesced twin-crest wind-sculpted snowdrift (ONE continuous entity!)
+      path.move(to: CGPoint(x: px(0.04), y: py(0.0)))
+      path.addCurve(
+        to: CGPoint(x: px(0.33), y: py(0.94)),
+        control1: CGPoint(x: px(-0.01), y: py(0.48)),
+        control2: CGPoint(x: px(0.12), y: py(0.96))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.70), y: py(0.80)),
+        control1: CGPoint(x: px(0.49), y: py(0.90)),
+        control2: CGPoint(x: px(0.58), y: py(0.86))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.96), y: py(0.0)),
+        control1: CGPoint(x: px(0.86), y: py(0.72)),
+        control2: CGPoint(x: px(1.01), y: py(0.38))
+      )
+      path.addQuadCurve(to: CGPoint(x: px(0.04), y: py(0.0)), control: CGPoint(x: px(0.50), y: py(-0.025)))
+      path.closeSubpath()
+      puffs = [
+        SpecGlint(x: px(0.28), y: py(0.68), rx: w * 0.18, ry: h * 0.20, alpha: 0.78),
+        SpecGlint(x: px(0.66), y: py(0.58), rx: w * 0.16, ry: h * 0.17, alpha: 0.66),
+      ]
+      sparkles = [
+        SnowSparkle(x: px(0.24), y: py(0.74), r: w * 0.014, alpha: 0.95),
+        SnowSparkle(x: px(0.46), y: py(0.66), r: w * 0.012, alpha: 0.82),
+        SnowSparkle(x: px(0.68), y: py(0.62), r: w * 0.013, alpha: 0.90),
+        SnowSparkle(x: px(0.82), y: py(0.44), r: w * 0.011, alpha: 0.74),
+      ]
+
+    case .bank:
+      // Lush wide uneven snow pillow with natural undulating wind-drifted height
+      path.move(to: CGPoint(x: px(0.03), y: py(0.0)))
+      path.addCurve(
+        to: CGPoint(x: px(0.26), y: py(0.92)),
+        control1: CGPoint(x: px(-0.01), y: py(0.50)),
+        control2: CGPoint(x: px(0.09), y: py(0.95))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.56), y: py(0.78)),
+        control1: CGPoint(x: px(0.40), y: py(0.88)),
+        control2: CGPoint(x: px(0.46), y: py(0.76))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.79), y: py(0.88)),
+        control1: CGPoint(x: px(0.66), y: py(0.80)),
+        control2: CGPoint(x: px(0.72), y: py(0.90))
+      )
+      path.addCurve(
+        to: CGPoint(x: px(0.97), y: py(0.0)),
+        control1: CGPoint(x: px(0.90), y: py(0.84)),
+        control2: CGPoint(x: px(1.01), y: py(0.44))
+      )
+      path.addQuadCurve(to: CGPoint(x: px(0.03), y: py(0.0)), control: CGPoint(x: px(0.50), y: py(-0.025)))
+      path.closeSubpath()
+      puffs = [
+        SpecGlint(x: px(0.23), y: py(0.66), rx: w * 0.14, ry: h * 0.20, alpha: 0.78),
+        SpecGlint(x: px(0.52), y: py(0.56), rx: w * 0.14, ry: h * 0.16, alpha: 0.58),
+        SpecGlint(x: px(0.77), y: py(0.64), rx: w * 0.14, ry: h * 0.19, alpha: 0.74),
+      ]
+      sparkles = [
+        SnowSparkle(x: px(0.19), y: py(0.72), r: w * 0.011, alpha: 0.94),
+        SnowSparkle(x: px(0.36), y: py(0.64), r: w * 0.010, alpha: 0.82),
+        SnowSparkle(x: px(0.56), y: py(0.58), r: w * 0.010, alpha: 0.80),
+        SnowSparkle(x: px(0.76), y: py(0.68), r: w * 0.011, alpha: 0.92),
+        SnowSparkle(x: px(0.88), y: py(0.46), r: w * 0.009, alpha: 0.76),
+      ]
+    }
+
+    return renderFluffySnowSprite(
+      width: width,
+      height: height,
+      path: path,
+      crestPuffs: puffs,
+      sparkles: sparkles
+    )
+  }
+
+  /// Generates realistic falling snowflakes by mass:
+  /// - `.small`: crisp powdery snow grain with soft glow
+  /// - `.medium`: delicate 6-axis crystalline downy snowflake
+  /// - `.heavy`: irregular multi-lobe heavy wet-snow clump ("chicco grande" / fioccone)
+  private static func makeFallingSnowSprite(size: Int, style: FallingStyle) -> CGImage? {
+    let s = CGFloat(size)
+    let half = s * 0.5
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
       data: nil,
@@ -3482,13 +4332,107 @@ public final class WeatherSkyMetalView: ExpoView {
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { return nil }
 
-    let steps = 8
+    func drawSoftPuff(cx: CGFloat, cy: CGFloat, radius: CGFloat, coreAlpha: CGFloat, blueTint: CGFloat) {
+      guard let grad = CGGradient(
+        colorsSpace: colorSpace,
+        colors: [
+          UIColor(red: 1.0 - blueTint * 0.04, green: 1.0 - blueTint * 0.01, blue: 1.0, alpha: coreAlpha).cgColor,
+          UIColor(red: 0.90, green: 0.95, blue: 1.0, alpha: coreAlpha * 0.55).cgColor,
+          UIColor(red: 0.86, green: 0.93, blue: 1.0, alpha: 0.0).cgColor,
+        ] as CFArray,
+        locations: [0.0, 0.52, 1.0]
+      ) else { return }
+      ctx.drawRadialGradient(
+        grad,
+        startCenter: CGPoint(x: cx, y: cy),
+        startRadius: 0,
+        endCenter: CGPoint(x: cx, y: cy),
+        endRadius: radius,
+        options: []
+      )
+    }
+
+    switch style {
+    case .small:
+      drawSoftPuff(cx: half, cy: half, radius: half * 0.88, coreAlpha: 0.98, blueTint: 0.2)
+      ctx.setFillColor(UIColor(white: 1.0, alpha: 0.96).cgColor)
+      let cr = s * 0.16
+      ctx.fillEllipse(in: CGRect(x: half - cr, y: half - cr, width: cr * 2, height: cr * 2))
+
+    case .medium:
+      // Soft downy core + 6 delicate crystalline branches
+      drawSoftPuff(cx: half, cy: half, radius: half * 0.82, coreAlpha: 0.72, blueTint: 0.4)
+      ctx.setStrokeColor(UIColor(red: 0.96, green: 0.99, blue: 1.0, alpha: 0.94).cgColor)
+      ctx.setLineCap(.round)
+      ctx.setLineWidth(max(1.4, s * 0.055))
+      let armLen = half * 0.74
+      for i in 0..<6 {
+        let ang = CGFloat(i) * (.pi / 3.0)
+        let cosA = cos(ang)
+        let sinA = sin(ang)
+        ctx.move(to: CGPoint(x: half, y: half))
+        ctx.addLine(to: CGPoint(x: half + cosA * armLen, y: half + sinA * armLen))
+        // Subtle twin crystal dendrites along each arm
+        let bx = half + cosA * armLen * 0.58
+        let by = half + sinA * armLen * 0.58
+        let br = armLen * 0.28
+        for sign in [-1.0 as CGFloat, 1.0 as CGFloat] {
+          let ba = ang + sign * 0.62
+          ctx.move(to: CGPoint(x: bx, y: by))
+          ctx.addLine(to: CGPoint(x: bx + cos(ba) * br, y: by + sin(ba) * br))
+        }
+      }
+      ctx.strokePath()
+      drawSoftPuff(cx: half, cy: half, radius: half * 0.34, coreAlpha: 0.98, blueTint: 0.0)
+
+    case .heavy:
+      // Lush irregular multi-lobe heavy wet-snow clump (cluster of fused fluffy flakes!)
+      let lobes: [SpecGlint] = [
+        SpecGlint(x: half,             y: half,             rx: half * 0.54, ry: half * 0.54, alpha: 0.96),
+        SpecGlint(x: half - s * 0.17,  y: half + s * 0.08,  rx: half * 0.42, ry: half * 0.42, alpha: 0.92),
+        SpecGlint(x: half + s * 0.16,  y: half + s * 0.06,  rx: half * 0.44, ry: half * 0.44, alpha: 0.90),
+        SpecGlint(x: half - s * 0.05,  y: half - s * 0.16,  rx: half * 0.40, ry: half * 0.40, alpha: 0.88),
+        SpecGlint(x: half + s * 0.10,  y: half - s * 0.13,  rx: half * 0.34, ry: half * 0.34, alpha: 0.85),
+        SpecGlint(x: half - s * 0.04,  y: half + s * 0.17,  rx: half * 0.36, ry: half * 0.36, alpha: 0.94),
+      ]
+      for lobe in lobes {
+        drawSoftPuff(cx: lobe.x, cy: lobe.y, radius: lobe.rx, coreAlpha: lobe.alpha, blueTint: 0.3)
+      }
+      // Subtle bright icy center highlight
+      drawSoftPuff(cx: half - s * 0.06, cy: half + s * 0.08, radius: half * 0.32, coreAlpha: 0.98, blueTint: 0.0)
+    }
+
+    return ctx.makeImage()
+  }
+
+  // MARK: - General Particle Sprites
+
+  private static func makeTintedRadialSprite(
+    size: Int,
+    r: CGFloat,
+    g: CGFloat,
+    b: CGFloat,
+    innerAlpha: CGFloat,
+    falloffPower: CGFloat
+  ) -> CGImage? {
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+      data: nil,
+      width: size,
+      height: size,
+      bitsPerComponent: 8,
+      bytesPerRow: size * 4,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    let steps = 10
     var colors: [CGColor] = []
     var locations: [CGFloat] = []
     for i in 0...steps {
       let t = CGFloat(i) / CGFloat(steps)
       let a = innerAlpha * pow(max(0, 1.0 - t), falloffPower)
-      colors.append(UIColor(white: 1.0, alpha: a).cgColor)
+      colors.append(UIColor(red: r, green: g, blue: b, alpha: a).cgColor)
       locations.append(t)
     }
 
@@ -3508,6 +4452,17 @@ public final class WeatherSkyMetalView: ExpoView {
       options: []
     )
     return ctx.makeImage()
+  }
+
+  private static func makeRadialSprite(size: Int, innerAlpha: CGFloat, falloffPower: CGFloat) -> CGImage? {
+    return makeTintedRadialSprite(
+      size: size,
+      r: 1.0,
+      g: 1.0,
+      b: 1.0,
+      innerAlpha: innerAlpha,
+      falloffPower: falloffPower
+    )
   }
 
   private static func makeRainStreakSprite(width: Int, height: Int) -> CGImage? {

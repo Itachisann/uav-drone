@@ -22,6 +22,7 @@ export interface WeatherSkyMetalViewProps extends ViewProps {
   kind: 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
   dayAmount: number;
   twilightAmount: number;
+  moonPhase?: number;
   intensity?: number;
   cardEdge?: boolean;
   windX?: number;
