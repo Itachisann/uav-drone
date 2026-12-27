@@ -18,6 +18,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from '@react-navigation/native';
 import type { DailySun } from '@/domain';
 import { getWeatherSkyMetalView } from '../../../modules/wind-metal';
 
@@ -368,6 +369,7 @@ const NativeWeatherSkyMetal = getWeatherSkyMetalView();
 export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
   props: WeatherSkyBackgroundProps
 ) {
+  const isFocused = useIsFocused();
   if (NativeWeatherSkyMetal) {
     const kind = classifyWmo(props.weatherCode);
     const { dayAmount, twilightAmount } = computeSolarBlend(
@@ -382,6 +384,7 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
           kind={kind}
           dayAmount={dayAmount}
           twilightAmount={twilightAmount}
+          paused={!isFocused}
         />
       </View>
     );

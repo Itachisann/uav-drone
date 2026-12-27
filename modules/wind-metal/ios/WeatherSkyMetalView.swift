@@ -75,11 +75,11 @@ static inline float valueNoise(float2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-static inline float fbm4(float2 p) {
+static inline float fbm3(float2 p) {
   float v = 0.0;
-  float amp = 0.52;
+  float amp = 0.54;
   float2x2 rot = float2x2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     v += amp * valueNoise(p);
     p = rot * p * 2.03 + float2(17.1, 31.7);
     amp *= 0.5;
@@ -192,30 +192,26 @@ fragment float4 sky_fragment(
     sky += float3(0.92, 0.96, 1.0) * (s1 + s2) * nightVis * skyFade;
   }
 
-  // 5. Volumetric procedural clouds (2 parallax fBM layers)
+  // 5. Volumetric procedural clouds (fast 3-octave fBM + single detail layer)
   float cloudMaskTotal = 0.0;
   if (u.cloudDensity > 0.02) {
     float2 cUv1 = float2(uv.x * aspect * 1.55 + t * 0.018, uv.y * 2.1);
-    float2 cUv2 = float2(uv.x * aspect * 2.45 + t * 0.010 + 4.3, uv.y * 2.9 + 1.7);
+    float2 cUv2 = float2(uv.x * aspect * 2.55 + t * 0.011 + 4.3, uv.y * 2.9 + 1.7);
 
-    float n1 = fbm4(cUv1);
-    float n2 = fbm4(cUv2);
+    float n1 = fbm3(cUv1);
+    float n2 = valueNoise(cUv2);
 
-    float thresh = mix(0.62, 0.30, u.cloudDensity);
+    float thresh = mix(0.60, 0.28, u.cloudDensity);
     float c1 = smoothstep(thresh, thresh + 0.32, n1);
-    float c2 = smoothstep(thresh + 0.04, thresh + 0.36, n2);
+    float c2 = smoothstep(thresh + 0.04, thresh + 0.38, n2);
 
-    // Clouds concentrate more strongly in the upper 72% of the sky
     float verticalMask = 1.0 - smoothstep(0.45, 0.95, uv.y);
-    float cloudAlpha = clamp((c1 * 0.68 + c2 * 0.45) * verticalMask * (0.35 + u.cloudDensity * 0.65), 0.0, 0.88);
+    float cloudAlpha = clamp((c1 * 0.72 + c2 * 0.36) * verticalMask * (0.35 + u.cloudDensity * 0.65), 0.0, 0.86);
     cloudMaskTotal = cloudAlpha;
 
-    // Realistic cloud shading: brighter sunlit crests, darker undersides for rain/storm
     float3 dayCloudBright = mix(float3(0.96, 0.98, 1.0), float3(0.55, 0.62, 0.72), max(u.rainAmount, u.stormAmount));
     float3 nightCloudBright = mix(float3(0.24, 0.32, 0.46), float3(0.16, 0.21, 0.30), max(u.rainAmount, u.stormAmount));
     float3 cloudBase = mix(nightCloudBright, dayCloudBright, u.dayAmount);
-
-    // Subtle twilight tint on clouds
     cloudBase = mix(cloudBase, float3(0.95, 0.62, 0.48), u.twilightAmount * 0.42);
 
     float crest = smoothstep(0.35, 0.78, n1) * (1.0 - uv.y * 0.45);
@@ -223,10 +219,10 @@ fragment float4 sky_fragment(
     sky = mix(sky, cloudCol, cloudAlpha * 0.72);
   }
 
-  // 6. Velvety drifting fog / mist layers
-  if (u.fogAmount > 0.02) {
+  // 6. Velvety drifting fog / mist layers (only when fog is actually active)
+  if (u.fogAmount > 0.15) {
     float2 fUv = float2(uv.x * aspect * 1.15 + t * 0.012, uv.y * 1.4);
-    float fn = fbm4(fUv);
+    float fn = fbm3(fUv);
     float3 fogCol = mix(float3(0.20, 0.26, 0.32), float3(0.72, 0.78, 0.84), u.dayAmount);
     sky = mix(sky, fogCol, smoothstep(0.28, 0.82, fn) * u.fogAmount * 0.48);
   }
@@ -317,6 +313,8 @@ public final class WeatherSkyMetalView: ExpoView, MTKViewDelegate {
     view.frame = bounds
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.isOpaque = true
+    // Render atmospheric backdrop at 1.25x instead of 3x Retina (~6x fewer GPU pixels & Liquid Glass blur bandwidth)
+    view.contentScaleFactor = 1.25
     view.clearColor = MTLClearColor(red: 0.03, green: 0.05, blue: 0.10, alpha: 1.0)
     view.colorPixelFormat = .bgra8Unorm
     view.framebufferOnly = true
@@ -341,9 +339,8 @@ public final class WeatherSkyMetalView: ExpoView, MTKViewDelegate {
 
   func setKind(_ kind: String) {
     targetKind = kind
-    // Boost to 120fps during active precipitation for silky-smooth rain/snow streaks
-    let highMotion = (kind == "rain" || kind == "storm" || kind == "snow")
-    mtkView.preferredFramesPerSecond = highMotion ? 120 : 60
+    // Keep background at 60fps so Liquid Glass & ScrollView stay locked at 120fps ProMotion
+    mtkView.preferredFramesPerSecond = 60
   }
 
   func setDayAmount(_ value: Double) {
@@ -428,11 +425,11 @@ public final class WeatherSkyMetalView: ExpoView, MTKViewDelegate {
   private func targetWeatherFactors() -> (cloud: Float, fog: Float, rain: Float, snow: Float, storm: Float) {
     switch targetKind {
     case "partlyCloudy": return (0.45, 0.0, 0.0, 0.0, 0.0)
-    case "cloudy":       return (0.85, 0.1, 0.0, 0.0, 0.0)
+    case "cloudy":       return (0.85, 0.0, 0.0, 0.0, 0.0)
     case "fog":          return (0.55, 0.9, 0.0, 0.0, 0.0)
-    case "rain":         return (0.90, 0.15, 0.85, 0.0, 0.0)
-    case "snow":         return (0.82, 0.25, 0.0, 0.92, 0.0)
-    case "storm":        return (1.00, 0.20, 1.00, 0.0, 1.00)
+    case "rain":         return (0.90, 0.0, 0.85, 0.0, 0.0)
+    case "snow":         return (0.82, 0.0, 0.0, 0.92, 0.0)
+    case "storm":        return (1.00, 0.0, 1.00, 0.0, 1.00)
     default:             return (0.05, 0.0, 0.0, 0.0, 0.0)
     }
   }
