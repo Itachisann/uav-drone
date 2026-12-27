@@ -18,8 +18,8 @@ import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
-  WeatherGlassDropsOverlay,
   WeatherSkyBackground,
+  WeatherVisualProvider,
 } from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
@@ -99,6 +99,10 @@ export default function ForecastScreen() {
         sun={currentSun}
       />
 
+      <WeatherVisualProvider
+        weatherCode={activePoint?.weatherCode ?? null}
+        precipitationMm={activePoint?.precipitationMm ?? null}
+      >
       <ScrollView
         style={styles.screen}
         contentContainerStyle={[
@@ -223,10 +227,7 @@ export default function ForecastScreen() {
           </>
         )}
       </ScrollView>
-      <WeatherGlassDropsOverlay
-        weatherCode={activePoint?.weatherCode ?? null}
-        precipitationMm={activePoint?.precipitationMm ?? null}
-      />
+      </WeatherVisualProvider>
     </View>
   );
 }

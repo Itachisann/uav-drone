@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
@@ -20,7 +20,10 @@ import Svg, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from '@react-navigation/native';
 import type { DailySun } from '@/domain';
-import { getWeatherSkyMetalView } from '../../../modules/wind-metal';
+import {
+  getWeatherSkyMetalView,
+  supportsWeatherCardEdge,
+} from '../../../modules/wind-metal';
 
 type SkyKind = 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
 
@@ -429,6 +432,42 @@ function computeSolarBlend(
 }
 
 const NativeWeatherSkyMetal = getWeatherSkyMetalView();
+const HAS_NATIVE_CARD_EDGE = supportsWeatherCardEdge();
+
+export interface WeatherVisualState {
+  kind: SkyKind;
+  intensity: number;
+  paused: boolean;
+}
+
+const WeatherVisualContext = createContext<WeatherVisualState | null>(null);
+
+export function useWeatherVisual(): WeatherVisualState | null {
+  return useContext(WeatherVisualContext);
+}
+
+export const WeatherVisualProvider = React.memo(function WeatherVisualProvider({
+  weatherCode,
+  precipitationMm,
+  children,
+}: {
+  weatherCode: number | null;
+  precipitationMm?: number | null;
+  children: React.ReactNode;
+}) {
+  const isFocused = useIsFocused();
+  const value = useMemo<WeatherVisualState>(() => {
+    const kind = classifyWmo(weatherCode);
+    const intensity = computePrecipIntensity(kind, weatherCode, precipitationMm);
+    return { kind, intensity, paused: !isFocused };
+  }, [weatherCode, precipitationMm, isFocused]);
+
+  return (
+    <WeatherVisualContext.Provider value={value}>
+      {children}
+    </WeatherVisualContext.Provider>
+  );
+});
 
 export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
   props: WeatherSkyBackgroundProps
@@ -458,35 +497,28 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
   return <WeatherSkyBackgroundFallback {...props} />;
 });
 
-interface WeatherGlassDropsOverlayProps {
-  weatherCode: number | null;
-  precipitationMm?: number | null;
-}
-
 /**
- * Full-screen native CoreAnimation raindrop glass overlay (pointerEvents="none", 0% CPU).
- * Renders photorealistic clinging & trickling water beads over the viewport during rain/storm,
- * scaled dynamically by precipitation rate (mm/h).
+ * Native CoreAnimation card-edge weather overlay (pointerEvents="none", 0% CPU).
+ * Renders rain splashes + water accumulation + trickling side droplets (rain/storm)
+ * or soft snow accumulation cap + sliding flakes (snow) along GlassCard borders.
  */
-export const WeatherGlassDropsOverlay = React.memo(function WeatherGlassDropsOverlay({
-  weatherCode,
-  precipitationMm,
-}: WeatherGlassDropsOverlayProps) {
-  const isFocused = useIsFocused();
-  if (!NativeWeatherSkyMetal) return null;
-  const kind = classifyWmo(weatherCode);
-  if (kind !== 'rain' && kind !== 'storm') return null;
-  const intensity = computePrecipIntensity(kind, weatherCode, precipitationMm);
+export const WeatherCardEdge = React.memo(function WeatherCardEdge({
+  kind,
+  intensity,
+  paused,
+}: WeatherVisualState) {
+  if (!NativeWeatherSkyMetal || !HAS_NATIVE_CARD_EDGE) return null;
+  if (kind !== 'rain' && kind !== 'storm' && kind !== 'snow') return null;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, styles.cardEdgeOverlay]} pointerEvents="none">
       <NativeWeatherSkyMetal
         style={StyleSheet.absoluteFill}
         kind={kind}
         dayAmount={0}
         twilightAmount={0}
         intensity={intensity}
-        glassOverlay
-        paused={!isFocused}
+        cardEdge
+        paused={paused}
       />
     </View>
   );
@@ -724,5 +756,8 @@ const styles = StyleSheet.create({
   },
   flash: {
     backgroundColor: '#E8F2FF',
+  },
+  cardEdgeOverlay: {
+    overflow: 'visible',
   },
 });

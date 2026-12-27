@@ -4,6 +4,10 @@ public class WeatherSkyMetalModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WeatherSkyMetal")
 
+    Constants([
+      "supportsCardEdge": true,
+    ])
+
     View(WeatherSkyMetalView.self) {
       Prop("kind") { (view: WeatherSkyMetalView, kind: String) in
         view.setKind(kind)
@@ -25,8 +29,8 @@ public class WeatherSkyMetalModule: Module {
         view.setIntensity(intensity)
       }
 
-      Prop("glassOverlay") { (view: WeatherSkyMetalView, glassOverlay: Bool) in
-        view.setGlassOverlay(glassOverlay)
+      Prop("cardEdge") { (view: WeatherSkyMetalView, cardEdge: Bool) in
+        view.setCardEdge(cardEdge)
       }
     }
   }

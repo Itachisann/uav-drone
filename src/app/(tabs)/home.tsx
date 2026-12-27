@@ -21,8 +21,8 @@ import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  WeatherGlassDropsOverlay,
   WeatherSkyBackground,
+  WeatherVisualProvider,
 } from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
@@ -142,6 +142,10 @@ export default function DashboardScreen() {
         isDay={currentHour?.isDay ?? true}
         precipitationMm={currentHour?.precipitationMm ?? null}
       />
+      <WeatherVisualProvider
+        weatherCode={currentHour?.weatherCode ?? null}
+        precipitationMm={currentHour?.precipitationMm ?? null}
+      >
       <ScrollView
         style={styles.screen}
         contentContainerStyle={[
@@ -284,10 +288,7 @@ export default function DashboardScreen() {
         )
       )}
       </ScrollView>
-      <WeatherGlassDropsOverlay
-        weatherCode={currentHour?.weatherCode ?? null}
-        precipitationMm={currentHour?.precipitationMm ?? null}
-      />
+      </WeatherVisualProvider>
     </View>
   );
 }

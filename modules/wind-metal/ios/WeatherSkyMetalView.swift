@@ -19,11 +19,20 @@ public final class WeatherSkyMetalView: ExpoView {
   private let snowEmitter = CAEmitterLayer()
   private let glassDropsEmitter = CAEmitterLayer()
 
+  // Card-edge weather layers (active only when isCardEdge == true)
+  private let cardWetRimLayer = CAGradientLayer()
+  private let cardRainTopEmitter = CAEmitterLayer()
+  private let cardRainSideLeftEmitter = CAEmitterLayer()
+  private let cardRainSideRightEmitter = CAEmitterLayer()
+  private let cardSnowCapLayer = CAShapeLayer()
+  private let cardSnowSideLeftEmitter = CAEmitterLayer()
+  private let cardSnowSideRightEmitter = CAEmitterLayer()
+
   private var targetKind: String = "clear"
   private var targetDayAmount: CGFloat = 0.0
   private var targetTwilightAmount: CGFloat = 0.0
   private var targetIntensity: CGFloat = 0.55
-  private var isGlassOverlay: Bool = false
+  private var isCardEdge: Bool = false
   private var isExternallyPaused: Bool = false
   private var hasLaidOutBounds: Bool = false
 
@@ -38,10 +47,10 @@ public final class WeatherSkyMetalView: ExpoView {
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
 
-    isOpaque = true
+    isOpaque = false
     clipsToBounds = true
     isUserInteractionEnabled = false
-    backgroundColor = UIColor(red: 0.03, green: 0.05, blue: 0.10, alpha: 1.0)
+    backgroundColor = .clear
 
     setupLayers()
     applyWeatherState(animated: false)
@@ -93,10 +102,36 @@ public final class WeatherSkyMetalView: ExpoView {
     snowEmitter.emitterPosition = CGPoint(x: b.width * 0.52, y: -14)
     snowEmitter.emitterSize = CGSize(width: b.width * 1.25, height: 1)
 
-    // Realistic water droplets clinging & trickling across the glass viewport
+    // Realistic water droplets clinging & trickling on the background glass (behind cards)
     glassDropsEmitter.frame = b
     glassDropsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.45)
     glassDropsEmitter.emitterSize = CGSize(width: b.width * 0.96, height: b.height * 0.88)
+
+    // Card-edge weather geometry (top rim & rounded side shoulders)
+    let cornerInset: CGFloat = min(20, b.width * 0.14)
+    let topSpan = max(8, b.width - cornerInset * 2)
+
+    cardWetRimLayer.frame = CGRect(x: cornerInset * 0.6, y: 0, width: max(8, b.width - cornerInset * 1.2), height: 1.8)
+
+    cardRainTopEmitter.frame = b
+    cardRainTopEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: 1.0)
+    cardRainTopEmitter.emitterSize = CGSize(width: topSpan, height: 1.0)
+
+    let shoulderY = min(18, b.height * 0.25)
+    cardRainSideLeftEmitter.frame = b
+    cardRainSideLeftEmitter.emitterPosition = CGPoint(x: 1.5, y: shoulderY)
+
+    cardRainSideRightEmitter.frame = b
+    cardRainSideRightEmitter.emitterPosition = CGPoint(x: b.width - 1.5, y: shoulderY)
+
+    cardSnowCapLayer.frame = b
+    updateSnowCapPath(width: b.width, intensity: targetIntensity)
+
+    cardSnowSideLeftEmitter.frame = b
+    cardSnowSideLeftEmitter.emitterPosition = CGPoint(x: 2.0, y: shoulderY)
+
+    cardSnowSideRightEmitter.frame = b
+    cardSnowSideRightEmitter.emitterPosition = CGPoint(x: b.width - 2.0, y: shoulderY)
 
     // Pre-warm emitter timelines ONLY once real screen bounds are set so particles
     // immediately fill the entire viewport top-to-bottom without clumping at (0, 0).
@@ -109,6 +144,11 @@ public final class WeatherSkyMetalView: ExpoView {
       rainEmitter.beginTime = now - 3.0
       snowEmitter.beginTime = now - 18.0
       glassDropsEmitter.beginTime = now - 4.0
+      cardRainTopEmitter.beginTime = now - 2.0
+      cardRainSideLeftEmitter.beginTime = now - 2.0
+      cardRainSideRightEmitter.beginTime = now - 2.5
+      cardSnowSideLeftEmitter.beginTime = now - 2.0
+      cardSnowSideRightEmitter.beginTime = now - 2.5
     }
 
     CATransaction.commit()
@@ -143,15 +183,63 @@ public final class WeatherSkyMetalView: ExpoView {
     let clamped = CGFloat(max(0.0, min(1.0, value)))
     guard abs(clamped - targetIntensity) > 0.01 else { return }
     targetIntensity = clamped
+    if bounds.width > 0 {
+      updateSnowCapPath(width: bounds.width, intensity: targetIntensity)
+    }
     applyWeatherState(animated: true)
   }
 
-  func setGlassOverlay(_ enabled: Bool) {
-    guard enabled != isGlassOverlay else { return }
-    isGlassOverlay = enabled
-    isOpaque = !enabled
-    backgroundColor = enabled ? .clear : UIColor(red: 0.03, green: 0.05, blue: 0.10, alpha: 1.0)
+  func setCardEdge(_ enabled: Bool) {
+    guard enabled != isCardEdge else { return }
+    isCardEdge = enabled
+    clipsToBounds = !enabled
+    isOpaque = false
+    backgroundColor = .clear
     applyWeatherState(animated: false)
+  }
+
+  private func updateSnowCapPath(width: CGFloat, intensity: CGFloat) {
+    guard width > 32 else {
+      cardSnowCapLayer.path = nil
+      return
+    }
+    let inset: CGFloat = min(14, width * 0.10)
+    let leftX = inset
+    let rightX = width - inset
+    let span = rightX - leftX
+    let peak = 2.6 + max(0.0, min(1.0, intensity)) * 4.2
+
+    // Organic undulating snow pillow resting on top edge, tapering smoothly into corners
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: leftX, y: 1.5))
+    path.addCurve(
+      to: CGPoint(x: leftX + span * 0.28, y: -peak * 0.85),
+      controlPoint1: CGPoint(x: leftX + span * 0.06, y: -peak * 0.45),
+      controlPoint2: CGPoint(x: leftX + span * 0.16, y: -peak * 0.98)
+    )
+    path.addCurve(
+      to: CGPoint(x: leftX + span * 0.56, y: -peak * 0.72),
+      controlPoint1: CGPoint(x: leftX + span * 0.38, y: -peak * 0.70),
+      controlPoint2: CGPoint(x: leftX + span * 0.47, y: -peak * 0.56)
+    )
+    path.addCurve(
+      to: CGPoint(x: leftX + span * 0.82, y: -peak * 0.92),
+      controlPoint1: CGPoint(x: leftX + span * 0.65, y: -peak * 0.92),
+      controlPoint2: CGPoint(x: leftX + span * 0.74, y: -peak * 1.02)
+    )
+    path.addCurve(
+      to: CGPoint(x: rightX, y: 1.5),
+      controlPoint1: CGPoint(x: leftX + span * 0.91, y: -peak * 0.75),
+      controlPoint2: CGPoint(x: rightX - span * 0.04, y: -peak * 0.25)
+    )
+    // Soft underside slightly hugging the top rim
+    path.addCurve(
+      to: CGPoint(x: leftX, y: 1.5),
+      controlPoint1: CGPoint(x: rightX - span * 0.22, y: 2.8),
+      controlPoint2: CGPoint(x: leftX + span * 0.22, y: 2.8)
+    )
+    path.close()
+    cardSnowCapLayer.path = path.cgPath
   }
 
   func setPaused(_ paused: Bool) {
@@ -293,29 +381,28 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
     layer.addSublayer(vignetteLayer)
 
-    // 11. Photorealistic glass screen raindrops (only visible when glassOverlay == true)
+    // 11. Photorealistic background glass raindrops (behind cards during rain/storm)
     glassDropsEmitter.emitterShape = .rectangle
     glassDropsEmitter.emitterMode = .surface
     glassDropsEmitter.renderMode = .unordered
     glassDropsEmitter.birthRate = 0
-    glassDropsEmitter.isHidden = true
 
     let staticDrop = CAEmitterCell()
     staticDrop.contents = Self.glassDropSprite
-    staticDrop.birthRate = 2.6
+    staticDrop.birthRate = 3.0
     staticDrop.lifetime = 6.5
     staticDrop.lifetimeRange = 2.5
     staticDrop.velocity = 0
-    staticDrop.scale = 0.23
+    staticDrop.scale = 0.24
     staticDrop.scaleRange = 0.13
     staticDrop.scaleSpeed = 0.008
     staticDrop.alphaRange = 0.18
     staticDrop.alphaSpeed = -0.10
-    staticDrop.color = UIColor(white: 1.0, alpha: 0.68).cgColor
+    staticDrop.color = UIColor(white: 1.0, alpha: 0.72).cgColor
 
     let slidingDrop = CAEmitterCell()
     slidingDrop.contents = Self.glassDropSprite
-    slidingDrop.birthRate = 0.85
+    slidingDrop.birthRate = 0.95
     slidingDrop.lifetime = 5.2
     slidingDrop.lifetimeRange = 1.6
     slidingDrop.velocity = 4.0
@@ -328,10 +415,135 @@ public final class WeatherSkyMetalView: ExpoView {
     slidingDrop.scaleRange = 0.10
     slidingDrop.alphaRange = 0.14
     slidingDrop.alphaSpeed = -0.12
-    slidingDrop.color = UIColor(white: 1.0, alpha: 0.76).cgColor
+    slidingDrop.color = UIColor(white: 1.0, alpha: 0.80).cgColor
 
     glassDropsEmitter.emitterCells = [staticDrop, slidingDrop]
     layer.addSublayer(glassDropsEmitter)
+
+    // 12. Card-edge weather layers (active ONLY when isCardEdge == true)
+    cardWetRimLayer.colors = [
+      UIColor.clear.cgColor,
+      UIColor(red: 0.82, green: 0.93, blue: 1.0, alpha: 0.48).cgColor,
+      UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.62).cgColor,
+      UIColor(red: 0.82, green: 0.93, blue: 1.0, alpha: 0.48).cgColor,
+      UIColor.clear.cgColor,
+    ]
+    cardWetRimLayer.locations = [0.0, 0.12, 0.50, 0.88, 1.0]
+    cardWetRimLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+    cardWetRimLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+    cardWetRimLayer.opacity = 0
+    cardWetRimLayer.isHidden = true
+    layer.addSublayer(cardWetRimLayer)
+
+    // Top-rim micro-splashes + accumulating water beads
+    cardRainTopEmitter.emitterShape = .line
+    cardRainTopEmitter.emitterMode = .outline
+    cardRainTopEmitter.renderMode = .unordered
+    cardRainTopEmitter.birthRate = 0
+    cardRainTopEmitter.isHidden = true
+
+    let splashCell = CAEmitterCell()
+    splashCell.contents = Self.snowSprite
+    splashCell.birthRate = 5.5
+    splashCell.lifetime = 0.36
+    splashCell.lifetimeRange = 0.12
+    splashCell.velocity = 32.0
+    splashCell.velocityRange = 16.0
+    splashCell.yAcceleration = 210.0
+    splashCell.emissionLongitude = 0.0 // Upward off the top border
+    splashCell.emissionRange = .pi * 0.62
+    splashCell.scale = 0.13
+    splashCell.scaleRange = 0.06
+    splashCell.alphaSpeed = -2.4
+    splashCell.color = UIColor(red: 0.86, green: 0.94, blue: 1.0, alpha: 0.72).cgColor
+
+    let rimBeadCell = CAEmitterCell()
+    rimBeadCell.contents = Self.glassDropSprite
+    rimBeadCell.birthRate = 1.6
+    rimBeadCell.lifetime = 4.2
+    rimBeadCell.lifetimeRange = 1.4
+    rimBeadCell.velocity = 0
+    rimBeadCell.scale = 0.095
+    rimBeadCell.scaleRange = 0.045
+    rimBeadCell.scaleSpeed = 0.012
+    rimBeadCell.alphaRange = 0.18
+    rimBeadCell.alphaSpeed = -0.18
+    rimBeadCell.color = UIColor(white: 1.0, alpha: 0.86).cgColor
+
+    cardRainTopEmitter.emitterCells = [splashCell, rimBeadCell]
+    layer.addSublayer(cardRainTopEmitter)
+
+    // Water beads rolling down the left & right rounded borders of the card
+    let makeSideRainEmitter: (CAEmitterLayer) -> Void = { emitter in
+      emitter.emitterShape = .point
+      emitter.emitterMode = .points
+      emitter.renderMode = .unordered
+      emitter.birthRate = 0
+      emitter.isHidden = true
+
+      let drip = CAEmitterCell()
+      drip.contents = Self.glassDropSprite
+      drip.birthRate = 0.42
+      drip.lifetime = 2.8
+      drip.lifetimeRange = 0.8
+      drip.velocity = 4.0
+      drip.velocityRange = 3.0
+      drip.xAcceleration = 0
+      drip.yAcceleration = 38.0
+      drip.emissionLongitude = .pi // Straight down the card border
+      drip.emissionRange = 0.02
+      drip.scale = 0.135
+      drip.scaleRange = 0.045
+      drip.alphaRange = 0.14
+      drip.alphaSpeed = -0.28
+      drip.color = UIColor(white: 1.0, alpha: 0.88).cgColor
+      emitter.emitterCells = [drip]
+    }
+    makeSideRainEmitter(cardRainSideLeftEmitter)
+    makeSideRainEmitter(cardRainSideRightEmitter)
+    layer.addSublayer(cardRainSideLeftEmitter)
+    layer.addSublayer(cardRainSideRightEmitter)
+
+    // Organic accumulated snow pillow resting along the top border of the card
+    cardSnowCapLayer.fillColor = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.92).cgColor
+    cardSnowCapLayer.shadowColor = UIColor(red: 0.08, green: 0.16, blue: 0.28, alpha: 0.48).cgColor
+    cardSnowCapLayer.shadowOffset = CGSize(width: 0, height: 1.5)
+    cardSnowCapLayer.shadowRadius = 2.6
+    cardSnowCapLayer.shadowOpacity = 1.0
+    cardSnowCapLayer.opacity = 0
+    cardSnowCapLayer.isHidden = true
+    layer.addSublayer(cardSnowCapLayer)
+
+    // Delicate snow puffs slipping down the left & right rounded borders of the card
+    let makeSideSnowEmitter: (CAEmitterLayer) -> Void = { emitter in
+      emitter.emitterShape = .point
+      emitter.emitterMode = .points
+      emitter.renderMode = .unordered
+      emitter.birthRate = 0
+      emitter.isHidden = true
+
+      let slip = CAEmitterCell()
+      slip.contents = Self.snowSprite
+      slip.birthRate = 0.55
+      slip.lifetime = 2.4
+      slip.lifetimeRange = 0.7
+      slip.velocity = 10.0
+      slip.velocityRange = 5.0
+      slip.xAcceleration = 0
+      slip.yAcceleration = 14.0
+      slip.emissionLongitude = .pi
+      slip.emissionRange = 0.12
+      slip.scale = 0.18
+      slip.scaleRange = 0.08
+      slip.alphaRange = 0.20
+      slip.alphaSpeed = -0.34
+      slip.color = UIColor(red: 0.96, green: 0.99, blue: 1.0, alpha: 0.85).cgColor
+      emitter.emitterCells = [slip]
+    }
+    makeSideSnowEmitter(cardSnowSideLeftEmitter)
+    makeSideSnowEmitter(cardSnowSideRightEmitter)
+    layer.addSublayer(cardSnowSideLeftEmitter)
+    layer.addSublayer(cardSnowSideRightEmitter)
   }
 
   private func makeRainCell(
@@ -419,7 +631,7 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.setDisableActions(!animated)
     CATransaction.setAnimationDuration(0.32)
 
-    let hideSky = isGlassOverlay
+    let hideSky = isCardEdge
     skyGradient.isHidden = hideSky
     twilightGradient.isHidden = hideSky
     celestialLayer.isHidden = hideSky
@@ -430,28 +642,57 @@ public final class WeatherSkyMetalView: ExpoView {
     rainEmitter.isHidden = hideSky
     snowEmitter.isHidden = hideSky
     vignetteLayer.isHidden = hideSky
-    glassDropsEmitter.isHidden = !isGlassOverlay
+    glassDropsEmitter.isHidden = hideSky
+
+    let hideCard = !isCardEdge
+    cardWetRimLayer.isHidden = hideCard
+    cardRainTopEmitter.isHidden = hideCard
+    cardRainSideLeftEmitter.isHidden = hideCard
+    cardRainSideRightEmitter.isHidden = hideCard
+    cardSnowCapLayer.isHidden = hideCard
+    cardSnowSideLeftEmitter.isHidden = hideCard
+    cardSnowSideRightEmitter.isHidden = hideCard
 
     let t = max(0.0, min(1.0, targetIntensity))
 
-    if isGlassOverlay {
-      let showGlassDrops = (targetKind == "rain" || targetKind == "storm")
-      let effDrops = min(1.0, t + (targetKind == "storm" ? 0.22 : 0.0))
-      glassDropsEmitter.birthRate = showGlassDrops ? Float(0.28 + effDrops * 1.55) : 0.0
-      glassDropsEmitter.scale = Float(0.82 + effDrops * 0.28)
-
+    if isCardEdge {
       starsEmitter.birthRate = 0
       cloudsEmitter.birthRate = 0
       fogEmitter.birthRate = 0
       rainEmitter.birthRate = 0
       snowEmitter.birthRate = 0
+      glassDropsEmitter.birthRate = 0
+
+      let isRain = (targetKind == "rain" || targetKind == "storm")
+      let isSnow = (targetKind == "snow")
+      let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
+
+      // Rain accumulation on top border + splashes + water beads rolling down side edges
+      cardWetRimLayer.opacity = isRain ? Float(0.35 + effRain * 0.65) : 0.0
+      cardRainTopEmitter.birthRate = isRain ? Float(0.25 + effRain * 1.35) : 0.0
+      let sideRainRate: Float = isRain ? Float(0.28 + effRain * 1.45) : 0.0
+      cardRainSideLeftEmitter.birthRate = sideRainRate
+      cardRainSideRightEmitter.birthRate = sideRainRate
+
+      // Snow accumulation cap on top border + gentle snow sliding off side edges
+      cardSnowCapLayer.opacity = isSnow ? Float(0.55 + t * 0.45) : 0.0
+      let sideSnowRate: Float = isSnow ? Float(0.25 + t * 1.35) : 0.0
+      cardSnowSideLeftEmitter.birthRate = sideSnowRate
+      cardSnowSideRightEmitter.birthRate = sideSnowRate
+
       CATransaction.commit()
       lightningLayer.removeAnimation(forKey: "stormFlash")
       lightningLayer.opacity = 0
       return
     }
 
-    glassDropsEmitter.birthRate = 0
+    cardRainTopEmitter.birthRate = 0
+    cardRainSideLeftEmitter.birthRate = 0
+    cardRainSideRightEmitter.birthRate = 0
+    cardSnowSideLeftEmitter.birthRate = 0
+    cardSnowSideRightEmitter.birthRate = 0
+    cardWetRimLayer.opacity = 0
+    cardSnowCapLayer.opacity = 0
 
     skyGradient.colors = palette(for: targetKind, day: targetDayAmount)
     twilightGradient.opacity = Float(targetTwilightAmount * 0.75)
@@ -478,14 +719,18 @@ public final class WeatherSkyMetalView: ExpoView {
     // Fog
     fogEmitter.birthRate = targetKind == "fog" ? 1.4 : 0.0
 
-    // Rain & Storm scaled dynamically by precipitation intensity (drizzle -> downpour)
+    // Rain & Storm + background glass raindrops (behind cards), scaled dynamically by mm/h
     if targetKind == "storm" || targetKind == "rain" {
       let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
       rainEmitter.birthRate = Float(0.20 + effRain * 1.65)
       rainEmitter.velocity = Float(0.76 + effRain * 0.46)
       rainEmitter.scale = Float(0.82 + effRain * 0.28)
+
+      glassDropsEmitter.birthRate = Float(0.28 + effRain * 1.55)
+      glassDropsEmitter.scale = Float(0.84 + effRain * 0.26)
     } else {
       rainEmitter.birthRate = 0.0
+      glassDropsEmitter.birthRate = 0.0
     }
 
     // Fine Snow scaled dynamically by snowfall intensity (flurries -> heavy snow)

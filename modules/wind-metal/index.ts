@@ -23,7 +23,7 @@ export interface WeatherSkyMetalViewProps extends ViewProps {
   dayAmount: number;
   twilightAmount: number;
   intensity?: number;
-  glassOverlay?: boolean;
+  cardEdge?: boolean;
   paused?: boolean;
 }
 
@@ -47,18 +47,28 @@ export function getWindMetalView(): React.ComponentType<WindMetalViewProps> | nu
 
 let cachedSkyView: React.ComponentType<WeatherSkyMetalViewProps> | null = null;
 let skyResolved = false;
+let cachedSupportsCardEdge = false;
 
 export function getWeatherSkyMetalView(): React.ComponentType<WeatherSkyMetalViewProps> | null {
   if (Platform.OS !== 'ios') return null;
   if (skyResolved) return cachedSkyView;
   skyResolved = true;
   try {
-    const mod = requireOptionalNativeModule('WeatherSkyMetal');
+    const mod = requireOptionalNativeModule<{ supportsCardEdge?: boolean }>('WeatherSkyMetal');
     if (!mod) return null;
+    cachedSupportsCardEdge = mod.supportsCardEdge === true;
     cachedSkyView = requireNativeView<WeatherSkyMetalViewProps>('WeatherSkyMetal');
     return cachedSkyView;
   } catch {
     cachedSkyView = null;
+    cachedSupportsCardEdge = false;
     return null;
   }
+}
+
+export function supportsWeatherCardEdge(): boolean {
+  if (!skyResolved) {
+    getWeatherSkyMetalView();
+  }
+  return cachedSupportsCardEdge;
 }
