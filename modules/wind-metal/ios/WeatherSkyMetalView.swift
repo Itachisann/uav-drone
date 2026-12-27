@@ -22,6 +22,7 @@ public final class WeatherSkyMetalView: ExpoView {
   private var targetDayAmount: CGFloat = 0.0
   private var targetTwilightAmount: CGFloat = 0.0
   private var isExternallyPaused: Bool = false
+  private var hasLaidOutBounds: Bool = false
 
   // Cached procedural particle sprites (created once, shared across instances)
   private static let snowSprite: CGImage? = makeRadialSprite(size: 16, innerAlpha: 1.0, falloffPower: 1.8)
@@ -68,25 +69,37 @@ public final class WeatherSkyMetalView: ExpoView {
     starsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.30)
     starsEmitter.emitterSize = CGSize(width: b.width, height: b.height * 0.60)
 
-    // Soft clouds drifting from left edge across upper 60%
+    // Soft clouds drifting gently across upper 55%
     cloudsEmitter.frame = b
-    cloudsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.26)
-    cloudsEmitter.emitterSize = CGSize(width: b.width * 1.3, height: b.height * 0.42)
+    cloudsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.25)
+    cloudsEmitter.emitterSize = CGSize(width: b.width * 1.3, height: b.height * 0.40)
 
     // Fog drifting across full viewport
     fogEmitter.frame = b
     fogEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.52)
     fogEmitter.emitterSize = CGSize(width: b.width * 1.3, height: b.height * 0.85)
 
-    // Rain spawned along top edge (+ horizontal overscan for wind slant)
+    // Rain spawned along full top edge (+ horizontal overscan for gentle wind slant)
     rainEmitter.frame = b
-    rainEmitter.emitterPosition = CGPoint(x: b.width * 0.58, y: -30)
-    rainEmitter.emitterSize = CGSize(width: b.width * 1.45, height: 1)
+    rainEmitter.emitterPosition = CGPoint(x: b.width * 0.55, y: -24)
+    rainEmitter.emitterSize = CGSize(width: b.width * 1.35, height: 1)
 
-    // Fine snow spawned along top edge
+    // Fine snow spawned along full top edge
     snowEmitter.frame = b
-    snowEmitter.emitterPosition = CGPoint(x: b.width * 0.54, y: -12)
+    snowEmitter.emitterPosition = CGPoint(x: b.width * 0.52, y: -14)
     snowEmitter.emitterSize = CGSize(width: b.width * 1.25, height: 1)
+
+    // Pre-warm emitter timelines ONLY once real screen bounds are set so particles
+    // immediately fill the entire viewport top-to-bottom without clumping at (0, 0).
+    if !hasLaidOutBounds {
+      hasLaidOutBounds = true
+      let now = CACurrentMediaTime()
+      starsEmitter.beginTime = now - 10.0
+      cloudsEmitter.beginTime = now - 24.0
+      fogEmitter.beginTime = now - 20.0
+      rainEmitter.beginTime = now - 3.0
+      snowEmitter.beginTime = now - 18.0
+    }
 
     CATransaction.commit()
   }
@@ -174,7 +187,6 @@ public final class WeatherSkyMetalView: ExpoView {
     starCell.alphaSpeed = -0.10
     starCell.color = UIColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 0.9).cgColor
     starsEmitter.emitterCells = [starCell]
-    starsEmitter.beginTime = CACurrentMediaTime() - 10.0
     layer.addSublayer(starsEmitter)
 
     // 5. Soft drifting clouds emitter
@@ -189,14 +201,13 @@ public final class WeatherSkyMetalView: ExpoView {
     cloudFar.lifetimeRange = 10.0
     cloudFar.velocity = 8.0
     cloudFar.velocityRange = 4.0
-    cloudFar.emissionLongitude = 0.0
+    cloudFar.emissionLongitude = .pi * 0.5
     cloudFar.scale = 2.4
     cloudFar.scaleRange = 1.1
     cloudFar.alphaRange = 0.14
     cloudFar.alphaSpeed = -0.008
     cloudFar.color = UIColor(white: 1.0, alpha: 0.42).cgColor
     cloudsEmitter.emitterCells = [cloudFar]
-    cloudsEmitter.beginTime = CACurrentMediaTime() - 25.0
     layer.addSublayer(cloudsEmitter)
 
     // 6. Soft drifting fog emitter
@@ -210,13 +221,12 @@ public final class WeatherSkyMetalView: ExpoView {
     fogCell.lifetime = 26.0
     fogCell.velocity = 6.0
     fogCell.velocityRange = 3.0
-    fogCell.emissionLongitude = 0.0
+    fogCell.emissionLongitude = .pi * 0.5
     fogCell.scale = 3.2
     fogCell.scaleRange = 1.2
     fogCell.alphaSpeed = -0.012
     fogCell.color = UIColor(red: 0.80, green: 0.86, blue: 0.92, alpha: 0.36).cgColor
     fogEmitter.emitterCells = [fogCell]
-    fogEmitter.beginTime = CACurrentMediaTime() - 20.0
     layer.addSublayer(fogEmitter)
 
     // 7. Storm lightning overlay (pure CoreAnimation keyframe flash)
@@ -224,30 +234,28 @@ public final class WeatherSkyMetalView: ExpoView {
     lightningLayer.opacity = 0
     layer.addSublayer(lightningLayer)
 
-    // 8. 3-plane Apple Weather-style fine rain emitter
+    // 8. 3-plane Apple Weather-style fine rain emitter (falls full screen height)
     rainEmitter.emitterShape = .line
     rainEmitter.emitterMode = .outline
     rainEmitter.renderMode = .unordered
     rainEmitter.birthRate = 0
     rainEmitter.emitterCells = [
-      makeRainCell(birthRate: 34, velocity: 460, scale: 0.45, alpha: 0.22, slantRad: 0.12),
-      makeRainCell(birthRate: 26, velocity: 680, scale: 0.72, alpha: 0.40, slantRad: 0.14),
-      makeRainCell(birthRate: 16, velocity: 920, scale: 0.95, alpha: 0.58, slantRad: 0.16),
+      makeRainCell(birthRate: 36, velocity: 540, scale: 0.45, alpha: 0.24, slantRad: 0.09),
+      makeRainCell(birthRate: 28, velocity: 760, scale: 0.72, alpha: 0.42, slantRad: 0.10),
+      makeRainCell(birthRate: 18, velocity: 980, scale: 0.95, alpha: 0.60, slantRad: 0.11),
     ]
-    rainEmitter.beginTime = CACurrentMediaTime() - 3.0
     layer.addSublayer(rainEmitter)
 
-    // 9. 3-plane Apple Weather-style fine, delicate snow emitter
+    // 9. 3-plane Apple Weather-style fine, delicate snow emitter (falls full screen height)
     snowEmitter.emitterShape = .line
     snowEmitter.emitterMode = .outline
     snowEmitter.renderMode = .unordered
     snowEmitter.birthRate = 0
     snowEmitter.emitterCells = [
-      makeSnowCell(birthRate: 14, velocity: 26, scale: 0.15, alpha: 0.42, driftX: -4),
-      makeSnowCell(birthRate: 11, velocity: 42, scale: 0.24, alpha: 0.70, driftX: -8),
-      makeSnowCell(birthRate: 7,  velocity: 60, scale: 0.34, alpha: 0.88, driftX: -12),
+      makeSnowCell(birthRate: 16, velocity: 46, scale: 0.15, alpha: 0.42, slantRad: 0.06),
+      makeSnowCell(birthRate: 12, velocity: 68, scale: 0.24, alpha: 0.70, slantRad: 0.08),
+      makeSnowCell(birthRate: 8,  velocity: 92, scale: 0.34, alpha: 0.88, slantRad: 0.10),
     ]
-    snowEmitter.beginTime = CACurrentMediaTime() - 12.0
     layer.addSublayer(snowEmitter)
 
     // 10. Subtle bottom vignette for crisp tab bar legibility
@@ -271,11 +279,13 @@ public final class WeatherSkyMetalView: ExpoView {
     let cell = CAEmitterCell()
     cell.contents = Self.rainSprite
     cell.birthRate = birthRate
-    cell.lifetime = 2.2
+    cell.lifetime = 2.6
     cell.velocity = velocity
-    cell.velocityRange = velocity * 0.18
-    cell.yAcceleration = 160
-    cell.emissionLongitude = .pi * 0.5 + slantRad
+    cell.velocityRange = velocity * 0.15
+    cell.xAcceleration = 0
+    cell.yAcceleration = 260
+    // On iOS CAEmitterLayer, 0 = up (-y), .pi/2 = right (+x), .pi = down (+y).
+    cell.emissionLongitude = .pi + slantRad
     cell.scale = scale
     cell.scaleRange = scale * 0.15
     cell.color = UIColor(red: 0.84, green: 0.92, blue: 1.0, alpha: alpha).cgColor
@@ -287,19 +297,20 @@ public final class WeatherSkyMetalView: ExpoView {
     velocity: CGFloat,
     scale: CGFloat,
     alpha: CGFloat,
-    driftX: CGFloat
+    slantRad: CGFloat
   ) -> CAEmitterCell {
     let cell = CAEmitterCell()
     cell.contents = Self.snowSprite
     cell.birthRate = birthRate
-    cell.lifetime = 18.0
+    cell.lifetime = 24.0
     cell.lifetimeRange = 4.0
     cell.velocity = velocity
-    cell.velocityRange = velocity * 0.28
-    cell.xAcceleration = driftX
-    cell.yAcceleration = 2.0
-    cell.emissionLongitude = .pi * 0.5
-    cell.emissionRange = 0.28
+    cell.velocityRange = velocity * 0.22
+    cell.xAcceleration = 0
+    cell.yAcceleration = 3.0
+    // On iOS CAEmitterLayer, .pi = straight down (+y); +slantRad adds a subtle natural breeze.
+    cell.emissionLongitude = .pi + slantRad
+    cell.emissionRange = 0.24
     cell.scale = scale
     cell.scaleRange = scale * 0.25
     cell.alphaRange = 0.18
