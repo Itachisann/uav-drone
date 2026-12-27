@@ -11,6 +11,13 @@ private final class WeatherDisplayLinkDriver: NSObject {
   private let views = NSHashTable<WeatherSkyMetalView>.weakObjects()
   private var displayLink: CADisplayLink?
   private var lastTimestamp: CFTimeInterval = 0
+  private var lastLowPowerCheck: CFTimeInterval = 0
+  private var isLowPowerActive: Bool = false
+
+  /// Per-frame snapshot of active card views so spatial lookups (`findCardBelow`, `findGapAbove`)
+  /// avoid allocating `NSHashTable.allObjects` or calling `UIView.convert` hundreds of times/frame.
+  fileprivate private(set) var frameCardSnapshot: [WeatherSkyMetalView] = []
+  fileprivate private(set) var frameTimestamp: CFTimeInterval = 0
 
   func register(_ view: WeatherSkyMetalView) {
     views.add(view)
@@ -27,18 +34,29 @@ private final class WeatherDisplayLinkDriver: NSObject {
   private func ensureRunning() {
     guard displayLink == nil else { return }
     let link = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
-    if #available(iOS 15.0, *) {
-      link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-    }
+    isLowPowerActive = ProcessInfo.processInfo.isLowPowerModeEnabled
+    applyFrameRateRange(to: link, lowPower: isLowPowerActive)
     lastTimestamp = 0
+    lastLowPowerCheck = 0
     link.add(to: .main, forMode: .common)
     displayLink = link
+  }
+
+  private func applyFrameRateRange(to link: CADisplayLink, lowPower: Bool) {
+    if #available(iOS 15.0, *) {
+      if lowPower {
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+      } else {
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+      }
+    }
   }
 
   private func stop() {
     displayLink?.invalidate()
     displayLink = nil
     lastTimestamp = 0
+    frameCardSnapshot.removeAll()
   }
 
   @objc private func onFrame(_ link: CADisplayLink) {
@@ -47,16 +65,36 @@ private final class WeatherDisplayLinkDriver: NSObject {
       stop()
       return
     }
+
+    let now = link.timestamp
+    if now - lastLowPowerCheck >= 2.0 {
+      lastLowPowerCheck = now
+      let lp = ProcessInfo.processInfo.isLowPowerModeEnabled
+      if lp != isLowPowerActive {
+        isLowPowerActive = lp
+        applyFrameRateRange(to: link, lowPower: lp)
+      }
+    }
+
     let dt: CGFloat
     if lastTimestamp == 0 {
       dt = 1.0 / 60.0
     } else {
-      dt = CGFloat(max(0.004, min(0.05, link.timestamp - lastTimestamp)))
+      dt = CGFloat(max(0.004, min(0.05, now - lastTimestamp)))
     }
-    lastTimestamp = link.timestamp
+    lastTimestamp = now
+    frameTimestamp = now
 
-    let now = link.timestamp
+    // Single pass: compute each card's windowFrame ONCE per frame (instead of O(N*drops) converts!)
+    frameCardSnapshot.removeAll(keepingCapacity: true)
+    defer { frameCardSnapshot.removeAll(keepingCapacity: true) }
     for view in active {
+      if view.refreshCachedWindowFrame(at: now) {
+        frameCardSnapshot.append(view)
+      }
+    }
+
+    for view in frameCardSnapshot {
       view.stepFrame(dt: dt, now: now)
     }
   }
@@ -471,6 +509,11 @@ public final class WeatherSkyMetalView: ExpoView {
   private var hasLaidOutBounds: Bool = false
   private var isRegisteredInDriver: Bool = false
 
+  // Per-frame cached window geometry (refreshed once/frame by WeatherDisplayLinkDriver)
+  fileprivate var cachedWindowFrame: CGRect = .null
+  fileprivate var cachedWindowFrameStamp: CFTimeInterval = -1
+  fileprivate var cachedIsNearViewport: Bool = false
+
   // Cached procedural sprites (created once, shared across all views)
   private static let snowSprite: CGImage? = makeRadialSprite(size: 16, innerAlpha: 1.0, falloffPower: 1.8)
   private static let starSprite: CGImage? = makeRadialSprite(size: 8, innerAlpha: 1.0, falloffPower: 2.2)
@@ -873,23 +916,51 @@ public final class WeatherSkyMetalView: ExpoView {
 
   // MARK: - Synchronized 60fps Frame Step (Border-Only Physics)
 
-  fileprivate func stepFrame(dt: CGFloat, now: CFTimeInterval) {
-    guard isCardEdge, bounds.width > 48, bounds.height > 32, let win = window else { return }
+  @discardableResult
+  fileprivate func refreshCachedWindowFrame(at now: CFTimeInterval) -> Bool {
+    guard isCardEdge, !isHidden, alpha > 0.05, bounds.width > 48, bounds.height > 24, let win = window else {
+      cachedWindowFrame = .null
+      cachedWindowFrameStamp = -1
+      cachedIsNearViewport = false
+      return false
+    }
+    let wf = convert(bounds, to: win)
+    cachedWindowFrame = wf
+    cachedWindowFrameStamp = now
+    cachedIsNearViewport = wf.intersects(win.bounds.insetBy(dx: 0, dy: -160))
+    return true
+  }
 
-    let winFrame = convert(bounds, to: win)
-    let isNearViewport = winFrame.intersects(win.bounds.insetBy(dx: 0, dy: -160))
+  private func currentWindowFrame() -> CGRect {
+    let driverStamp = WeatherDisplayLinkDriver.shared.frameTimestamp
+    if cachedWindowFrameStamp == driverStamp && !cachedWindowFrame.isNull {
+      return cachedWindowFrame
+    }
+    guard let win = window else { return .null }
+    return convert(bounds, to: win)
+  }
+
+  private func activePeerCards() -> [WeatherSkyMetalView] {
+    let snap = WeatherDisplayLinkDriver.shared.frameCardSnapshot
+    if !snap.isEmpty {
+      return snap
+    }
+    return Self.cardEdgeRegistry.allObjects
+  }
+
+  fileprivate func stepFrame(dt: CGFloat, now: CFTimeInterval) {
+    // Zero CPU spent on off-screen cards scrolled outside the viewport!
+    guard cachedIsNearViewport, bounds.width > 48, bounds.height > 32 else { return }
 
     let eff = min(1.0, targetIntensity + (targetKind == "storm" ? 0.25 : 0.0))
     let effPow = CGFloat(pow(Double(eff), 1.25))
     let windLat = currentWindLateral(at: now)
 
     if targetKind == "snow" {
-      if isNearViewport {
-        let rate = (0.16 + effPow * 3.60) * (bounds.width / 340.0) * cardSpawnRateScale
-        let prob = min(0.45, rate * dt)
-        if activeIncoming < 10 && CGFloat.random(in: 0..<1) < prob {
-          spawnIncomingSnowflake(eff: eff, windLat: windLat)
-        }
+      let rate = (0.16 + effPow * 3.60) * (bounds.width / 340.0) * cardSpawnRateScale
+      let prob = min(0.45, rate * dt)
+      if activeIncoming < 10 && CGFloat.random(in: 0..<1) < prob {
+        spawnIncomingSnowflake(eff: eff, windLat: windLat)
       }
       snowSettleAccum += CFTimeInterval(dt)
       if snowSettleAccum >= 0.45 {
@@ -901,14 +972,18 @@ public final class WeatherSkyMetalView: ExpoView {
 
     // Rain / Storm — strictly border-only (zero drops inside card body!)
     // Rain intensity strongly governs formation rate, drop size spectrum, and fall speed.
-    if isNearViewport {
-      let rate = (0.20 + effPow * 6.40) * (bounds.width / 340.0) * cardSpawnRateScale
-      let prob = min(0.72, rate * dt)
-      let maxInFlight = eff > 0.65 ? 11 : 7
-      if activeIncoming < maxInFlight && CGFloat.random(in: 0..<1) < prob {
-        spawnIncomingTopDrop(eff: eff, windLat: windLat)
-      }
+    let rate = (0.20 + effPow * 6.40) * (bounds.width / 340.0) * cardSpawnRateScale
+    let prob = min(0.72, rate * dt)
+    let maxInFlight = eff > 0.65 ? 11 : 7
+    if activeIncoming < maxInFlight && CGFloat.random(in: 0..<1) < prob {
+      spawnIncomingTopDrop(eff: eff, windLat: windLat)
     }
+
+    if cornerCooldownLeft > 0 { cornerCooldownLeft = max(0, cornerCooldownLeft - CFTimeInterval(dt)) }
+    if cornerCooldownRight > 0 { cornerCooldownRight = max(0, cornerCooldownRight - CFTimeInterval(dt)) }
+    if bottomDetachCooldown > 0 { bottomDetachCooldown = max(0, bottomDetachCooldown - CFTimeInterval(dt)) }
+
+    guard !topEntities.isEmpty || !sideBeads.isEmpty || !bottomDrops.isEmpty else { return }
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -1309,9 +1384,6 @@ public final class WeatherSkyMetalView: ExpoView {
   }
 
   private func stepTopCornerEquilibrium(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
-    if cornerCooldownLeft > 0 { cornerCooldownLeft = max(0, cornerCooldownLeft - CFTimeInterval(dt)) }
-    if cornerCooldownRight > 0 { cornerCooldownRight = max(0, cornerCooldownRight - CFTimeInterval(dt)) }
-
     guard !topEntities.isEmpty else { return }
     let range = cardTopRange()
     let midX = (range.leftX + range.rightX) * 0.5
@@ -1669,14 +1741,14 @@ public final class WeatherSkyMetalView: ExpoView {
   /// never waiting for a delayed fall or overlapping!
   @discardableResult
   private func tryBridgeToCardBelow(_ bd: BottomPendantDrop, eff: CGFloat) -> Bool {
-    guard let win = self.window else { return false }
+    let selfRect = currentWindowFrame()
+    guard !selfRect.isNull else { return false }
     guard let below = findCardBelow(
       refLocalPoint: CGPoint(x: bd.x, y: bounds.height),
       windDriftPerPt: 0
     ) else { return false }
 
-    let tipLocalY = bounds.height + bd.tipOffsetY
-    let tipWinY = convert(CGPoint(x: bd.x, y: tipLocalY), to: win).y
+    let tipWinY = selfRect.minY + bounds.height + bd.tipOffsetY
     let surfaceWinY = below.target.topSurfaceYInWindow(near: below.localX)
 
     guard tipWinY >= surfaceWinY - 1.5 else { return false }
@@ -1850,9 +1922,6 @@ public final class WeatherSkyMetalView: ExpoView {
   /// - The instant the stretching tip touches a drop on the card below, it bridges & fuses
   ///   immediately; otherwise at `neckProgress >= 1.0` it snaps off and falls!
   private func stepBottomMarginEquilibrium(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
-    if bottomDetachCooldown > 0 {
-      bottomDetachCooldown = max(0, bottomDetachCooldown - CFTimeInterval(dt))
-    }
     guard !bottomDrops.isEmpty else { return }
 
     let snapshot = bottomDrops
@@ -2251,20 +2320,23 @@ public final class WeatherSkyMetalView: ExpoView {
   /// across the text/body of an upper card!
   private func findGapAbove(localX: CGFloat) -> CGFloat? {
     guard let win = self.window else { return nil }
-    let selfTopWin = convert(CGPoint(x: localX, y: 0), to: win)
+    let selfRect = currentWindowFrame()
+    guard !selfRect.isNull else { return nil }
+    let selfTopX = selfRect.minX + localX
+    let selfTopY = selfRect.minY
     var minGap: CGFloat?
 
-    for other in Self.cardEdgeRegistry.allObjects {
+    for other in activePeerCards() {
       if other === self { continue }
       guard other.isCardEdge, other.window === win, !other.isHidden, other.alpha > 0.05 else {
         continue
       }
-      let otherRect = other.convert(other.bounds, to: win)
-      guard otherRect.width > 48, otherRect.height > 24 else { continue }
-      guard selfTopWin.x >= otherRect.minX - 10.0 && selfTopWin.x <= otherRect.maxX + 10.0 else {
+      let otherRect = other.currentWindowFrame()
+      guard !otherRect.isNull, otherRect.width > 48, otherRect.height > 24 else { continue }
+      guard selfTopX >= otherRect.minX - 10.0 && selfTopX <= otherRect.maxX + 10.0 else {
         continue
       }
-      let gap = selfTopWin.y - otherRect.maxY
+      let gap = selfTopY - otherRect.maxY
       if gap >= 0 && gap < 120.0 {
         if let cur = minGap {
           minGap = min(cur, gap)
@@ -2280,8 +2352,9 @@ public final class WeatherSkyMetalView: ExpoView {
   /// top rim — accounting for any large dome/coagulo sitting on top — so a hanging drop from
   /// the card above fuses IMMEDIATELY upon physical contact!
   func topSurfaceYInWindow(near localX: CGFloat) -> CGFloat {
-    guard let win = self.window else { return .greatestFiniteMagnitude }
-    let rimWinY = convert(CGPoint(x: localX, y: 0), to: win).y
+    let selfRect = currentWindowFrame()
+    guard !selfRect.isNull else { return .greatestFiniteMagnitude }
+    let rimWinY = selfRect.minY
     var highestDropHeight: CGFloat = 0
     for ent in topEntities {
       if abs(ent.x - localX) <= ent.visualHalfWidth + 6.0 {
@@ -2297,24 +2370,27 @@ public final class WeatherSkyMetalView: ExpoView {
     windDriftPerPt: CGFloat
   ) -> (target: WeatherSkyMetalView, localX: CGFloat, endPointInSelf: CGPoint, distance: CGFloat)? {
     guard let win = self.window else { return nil }
-    let refWinPt = convert(refLocalPoint, to: win)
+    let selfRect = currentWindowFrame()
+    guard !selfRect.isNull else { return nil }
+    let refWinX = selfRect.minX + refLocalPoint.x
+    let refWinY = selfRect.minY + refLocalPoint.y
 
     var bestTarget: WeatherSkyMetalView?
     var bestLocalX: CGFloat = 0
     var bestEndInSelf: CGPoint = refLocalPoint
     var bestDist: CGFloat = .greatestFiniteMagnitude
 
-    for other in Self.cardEdgeRegistry.allObjects {
+    for other in activePeerCards() {
       if other === self { continue }
       guard other.isCardEdge, other.window === win, !other.isHidden, other.alpha > 0.05 else {
         continue
       }
-      let otherRect = other.convert(other.bounds, to: win)
-      guard otherRect.width > 48, otherRect.height > 24 else { continue }
-      let dist = otherRect.minY - refWinPt.y
+      let otherRect = other.currentWindowFrame()
+      guard !otherRect.isNull, otherRect.width > 48, otherRect.height > 24 else { continue }
+      let dist = otherRect.minY - refWinY
       guard dist > 2.0 && dist <= 320.0 else { continue }
 
-      let projectedWinX = refWinPt.x + windDriftPerPt * dist
+      let projectedWinX = refWinX + windDriftPerPt * dist
       guard projectedWinX >= otherRect.minX - 8.0 && projectedWinX <= otherRect.maxX + 8.0 else {
         continue
       }
@@ -2326,8 +2402,10 @@ public final class WeatherSkyMetalView: ExpoView {
         let rawLocalX = projectedWinX - otherRect.minX
         let clampedX = max(otherRange.leftX, min(otherRange.rightX, rawLocalX))
         bestLocalX = clampedX
-        let landWinPt = CGPoint(x: otherRect.minX + clampedX, y: otherRect.minY)
-        bestEndInSelf = convert(landWinPt, from: win)
+        bestEndInSelf = CGPoint(
+          x: (otherRect.minX + clampedX) - selfRect.minX,
+          y: otherRect.minY - selfRect.minY
+        )
       }
     }
 
