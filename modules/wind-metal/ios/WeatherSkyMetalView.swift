@@ -17,6 +17,7 @@ public final class WeatherSkyMetalView: ExpoView {
   private let fogEmitter = CAEmitterLayer()
   private let rainEmitter = CAEmitterLayer()
   private let snowEmitter = CAEmitterLayer()
+  private let glassDropsEmitter = CAEmitterLayer()
 
   // Card-edge weather layers (active only when isCardEdge == true)
   private let cardWaterCapLayer = CAShapeLayer()
@@ -102,6 +103,11 @@ public final class WeatherSkyMetalView: ExpoView {
     snowEmitter.emitterPosition = CGPoint(x: b.width * 0.52, y: -14)
     snowEmitter.emitterSize = CGSize(width: b.width * 1.25, height: 1)
 
+    // Realistic water droplets lingering & slowly trickling on the background glass (behind cards)
+    glassDropsEmitter.frame = b
+    glassDropsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.45)
+    glassDropsEmitter.emitterSize = CGSize(width: b.width * 0.96, height: b.height * 0.88)
+
     // Card-edge weather geometry (top rim & rounded side shoulders)
     let cornerInset: CGFloat = min(20, b.width * 0.14)
     let topSpan = max(8, b.width - cornerInset * 2)
@@ -141,6 +147,7 @@ public final class WeatherSkyMetalView: ExpoView {
       fogEmitter.beginTime = now - 20.0
       rainEmitter.beginTime = now - 3.0
       snowEmitter.beginTime = now - 18.0
+      glassDropsEmitter.beginTime = now - 12.0
       cardRainTopEmitter.beginTime = now - 2.0
       cardRainSideLeftEmitter.beginTime = now - 2.0
       cardRainSideRightEmitter.beginTime = now - 2.5
@@ -422,7 +429,46 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
     layer.addSublayer(vignetteLayer)
 
-    // 11. Card-edge weather layers (active ONLY when isCardEdge == true)
+    // 11. Long-lasting realistic background glass raindrops (behind cards during rain/storm)
+    glassDropsEmitter.emitterShape = .rectangle
+    glassDropsEmitter.emitterMode = .surface
+    glassDropsEmitter.renderMode = .unordered
+    glassDropsEmitter.birthRate = 0
+
+    let staticDrop = CAEmitterCell()
+    staticDrop.contents = Self.glassDropSprite
+    staticDrop.birthRate = 1.4
+    staticDrop.lifetime = 16.0
+    staticDrop.lifetimeRange = 5.0
+    staticDrop.velocity = 0
+    staticDrop.scale = 0.24
+    staticDrop.scaleRange = 0.13
+    staticDrop.scaleSpeed = 0.003
+    staticDrop.alphaRange = 0.16
+    staticDrop.alphaSpeed = -0.042
+    staticDrop.color = UIColor(white: 1.0, alpha: 0.74).cgColor
+
+    let slidingDrop = CAEmitterCell()
+    slidingDrop.contents = Self.glassDropSprite
+    slidingDrop.birthRate = 0.55
+    slidingDrop.lifetime = 9.5
+    slidingDrop.lifetimeRange = 2.5
+    slidingDrop.velocity = 2.5
+    slidingDrop.velocityRange = 2.0
+    slidingDrop.xAcceleration = 0
+    slidingDrop.yAcceleration = 14.0
+    slidingDrop.emissionLongitude = .pi
+    slidingDrop.emissionRange = 0.04
+    slidingDrop.scale = 0.34
+    slidingDrop.scaleRange = 0.10
+    slidingDrop.alphaRange = 0.14
+    slidingDrop.alphaSpeed = -0.068
+    slidingDrop.color = UIColor(white: 1.0, alpha: 0.80).cgColor
+
+    glassDropsEmitter.emitterCells = [staticDrop, slidingDrop]
+    layer.addSublayer(glassDropsEmitter)
+
+    // 12. Card-edge weather layers (active ONLY when isCardEdge == true)
     // Glossy translucent water meniscus pooling along the top border during rain/storm
     cardWaterCapLayer.fillColor = UIColor(red: 0.78, green: 0.91, blue: 1.0, alpha: 0.34).cgColor
     cardWaterCapLayer.strokeColor = UIColor(red: 0.94, green: 0.98, blue: 1.0, alpha: 0.56).cgColor
@@ -673,6 +719,7 @@ public final class WeatherSkyMetalView: ExpoView {
     rainEmitter.isHidden = hideSky
     snowEmitter.isHidden = hideSky
     vignetteLayer.isHidden = hideSky
+    glassDropsEmitter.isHidden = hideSky
 
     let hideCard = !isCardEdge
     cardWaterCapLayer.isHidden = hideCard
@@ -692,6 +739,7 @@ public final class WeatherSkyMetalView: ExpoView {
       fogEmitter.birthRate = 0
       rainEmitter.birthRate = 0
       snowEmitter.birthRate = 0
+      glassDropsEmitter.birthRate = 0
 
       let isRain = (targetKind == "rain" || targetKind == "storm")
       let isSnow = (targetKind == "snow")
@@ -751,14 +799,18 @@ public final class WeatherSkyMetalView: ExpoView {
     // Fog
     fogEmitter.birthRate = targetKind == "fog" ? 1.4 : 0.0
 
-    // Rain & Storm scaled dynamically by mm/h (clean falling streaks, no random mid-air dots)
+    // Rain & Storm + long-lasting background glass raindrops (behind cards), scaled dynamically by mm/h
     if targetKind == "storm" || targetKind == "rain" {
       let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
       rainEmitter.birthRate = Float(0.20 + effRain * 1.65)
       rainEmitter.velocity = Float(0.76 + effRain * 0.46)
       rainEmitter.scale = Float(0.82 + effRain * 0.28)
+
+      glassDropsEmitter.birthRate = Float(0.28 + effRain * 1.45)
+      glassDropsEmitter.scale = Float(0.84 + effRain * 0.26)
     } else {
       rainEmitter.birthRate = 0.0
+      glassDropsEmitter.birthRate = 0.0
     }
 
     // Fine Snow scaled dynamically by snowfall intensity (flurries -> heavy snow)
