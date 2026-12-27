@@ -12,13 +12,14 @@ on:
           - 'Debug'
           - 'Release'
       runner:
-        description: 'Runner macOS (Intel ha meno coda rispetto ad ARM64 su GitHub)'
+        description: 'Runner macOS (macos-26 Apple Silicon è ~2.5x più veloce di Intel)'
         required: false
-        default: 'macos-26-intel'
+        default: 'macos-26'
         type: choice
         options:
-          - 'macos-26-intel'
           - 'macos-26'
+          - 'macos-15'
+          - 'macos-26-intel'
   push:
     branches:
       - dev
@@ -41,7 +42,7 @@ permissions:
 jobs:
   build:
     name: Build iOS Dev Client IPA
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     env:
       APP_VARIANT: dev
@@ -91,6 +92,11 @@ jobs:
           PROJECT_NAME=$(basename -s .xcworkspace *.xcworkspace)
           echo "PROJECT_NAME=${PROJECT_NAME}" >> "$GITHUB_ENV"
 
+          EXTRA_FLAGS="COMPILER_INDEX_STORE_ENABLE=NO"
+          if [ "${BUILD_CONFIG}" = "Debug" ]; then
+            EXTRA_FLAGS="${EXTRA_FLAGS} DEBUG_INFORMATION_FORMAT=dwarf"
+          fi
+
           xcodebuild archive \
             -workspace "${PROJECT_NAME}.xcworkspace" \
             -scheme "${PROJECT_NAME}" \
@@ -100,7 +106,8 @@ jobs:
             -archivePath "../build/${PROJECT_NAME}.xcarchive" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" | xcbeautify --renderer github-actions
+            CODE_SIGN_IDENTITY="" \
+            ${EXTRA_FLAGS} | xcbeautify --renderer github-actions
 
       - name: Package IPA
         env:
