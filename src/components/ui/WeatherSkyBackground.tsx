@@ -332,13 +332,51 @@ interface WeatherSkyBackgroundProps {
   weatherCode: number | null;
   isDay: boolean;
   precipitationMm?: number | null;
+  windSpeedKmh?: number | null;
+  windGustKmh?: number | null;
+  windDirectionDeg?: number | null;
   epochMs?: number;
   sun?: DailySun | null;
 }
 
 /**
- * Maps real precipitation rate (mm/h) and WMO code to a normalized [0.12 .. 1.0]
- * intensity factor driving particle density, velocity, scale, and glass droplet rate.
+ * Converts meteorological wind (speed, gusts, direction FROM in degrees) into
+ * normalized lateral screen push `windX` [-1..1] and `gustFactor` [0..1].
+ * Meteorological 90° (East) blows left (-x); 270° (West) blows right (+x).
+ */
+function computeWindVector(
+  speedKmh?: number | null,
+  gustKmh?: number | null,
+  directionDeg?: number | null
+): { windX: number; gustFactor: number } {
+  const speed = speedKmh != null && Number.isFinite(speedKmh) ? Math.max(0, speedKmh) : 0;
+  const gust =
+    gustKmh != null && Number.isFinite(gustKmh) ? Math.max(speed, gustKmh) : speed;
+  const strength = Math.min(1, (speed * 0.65 + gust * 0.35) / 52);
+  const gustFactor = Math.max(0, Math.min(1, (gust - speed) / 28));
+
+  if (strength < 0.02) {
+    return { windX: 0, gustFactor: 0 };
+  }
+
+  let lateral = -0.35; // gentle default right-to-left breeze if direction missing
+  if (directionDeg != null && Number.isFinite(directionDeg)) {
+    const rad = (directionDeg * Math.PI) / 180;
+    lateral = -Math.sin(rad);
+    if (Math.abs(lateral) < 0.18 && strength > 0.15) {
+      lateral = Math.cos(rad) >= 0 ? -0.18 : 0.18;
+    }
+  }
+
+  return {
+    windX: Math.max(-1, Math.min(1, lateral * strength)),
+    gustFactor,
+  };
+}
+
+/**
+ * Maps real precipitation rate (mm/h) and WMO code to a normalized [0.06 .. 1.0]
+ * intensity factor driving particle density, velocity, scale, and droplet rate.
  */
 function computePrecipIntensity(
   kind: SkyKind,
@@ -439,6 +477,8 @@ const HAS_NATIVE_CARD_EDGE = supportsWeatherCardEdge();
 export interface WeatherVisualState {
   kind: SkyKind;
   intensity: number;
+  windX: number;
+  gustFactor: number;
   paused: boolean;
 }
 
@@ -451,18 +491,25 @@ export function useWeatherVisual(): WeatherVisualState | null {
 export const WeatherVisualProvider = React.memo(function WeatherVisualProvider({
   weatherCode,
   precipitationMm,
+  windSpeedKmh,
+  windGustKmh,
+  windDirectionDeg,
   children,
 }: {
   weatherCode: number | null;
   precipitationMm?: number | null;
+  windSpeedKmh?: number | null;
+  windGustKmh?: number | null;
+  windDirectionDeg?: number | null;
   children: React.ReactNode;
 }) {
   const isFocused = useIsFocused();
   const value = useMemo<WeatherVisualState>(() => {
     const kind = classifyWmo(weatherCode);
     const intensity = computePrecipIntensity(kind, weatherCode, precipitationMm);
-    return { kind, intensity, paused: !isFocused };
-  }, [weatherCode, precipitationMm, isFocused]);
+    const { windX, gustFactor } = computeWindVector(windSpeedKmh, windGustKmh, windDirectionDeg);
+    return { kind, intensity, windX, gustFactor, paused: !isFocused };
+  }, [weatherCode, precipitationMm, windSpeedKmh, windGustKmh, windDirectionDeg, isFocused]);
 
   return (
     <WeatherVisualContext.Provider value={value}>
@@ -483,6 +530,11 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
       props.sun
     );
     const intensity = computePrecipIntensity(kind, props.weatherCode, props.precipitationMm);
+    const { windX, gustFactor } = computeWindVector(
+      props.windSpeedKmh,
+      props.windGustKmh,
+      props.windDirectionDeg
+    );
     return (
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <NativeWeatherSkyMetal
@@ -491,6 +543,8 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
           dayAmount={dayAmount}
           twilightAmount={twilightAmount}
           intensity={intensity}
+          windX={windX}
+          gustFactor={gustFactor}
           paused={!isFocused}
         />
       </View>
@@ -500,13 +554,15 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
 });
 
 /**
- * Native CoreAnimation card-edge weather overlay (pointerEvents="none", 0% CPU).
- * Renders rain splashes + water accumulation + trickling side droplets (rain/storm)
- * or soft snow accumulation cap + sliding flakes (snow) along GlassCard borders.
+ * Native CoreAnimation card-edge weather overlay (pointerEvents="none", 60fps synchronized).
+ * Renders coalescing rain drops, organic Bezier border menisci, sliding drops & cascade drips
+ * (rain/storm) or soft snow accumulation & clumps (snow) on GlassCard & StatusHero borders.
  */
 export const WeatherCardEdge = React.memo(function WeatherCardEdge({
   kind,
   intensity,
+  windX,
+  gustFactor,
   paused,
 }: WeatherVisualState) {
   if (!NativeWeatherSkyMetal || !HAS_NATIVE_CARD_EDGE) return null;
@@ -519,6 +575,8 @@ export const WeatherCardEdge = React.memo(function WeatherCardEdge({
         dayAmount={0}
         twilightAmount={0}
         intensity={intensity}
+        windX={windX}
+        gustFactor={gustFactor}
         cardEdge
         paused={paused}
       />

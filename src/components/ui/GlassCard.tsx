@@ -86,6 +86,8 @@ export function GlassCard({
       <WeatherCardEdge
         kind={weather.kind}
         intensity={weather.intensity}
+        windX={weather.windX}
+        gustFactor={weather.gustFactor}
         paused={weather.paused}
       />
     </View>

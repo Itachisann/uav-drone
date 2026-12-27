@@ -2,10 +2,289 @@ import ExpoModulesCore
 import QuartzCore
 import UIKit
 
-/// Apple Weather-style native CoreAnimation sky & particle renderer (CAGradientLayer + CAEmitterLayer).
-/// Runs entirely on iOS's out-of-process CoreAnimation Render Server at 120fps with ~0% CPU
-/// and zero Liquid Glass ScrollView blur contention.
+/// Single shared VSync CADisplayLink coordinator (60fps, `.common` RunLoop mode) that steps
+/// all visible active card-edge weather views in one synchronized batch per frame so vertical
+/// scrolling stays buttery smooth without timer contention.
+private final class WeatherDisplayLinkDriver: NSObject {
+  static let shared = WeatherDisplayLinkDriver()
+
+  private let views = NSHashTable<WeatherSkyMetalView>.weakObjects()
+  private var displayLink: CADisplayLink?
+  private var lastTimestamp: CFTimeInterval = 0
+
+  func register(_ view: WeatherSkyMetalView) {
+    views.add(view)
+    ensureRunning()
+  }
+
+  func unregister(_ view: WeatherSkyMetalView) {
+    views.remove(view)
+    if views.allObjects.isEmpty {
+      stop()
+    }
+  }
+
+  private func ensureRunning() {
+    guard displayLink == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
+    if #available(iOS 15.0, *) {
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+    }
+    lastTimestamp = 0
+    link.add(to: .main, forMode: .common)
+    displayLink = link
+  }
+
+  private func stop() {
+    displayLink?.invalidate()
+    displayLink = nil
+    lastTimestamp = 0
+  }
+
+  @objc private func onFrame(_ link: CADisplayLink) {
+    let active = views.allObjects
+    if active.isEmpty {
+      stop()
+      return
+    }
+    let dt: CGFloat
+    if lastTimestamp == 0 {
+      dt = 1.0 / 60.0
+    } else {
+      dt = CGFloat(max(0.004, min(0.05, link.timestamp - lastTimestamp)))
+    }
+    lastTimestamp = link.timestamp
+
+    let now = link.timestamp
+    for view in active {
+      view.stepFrame(dt: dt, now: now)
+    }
+  }
+}
+
+/// 4-layer optical Bezier/metaball liquid meniscus for dark frosted glass card borders.
+/// Renders organic, variable-thickness curved water pools (top edge) and surface-tension
+/// hanging pendant drops (bottom margin) with contact shadow, translucent refractive body
+/// gradient, 3D Fresnel rim catchlight, and crisp specular highlights — ZERO stretched textures.
+private final class OrganicLiquidMeniscus {
+  let container = CALayer()
+  private let shadowLayer = CAShapeLayer()
+  private let bodyGradLayer = CAGradientLayer()
+  private let bodyMaskLayer = CAShapeLayer()
+  private let rimLightLayer = CAShapeLayer()
+  private let specularLayer = CAShapeLayer()
+  private let isBottom: Bool
+  private var bandY: CGFloat = -14
+  private var bandH: CGFloat = 16
+
+  init(isBottom: Bool) {
+    self.isBottom = isBottom
+    container.masksToBounds = false
+
+    // 1. Soft dark contact shadow grounding the liquid on dark frosted glass
+    shadowLayer.fillColor = UIColor(red: 0.01, green: 0.03, blue: 0.08, alpha: 0.36).cgColor
+    shadowLayer.shadowColor = UIColor(red: 0.0, green: 0.02, blue: 0.06, alpha: 0.55).cgColor
+    shadowLayer.shadowOffset = CGSize(width: 0, height: isBottom ? 2.2 : 1.3)
+    shadowLayer.shadowRadius = 2.4
+    shadowLayer.shadowOpacity = 1.0
+    container.addSublayer(shadowLayer)
+
+    // 2. Refractive translucent liquid volume masked to the exact organic Bezier silhouette
+    if isBottom {
+      // Bottom hanging pendant drop: clear contact neck -> dark refractive core -> bright bottom caustic lens
+      bodyGradLayer.colors = [
+        UIColor(red: 0.52, green: 0.76, blue: 0.96, alpha: 0.16).cgColor,
+        UIColor(red: 0.04, green: 0.10, blue: 0.20, alpha: 0.42).cgColor,
+        UIColor(red: 0.68, green: 0.88, blue: 1.00, alpha: 0.34).cgColor,
+        UIColor(red: 0.90, green: 0.97, blue: 1.00, alpha: 0.62).cgColor,
+      ]
+      bodyGradLayer.locations = [0.0, 0.36, 0.72, 1.0]
+    } else {
+      // Top border liquid pool: dark inverted upper dome -> clear glass interior -> bright lower caustic rim
+      bodyGradLayer.colors = [
+        UIColor(red: 0.04, green: 0.11, blue: 0.22, alpha: 0.44).cgColor,
+        UIColor(red: 0.62, green: 0.82, blue: 0.98, alpha: 0.15).cgColor,
+        UIColor(red: 0.78, green: 0.92, blue: 1.00, alpha: 0.36).cgColor,
+        UIColor(red: 0.92, green: 0.98, blue: 1.00, alpha: 0.56).cgColor,
+      ]
+      bodyGradLayer.locations = [0.0, 0.40, 0.76, 1.0]
+    }
+    bodyGradLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+    bodyGradLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+    bodyMaskLayer.fillColor = UIColor.white.cgColor
+    bodyGradLayer.mask = bodyMaskLayer
+    container.addSublayer(bodyGradLayer)
+
+    // 3. Crisp 3D Fresnel luminous rim along the curved outer surface
+    rimLightLayer.fillColor = nil
+    rimLightLayer.strokeColor = UIColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 0.72).cgColor
+    rimLightLayer.lineWidth = 0.95
+    rimLightLayer.lineCap = .round
+    rimLightLayer.lineJoin = .round
+    container.addSublayer(rimLightLayer)
+
+    // 4. Glossy upper-left specular highlight arcs perched on every organic lobe crest
+    specularLayer.fillColor = nil
+    specularLayer.strokeColor = UIColor(white: 1.0, alpha: 0.88).cgColor
+    specularLayer.lineWidth = 1.15
+    specularLayer.lineCap = .round
+    container.addSublayer(specularLayer)
+  }
+
+  func updateFrame(for cardBounds: CGRect) {
+    container.frame = cardBounds
+    shadowLayer.frame = cardBounds
+    rimLightLayer.frame = cardBounds
+    specularLayer.frame = cardBounds
+
+    if isBottom {
+      bandY = cardBounds.height - 2.0
+      bandH = 20.0
+    } else {
+      bandY = -14.0
+      bandH = 16.0
+    }
+    bodyGradLayer.frame = CGRect(x: 0, y: bandY, width: cardBounds.width, height: bandH)
+    bodyMaskLayer.frame = bodyGradLayer.bounds
+  }
+
+  func clear() {
+    shadowLayer.path = nil
+    bodyMaskLayer.path = nil
+    rimLightLayer.path = nil
+    specularLayer.path = nil
+  }
+
+  struct Lobe {
+    let x: CGFloat
+    let halfWidth: CGFloat
+    let height: CGFloat
+    let bulgeRatio: CGFloat // 0..1; near 1.0 adds downward gravity necking for bottom pendant drops
+  }
+
+  /// Renders isolated organic metaball Bezier islands for every coalesced cluster along the border.
+  func rebuild(lobes: [Lobe], rangeLeft: CGFloat, rangeRight: CGFloat, cardHeight: CGFloat) {
+    guard !lobes.isEmpty, rangeRight > rangeLeft + 6 else {
+      clear()
+      return
+    }
+
+    let sorted = lobes.sorted { $0.x < $1.x }
+
+    // Partition into completely separate contiguous islands (dry glass between distant puddles!)
+    var islands: [[Lobe]] = []
+    var current: [Lobe] = [sorted[0]]
+    var currentMaxX = sorted[0].x + sorted[0].halfWidth
+
+    for i in 1..<sorted.count {
+      let lobe = sorted[i]
+      let lobeMinX = lobe.x - lobe.halfWidth
+      if lobeMinX <= currentMaxX + 5.0 {
+        current.append(lobe)
+        currentMaxX = max(currentMaxX, lobe.x + lobe.halfWidth)
+      } else {
+        islands.append(current)
+        current = [lobe]
+        currentMaxX = lobe.x + lobe.halfWidth
+      }
+    }
+    islands.append(current)
+
+    let fillPath = UIBezierPath()
+    let rimPath = UIBezierPath()
+    let specPath = UIBezierPath()
+
+    let baseY: CGFloat = isBottom ? (cardHeight - 0.6) : 0.8
+    let dirY: CGFloat = isBottom ? 1.0 : -1.0
+
+    for island in islands {
+      let minX = max(rangeLeft, island.map { $0.x - $0.halfWidth }.min() ?? rangeLeft)
+      let maxX = min(rangeRight, island.map { $0.x + $0.halfWidth }.max() ?? rangeRight)
+      let span = maxX - minX
+      guard span > 3.0 else { continue }
+
+      let steps = max(10, min(32, Int(ceil(span / 2.2))))
+      var pts: [CGPoint] = []
+      pts.reserveCapacity(steps + 1)
+
+      for s in 0...steps {
+        let u = CGFloat(s) / CGFloat(steps)
+        let x = minX + u * span
+
+        // Metaball smooth power-sum: merges touching lobes with concave organic bridges
+        var sumPow: CGFloat = 0
+        for lobe in island {
+          let sigma = max(2.2, lobe.halfWidth * 0.48)
+          let dx = x - lobe.x
+          let g = exp(-(dx * dx) / (2.0 * sigma * sigma))
+          // Subtle gravity pendant profile sharpening as bottom drops approach critical mass
+          let shaped = (isBottom && lobe.bulgeRatio > 0.45)
+            ? CGFloat(pow(Double(g), Double(1.0 + (lobe.bulgeRatio - 0.45) * 0.65)))
+            : g
+          let contrib = lobe.height * shaped
+          if contrib > 0.01 {
+            sumPow += CGFloat(pow(Double(contrib), 1.65))
+          }
+        }
+        var h = sumPow > 0 ? CGFloat(pow(Double(sumPow), 1.0 / 1.65)) : 0
+        // Smooth surface-tension contact-angle taper at island endpoints
+        let endTaper = min(1.0, sin(u * .pi) * 2.4)
+        h = min(isBottom ? 13.5 : 8.5, h * endTaper)
+        pts.append(CGPoint(x: x, y: baseY + dirY * h))
+      }
+
+      // Closed smooth quadratic Bezier body
+      fillPath.move(to: CGPoint(x: minX, y: baseY))
+      fillPath.addLine(to: pts[0])
+      rimPath.move(to: pts[0])
+
+      for i in 1..<(pts.count - 1) {
+        let mid = CGPoint(
+          x: (pts[i].x + pts[i + 1].x) * 0.5,
+          y: (pts[i].y + pts[i + 1].y) * 0.5
+        )
+        fillPath.addQuadCurve(to: mid, controlPoint: pts[i])
+        rimPath.addQuadCurve(to: mid, controlPoint: pts[i])
+      }
+      if let last = pts.last {
+        fillPath.addLine(to: last)
+        rimPath.addLine(to: last)
+      }
+      fillPath.addLine(to: CGPoint(x: maxX, y: baseY))
+      fillPath.close()
+
+      // Glossy specular crescent perched on the upper-left slope of every lobe crest
+      for lobe in island where lobe.height >= 2.1 {
+        let lx0 = max(minX + 1.5, lobe.x - lobe.halfWidth * 0.52)
+        let lx1 = min(maxX - 1.5, lobe.x - lobe.halfWidth * 0.04)
+        guard lx1 > lx0 + 1.5 else { continue }
+        let ly0 = baseY + dirY * (lobe.height * (isBottom ? 0.58 : 0.64))
+        let ly1 = baseY + dirY * (lobe.height * (isBottom ? 0.78 : 0.84))
+        let lMidX = (lx0 + lx1) * 0.5
+        let lCtrlY = baseY + dirY * (lobe.height * (isBottom ? 0.74 : 0.82))
+        specPath.move(to: CGPoint(x: lx0, y: ly0))
+        specPath.addQuadCurve(to: CGPoint(x: lx1, y: ly1), controlPoint: CGPoint(x: lMidX, y: lCtrlY))
+      }
+    }
+
+    shadowLayer.path = fillPath.cgPath
+    rimLightLayer.path = rimPath.cgPath
+    specularLayer.path = specPath.cgPath
+
+    var tx = CGAffineTransform(translationX: 0, y: -bandY)
+    bodyMaskLayer.path = fillPath.cgPath.copy(using: &tx)
+  }
+}
+
+/// Apple Weather-style native CoreAnimation sky & real-time card liquid physics renderer.
+/// - Background sky (`!isCardEdge`): zero static background droplets — only active wind-driven
+///   rain/snow, sky palette, clouds, fog, stars, and storm lightning on the Render Server.
+/// - Card overlays (`isCardEdge`): 60fps CADisplayLink-synchronized pure coalescence physics
+///   with organic Bezier liquid menisci (top & bottom margins), sliding card-face drops with
+///   optical lens refraction & evaporating moisture trails, perimeter latching, and wind-tilted
+///   cascading drips between cards.
 public final class WeatherSkyMetalView: ExpoView {
+  // MARK: - Sky Layers (active when !isCardEdge)
   private let skyGradient = CAGradientLayer()
   private let twilightGradient = CAGradientLayer()
   private let celestialLayer = CALayer()
@@ -17,78 +296,104 @@ public final class WeatherSkyMetalView: ExpoView {
   private let fogEmitter = CAEmitterLayer()
   private let rainEmitter = CAEmitterLayer()
   private let snowEmitter = CAEmitterLayer()
-  // Unified discrete background glass-pane droplet container (active when !isCardEdge)
-  private let skyGlassFXLayer = CALayer()
 
-  // Card-edge weather layers (active only when isCardEdge == true)
+  // MARK: - Card-Edge & Surface Layers (active ONLY when isCardEdge == true)
+  private let topMeniscus = OrganicLiquidMeniscus(isBottom: false)
+  private let bottomMeniscus = OrganicLiquidMeniscus(isBottom: true)
   private let cardSnowCapLayer = CAShapeLayer()
   private let cardFXLayer = CALayer()
 
-  // Weak registry of active card-edge views + active background sky view so drops
-  // falling from one card can land cumulatively on the card below and swallow drops mid-fall.
+  // Weak registry of active card-edge views for card-to-card cascade physics
   private static let cardEdgeRegistry = NSHashTable<WeatherSkyMetalView>.weakObjects()
-  private static weak var activeBackgroundSkyView: WeatherSkyMetalView?
 
-  // Discrete resting rain bead on the top border of a card that organically evolves
-  // into a localized glistening puddle ("pozzetto") as more drops coalesce into it!
-  private final class RainBead {
+  // MARK: - Physical Droplet Models (Pure Coalescence)
+
+  /// Discrete water node along the top card border.
+  /// Small unmerged droplets (< 1.65) render with a natural circular sprite (never stretched).
+  /// Once 2+ droplets coalesce (>= 1.65), the node renders seamlessly through `topMeniscus`
+  /// as an organic Bezier metaball liquid pool!
+  private final class TopEdgeNode {
     var x: CGFloat
     var volume: CGFloat
-    let overflowThreshold: CGFloat
-    let aspectJitter: CGFloat
-    let layer: CALayer
+    let cornerPinThreshold: CGFloat
+    let faceSpillThreshold: CGFloat
+    var spriteLayer: CALayer? // present ONLY while small & unmerged (volume < 1.65)
 
     init(
       x: CGFloat,
       volume: CGFloat,
-      overflowThreshold: CGFloat,
-      aspectJitter: CGFloat = CGFloat.random(in: 0.88...1.14),
-      layer: CALayer
+      cornerPinThreshold: CGFloat,
+      faceSpillThreshold: CGFloat,
+      spriteLayer: CALayer?
     ) {
       self.x = x
       self.volume = volume
-      self.overflowThreshold = overflowThreshold
-      self.aspectJitter = aspectJitter
+      self.cornerPinThreshold = cornerPinThreshold
+      self.faceSpillThreshold = faceSpillThreshold
+      self.spriteLayer = spriteLayer
+    }
+
+    var isMeniscus: Bool {
+      return volume >= 1.65
+    }
+
+    var halfWidth: CGFloat {
+      if volume < 1.65 {
+        let c = CGFloat(pow(Double(max(0.2, volume)), 0.35))
+        return (2.2 * c + 1.2) * 0.72
+      }
+      let excess = volume - 1.65
+      return min(34.0, 4.6 + 3.4 * CGFloat(pow(Double(excess), 0.62)))
+    }
+
+    var meniscusHeight: CGFloat {
+      let c = CGFloat(pow(Double(max(0.4, volume)), 0.34))
+      return min(6.8, 1.85 * c + 1.10)
+    }
+
+    var leftEdge: CGFloat { x - halfWidth }
+    var rightEdge: CGFloat { x + halfWidth }
+  }
+
+  /// Discrete droplet on the card's front glass surface.
+  /// Starts small; grows ONLY via coalescence; slides downward when mass overcomes friction,
+  /// renders an optical lens caustic halo when large, leaves evaporating moisture trails,
+  /// latches onto side perimeters if blown laterally, and feeds into the bottom margin!
+  private final class SurfaceDrop {
+    var x: CGFloat
+    var y: CGFloat
+    var volume: CGFloat
+    let pinThreshold: CGFloat
+    let layer: CALayer
+    let lensHaloLayer: CALayer
+    var isSliding: Bool = false
+    var vy: CGFloat = 0
+    var vx: CGFloat = 0
+    var trailLastPt: CGPoint
+    var age: CFTimeInterval = 0
+
+    init(x: CGFloat, y: CGFloat, volume: CGFloat, pinThreshold: CGFloat, layer: CALayer, lensHaloLayer: CALayer) {
+      self.x = x
+      self.y = y
+      self.volume = volume
+      self.pinThreshold = pinThreshold
       self.layer = layer
+      self.lensHaloLayer = lensHaloLayer
+      self.trailLastPt = CGPoint(x: x, y: y)
     }
 
-    var layerSize: CGSize {
-      let cappedForBead = min(max(0.20, volume), 5.0)
-      let c = CGFloat(pow(Double(cappedForBead), 0.38))
-      let base = 2.65 * c + 1.35
-
-      // Above volume 5.0, gravity caps height while the bead spreads horizontally
-      // into a localized glossy puddle ("pozzetto") that widens with each merged drop!
-      let puddleExcess = max(0.0, volume - 5.0)
-      let extraW = puddleExcess > 0 ? min(64.0, 3.2 * CGFloat(pow(Double(puddleExcess), 0.72))) : 0.0
-      let extraH = min(2.5, puddleExcess * 0.13)
-
-      let w = base * 1.48 * aspectJitter + extraW
-      let h = (base + extraH) / sqrt(aspectJitter)
-      return CGSize(width: w, height: h)
+    var baseDiameter: CGFloat {
+      let c = CGFloat(pow(Double(max(0.25, volume)), 0.36))
+      return min(15.5, 3.1 * c + 1.7)
     }
 
-    // Visible glassDropSprite ellipse spans ~66% of layer width
-    var visualWidth: CGFloat {
-      return layerSize.width * 0.66
-    }
-
-    var leftEdge: CGFloat {
-      return x - visualWidth * 0.5
-    }
-
-    var rightEdge: CGFloat {
-      return x + visualWidth * 0.5
-    }
-
-    // Bottom of dropRect sits at 0.89*h (0.39*h below center); align flush on y = 0.8
-    var restingY: CGFloat {
-      return 0.8 - layerSize.height * 0.37
+    var visualRadius: CGFloat {
+      return baseDiameter * 0.36
     }
   }
 
-  // Discrete drop clinging to or sliding down the outer left/right vertical border of a card.
-  // Stops at variable heights based on weight/thickness and merges cumulatively with later drops!
+  /// Discrete drop clinging to or running down the left/right vertical perimeter of a card.
+  /// Stops at weight-dependent heights, coalesces cumulatively, and flows into the bottom margin!
   private final class SideBead {
     let isLeft: Bool
     var y: CGFloat
@@ -98,7 +403,7 @@ public final class WeatherSkyMetalView: ExpoView {
     var vy: CGFloat
     var stopY: CGFloat
     var reachesBottom: Bool
-    var wakeAccum: CGFloat = 0
+    var lastTrailY: CGFloat
 
     init(
       isLeft: Bool,
@@ -118,16 +423,17 @@ public final class WeatherSkyMetalView: ExpoView {
       self.vy = vy
       self.stopY = stopY
       self.reachesBottom = reachesBottom
+      self.lastTrailY = y
     }
 
     var baseSize: CGFloat {
-      let c = CGFloat(pow(Double(max(0.4, volume)), 0.38))
-      return 2.65 * c + 1.50
+      let c = CGFloat(pow(Double(max(0.35, volume)), 0.36))
+      return min(13.5, 2.75 * c + 1.55)
     }
 
     var layerSize: CGSize {
       let b = baseSize
-      return CGSize(width: b * 1.04, height: b * 1.48)
+      return CGSize(width: b * 0.96, height: b * 1.34)
     }
 
     var visualHeight: CGFloat {
@@ -135,98 +441,94 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
-  // Discrete glass-pane droplet on the background sky (same realistic coalesce/slide physics,
-  // spanning from tiny mist beads up to big dramatic "gocciolone"!)
-  private final class BgGlassDrop {
+  /// Hanging surface-tension water drop accumulating along the bottom margin of a card.
+  /// Rendered through `bottomMeniscus` as an organic Bezier pendant drop until mass exceeds
+  /// `criticalMass`, at which point it detaches and cascades onto the card underneath!
+  private final class BottomPendantNode {
     var x: CGFloat
-    var y: CGFloat
     var volume: CGFloat
-    let slideThreshold: CGFloat
-    let aspectJitter: CGFloat
-    let layer: CALayer
-    var isSliding: Bool = false
-    var vy: CGFloat = 0
-    var stopY: CGFloat = 0
-    var reachesBottom: Bool = false
-    var wakeAccum: CGFloat = 0
-    var age: CFTimeInterval = 0
+    let criticalMass: CGFloat
+    var swayBias: CGFloat
 
-    init(
-      x: CGFloat,
-      y: CGFloat,
-      volume: CGFloat,
-      slideThreshold: CGFloat,
-      aspectJitter: CGFloat = CGFloat.random(in: 0.90...1.12),
-      layer: CALayer
-    ) {
+    init(x: CGFloat, volume: CGFloat, criticalMass: CGFloat) {
       self.x = x
-      self.y = y
       self.volume = volume
-      self.slideThreshold = slideThreshold
-      self.aspectJitter = aspectJitter
-      self.layer = layer
+      self.criticalMass = criticalMass
+      self.swayBias = CGFloat.random(in: -1...1)
     }
 
-    var baseSize: CGFloat {
-      let c = CGFloat(pow(Double(max(0.25, volume)), 0.42))
-      return 3.75 * c + 2.35
+    var halfWidth: CGFloat {
+      let c = CGFloat(pow(Double(max(0.4, volume)), 0.42))
+      return min(18.0, 3.0 * c + 2.2)
     }
 
-    var layerSize: CGSize {
-      let b = min(28.0, baseSize)
-      let stretch: CGFloat = isSliding ? 1.28 : 1.06
-      return CGSize(width: b * 1.08 * aspectJitter, height: b * stretch)
+    var pendantHeight: CGFloat {
+      let ratio = min(1.15, volume / max(1.0, criticalMass))
+      let base = 2.0 * CGFloat(pow(Double(max(0.4, volume)), 0.36)) + 1.2
+      // Swells downward noticeably as it approaches critical detachment mass
+      return min(12.5, base * (0.85 + ratio * 0.58))
     }
 
-    var visualRadius: CGFloat {
-      return layerSize.width * 0.34
+    var bulgeRatio: CGFloat {
+      return min(1.0, volume / max(1.0, criticalMass))
     }
   }
 
-  // Per-card & background discrete rain/snow simulation state
+  // MARK: - Simulation Limits & State
   private static let snowBinCount = 40
-  private static let maxRainBeads = 18
-  private static let maxSideBeadsPerSide = 6
-  private static let maxBgGlassDrops = 34
-  private static let maxActiveRunners = 3
+  private static let maxTopNodes = 14
+  private static let maxSurfaceDrops = 6
+  private static let maxSideBeadsPerSide = 5
+  private static let maxBottomNodes = 8
+  private static let maxActiveRollovers = 3
 
-  private var rainBeads: [RainBead] = []
+  private var topNodes: [TopEdgeNode] = []
+  private var surfaceDrops: [SurfaceDrop] = []
   private var sideBeads: [SideBead] = []
-  private var bgDrops: [BgGlassDrop] = []
+  private var bottomNodes: [BottomPendantNode] = []
 
+  private var topMeniscusDirty: Bool = false
+  private var bottomMeniscusDirty: Bool = false
   private var cornerCooldownLeft: CFTimeInterval = 0
   private var cornerCooldownRight: CFTimeInterval = 0
+  private var faceSpillCooldown: CFTimeInterval = 0
+  private var bottomDetachCooldown: CFTimeInterval = 0
 
   private var snowBins: [CGFloat] = Array(repeating: 0, count: WeatherSkyMetalView.snowBinCount)
   private var snowBinBias: [CGFloat] = []
   private var snowSettleAccum: CFTimeInterval = 0
 
   private var cardSpawnRateScale: CGFloat = 1.0
-  private var cardHotspots: [CGFloat] = [0.25, 0.75]
+  private var cardHotspots: [CGFloat] = [0.24, 0.76]
   private var cardTilt: CGFloat = 0.0
 
-  private var accumTimer: Timer?
-  private var lastTickTime: CFTimeInterval = 0
   private var activeIncoming: Int = 0
-  private var activeRunners: Int = 0
+  private var activeRollovers: Int = 0
   private var lastAccumKind: String = ""
   private var simGeneration: Int = 0
 
+  // Weather & real wind props
   private var targetKind: String = "clear"
   private var targetDayAmount: CGFloat = 0.0
   private var targetTwilightAmount: CGFloat = 0.0
   private var targetIntensity: CGFloat = 0.55
+  private var targetWindX: CGFloat = -0.15
+  private var targetGustFactor: CGFloat = 0.15
   private var isCardEdge: Bool = false
   private var isExternallyPaused: Bool = false
   private var hasLaidOutBounds: Bool = false
+  private var isRegisteredInDriver: Bool = false
 
-  // Cached procedural particle sprites (created once, shared across instances)
+  // Cached procedural sprites (shared once across all instances)
   private static let snowSprite: CGImage? = makeRadialSprite(size: 16, innerAlpha: 1.0, falloffPower: 1.8)
   private static let starSprite: CGImage? = makeRadialSprite(size: 8, innerAlpha: 1.0, falloffPower: 2.2)
   private static let cloudSprite: CGImage? = makeRadialSprite(size: 128, innerAlpha: 0.34, falloffPower: 2.1)
   private static let haloSprite: CGImage? = makeRadialSprite(size: 256, innerAlpha: 0.55, falloffPower: 2.6)
   private static let rainSprite: CGImage? = makeRainStreakSprite(width: 4, height: 52)
   private static let glassDropSprite: CGImage? = makeGlassDropSprite(size: 64)
+  private static let opticalLensSprite: CGImage? = makeOpticalLensSprite(size: 64)
+
+  // MARK: - Init & Lifecycle
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -236,24 +538,22 @@ public final class WeatherSkyMetalView: ExpoView {
     isUserInteractionEnabled = false
     backgroundColor = .clear
 
-    // Unique per-card non-uniform profile: 1, 2, or 3 random localized puddle zones
-    // (e.g. left-only on one card, right-only on another, 3 distinct pozzetti on a third!)
-    cardSpawnRateScale = CGFloat.random(in: 0.72...1.32)
+    // Unique per-card non-uniform accumulation hotspots (1, 2, or 3 zones)
+    cardSpawnRateScale = CGFloat.random(in: 0.74...1.30)
     let hotspotCount = Int.random(in: 1...3)
     if hotspotCount == 1 {
-      // Often near left or right side, sometimes mid-left/mid-right
       let pick = CGFloat.random(in: 0..<1)
       let pos: CGFloat = pick < 0.42
-        ? CGFloat.random(in: 0.06...0.30)
-        : (pick < 0.84 ? CGFloat.random(in: 0.70...0.94) : CGFloat.random(in: 0.34...0.66))
+        ? CGFloat.random(in: 0.07...0.28)
+        : (pick < 0.84 ? CGFloat.random(in: 0.72...0.93) : CGFloat.random(in: 0.35...0.65))
       cardHotspots = [pos]
     } else if hotspotCount == 2 {
       cardHotspots = [CGFloat.random(in: 0.08...0.42), CGFloat.random(in: 0.58...0.92)]
     } else {
       cardHotspots = [
-        CGFloat.random(in: 0.07...0.26),
-        CGFloat.random(in: 0.38...0.62),
-        CGFloat.random(in: 0.74...0.93),
+        CGFloat.random(in: 0.07...0.25),
+        CGFloat.random(in: 0.39...0.61),
+        CGFloat.random(in: 0.75...0.93),
       ]
     }
     cardTilt = CGFloat.random(in: -0.35...0.35)
@@ -272,7 +572,7 @@ public final class WeatherSkyMetalView: ExpoView {
   }
 
   deinit {
-    accumTimer?.invalidate()
+    WeatherDisplayLinkDriver.shared.unregister(self)
   }
 
   public override func layoutSubviews() {
@@ -296,58 +596,58 @@ public final class WeatherSkyMetalView: ExpoView {
       height: haloSize
     )
 
-    // Stars across upper 62% of sky
     starsEmitter.frame = b
     starsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.30)
     starsEmitter.emitterSize = CGSize(width: b.width, height: b.height * 0.60)
 
-    // Soft clouds drifting gently across upper 55%
     cloudsEmitter.frame = b
     cloudsEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.25)
     cloudsEmitter.emitterSize = CGSize(width: b.width * 1.3, height: b.height * 0.40)
 
-    // Fog drifting across full viewport
     fogEmitter.frame = b
     fogEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: b.height * 0.52)
     fogEmitter.emitterSize = CGSize(width: b.width * 1.3, height: b.height * 0.85)
 
-    // Rain spawned along full top edge (+ horizontal overscan for gentle wind slant)
+    // Rain & snow spawned with generous horizontal overscan so wind-slanted rain covers full width
     rainEmitter.frame = b
-    rainEmitter.emitterPosition = CGPoint(x: b.width * 0.55, y: -24)
-    rainEmitter.emitterSize = CGSize(width: b.width * 1.35, height: 1)
+    rainEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: -24)
+    rainEmitter.emitterSize = CGSize(width: b.width * 1.65, height: 1)
 
-    // Fine snow spawned along full top edge
     snowEmitter.frame = b
-    snowEmitter.emitterPosition = CGPoint(x: b.width * 0.52, y: -14)
-    snowEmitter.emitterSize = CGSize(width: b.width * 1.25, height: 1)
+    snowEmitter.emitterPosition = CGPoint(x: b.width * 0.5, y: -14)
+    snowEmitter.emitterSize = CGSize(width: b.width * 1.50, height: 1)
 
-    // Unified discrete background glass-pane droplet container (behind cards)
-    skyGlassFXLayer.frame = b
-
-    // Card-edge weather geometry (top rim)
+    // Card-edge weather layers
     let r = cardCornerRadius()
+    topMeniscus.updateFrame(for: b)
+    bottomMeniscus.updateFrame(for: b)
     cardSnowCapLayer.frame = b
     cardFXLayer.frame = b
 
     if isCardEdge {
       let range = cardTopRange()
-      for bead in rainBeads {
-        bead.x = max(range.leftX, min(range.rightX, bead.x))
-        bead.layer.position = CGPoint(x: bead.x, y: bead.restingY)
+      for node in topNodes {
+        node.x = max(range.leftX, min(range.rightX, node.x))
+        if let sp = node.spriteLayer {
+          sp.position = CGPoint(x: node.x, y: 0.8 - sp.bounds.height * 0.37)
+        }
       }
       for sb in sideBeads {
-        let sx: CGFloat = sb.isLeft ? -1.2 : (b.width + 1.2)
+        let sx: CGFloat = sb.isLeft ? -1.1 : (b.width + 1.1)
         sb.y = max(r, min(max(r, b.height - r), sb.y))
         sb.layer.position = CGPoint(x: sx, y: sb.y)
       }
+      for bn in bottomNodes {
+        bn.x = max(range.leftX, min(range.rightX, bn.x))
+      }
       if targetKind == "snow" {
         rebuildSnowPath(animated: false)
+      } else {
+        rebuildTopMeniscus()
+        rebuildBottomMeniscus()
       }
     }
 
-    // Pre-warm distant sky emitter timelines ONLY once real screen bounds are set so particles
-    // immediately fill the viewport without clumping at (0, 0).
-    // Card-edge AND background glass droplets intentionally start empty and build drop by drop!
     if !hasLaidOutBounds {
       hasLaidOutBounds = true
       let now = CACurrentMediaTime()
@@ -366,6 +666,8 @@ public final class WeatherSkyMetalView: ExpoView {
     updateCardRegistry()
     updatePauseState()
   }
+
+  // MARK: - Expo Props
 
   func setKind(_ kind: String) {
     guard kind != targetKind else { return }
@@ -394,6 +696,21 @@ public final class WeatherSkyMetalView: ExpoView {
     applyWeatherState(animated: true)
   }
 
+  func setWindX(_ value: Double) {
+    let clamped = CGFloat(max(-1.0, min(1.0, value)))
+    guard abs(clamped - targetWindX) > 0.01 else { return }
+    targetWindX = clamped
+    if !isCardEdge {
+      applyWindToSkyEmitters()
+    }
+  }
+
+  func setGustFactor(_ value: Double) {
+    let clamped = CGFloat(max(0.0, min(1.0, value)))
+    guard abs(clamped - targetGustFactor) > 0.01 else { return }
+    targetGustFactor = clamped
+  }
+
   func setCardEdge(_ enabled: Bool) {
     guard enabled != isCardEdge else { return }
     isCardEdge = enabled
@@ -403,7 +720,7 @@ public final class WeatherSkyMetalView: ExpoView {
     backgroundColor = .clear
     updateCardRegistry()
     applyWeatherState(animated: false)
-    updateAccumulationTimer()
+    updateSimulationDriver()
   }
 
   func setPaused(_ paused: Bool) {
@@ -414,16 +731,8 @@ public final class WeatherSkyMetalView: ExpoView {
   private func updateCardRegistry() {
     if isCardEdge && window != nil {
       Self.cardEdgeRegistry.add(self)
-      if Self.activeBackgroundSkyView === self {
-        Self.activeBackgroundSkyView = nil
-      }
     } else {
       Self.cardEdgeRegistry.remove(self)
-      if !isCardEdge && window != nil {
-        Self.activeBackgroundSkyView = self
-      } else if Self.activeBackgroundSkyView === self {
-        Self.activeBackgroundSkyView = nil
-      }
     }
   }
 
@@ -433,10 +742,33 @@ public final class WeatherSkyMetalView: ExpoView {
     if layer.speed != targetSpeed {
       layer.speed = targetSpeed
     }
-    updateAccumulationTimer()
+    updateSimulationDriver()
   }
 
-  // MARK: - Discrete Card-Edge Rain & Snow Physics
+  private func updateSimulationDriver() {
+    let isRain = (targetKind == "rain" || targetKind == "storm")
+    let isSnow = (targetKind == "snow")
+    let activePrecip = isRain || isSnow
+    let precipFamily = isSnow ? "snow" : (isRain ? "rain" : "")
+
+    if precipFamily != lastAccumKind {
+      lastAccumKind = precipFamily
+      resetAccumulation()
+    }
+
+    // Background sky has ZERO static/CPU droplets (pure Render Server CAEmitterLayer at 0% CPU!).
+    // Only visible card-edge views with active rain/storm/snow register on the shared 60fps CADisplayLink.
+    let shouldRun = isCardEdge && activePrecip && !isExternallyPaused && window != nil
+    if shouldRun && !isRegisteredInDriver {
+      isRegisteredInDriver = true
+      WeatherDisplayLinkDriver.shared.register(self)
+    } else if !shouldRun && isRegisteredInDriver {
+      isRegisteredInDriver = false
+      WeatherDisplayLinkDriver.shared.unregister(self)
+    }
+  }
+
+  // MARK: - Geometry & Wind Helpers
 
   private func cardCornerRadius() -> CGFloat {
     return min(22.0, min(bounds.width, bounds.height) * 0.44)
@@ -444,15 +776,19 @@ public final class WeatherSkyMetalView: ExpoView {
 
   private func cardTopRange() -> (leftX: CGFloat, rightX: CGFloat) {
     let r = cardCornerRadius()
-    let inset = max(10.0, r * 0.62)
+    let inset = max(12.0, r * 0.65)
     let leftX = inset
-    let rightX = max(leftX + 10.0, bounds.width - inset)
+    let rightX = max(leftX + 12.0, bounds.width - inset)
     return (leftX, rightX)
   }
 
-  /// Picks a non-uniform landing X along the top edge, strongly favoring this card's
-  /// 1-3 random localized zones so drops organically form distinct "pozzetti" that grow
-  /// and gradually merge together, while keeping other stretches completely dry.
+  /// Instantaneous lateral wind with organic gust modulation ([-1.25 .. +1.25]).
+  private func currentWindLateral(at now: CFTimeInterval) -> CGFloat {
+    let gustWave = CGFloat(sin(now * 1.45) * 0.55 + sin(now * 3.10 + 1.2) * 0.45)
+    let gustBoost = targetGustFactor * max(0.0, gustWave) * 0.45
+    return max(-1.25, min(1.25, targetWindX * (1.0 + gustBoost)))
+  }
+
   private func sampleNonUniformTopX() -> CGFloat {
     let range = cardTopRange()
     let span = range.rightX - range.leftX
@@ -470,41 +806,39 @@ public final class WeatherSkyMetalView: ExpoView {
   private func resetAccumulation() {
     simGeneration += 1
     activeIncoming = 0
-    activeRunners = 0
+    activeRollovers = 0
     snowSettleAccum = 0
     cornerCooldownLeft = 0
     cornerCooldownRight = 0
+    faceSpillCooldown = 0
+    bottomDetachCooldown = 0
+    topMeniscusDirty = false
+    bottomMeniscusDirty = false
 
-    let oldBeads = rainBeads
-    rainBeads.removeAll()
-    for bead in oldBeads {
-      bead.layer.removeAllAnimations()
-      bead.layer.removeFromSuperlayer()
+    for n in topNodes {
+      n.spriteLayer?.removeAllAnimations()
+      n.spriteLayer?.removeFromSuperlayer()
     }
+    topNodes.removeAll()
 
-    let oldSides = sideBeads
-    sideBeads.removeAll()
-    for sb in oldSides {
+    for sd in surfaceDrops {
+      sd.layer.removeAllAnimations()
+      sd.layer.removeFromSuperlayer()
+      sd.lensHaloLayer.removeAllAnimations()
+      sd.lensHaloLayer.removeFromSuperlayer()
+    }
+    surfaceDrops.removeAll()
+
+    for sb in sideBeads {
       sb.layer.removeAllAnimations()
       sb.layer.removeFromSuperlayer()
     }
+    sideBeads.removeAll()
 
-    let oldBg = bgDrops
-    bgDrops.removeAll()
-    for bd in oldBg {
-      bd.layer.removeAllAnimations()
-      bd.layer.removeFromSuperlayer()
-    }
+    bottomNodes.removeAll()
 
     if let sublayers = cardFXLayer.sublayers {
       for sub in sublayers {
-        sub.removeAllAnimations()
-        sub.removeFromSuperlayer()
-      }
-    }
-
-    if let bgSublayers = skyGlassFXLayer.sublayers {
-      for sub in bgSublayers {
         sub.removeAllAnimations()
         sub.removeFromSuperlayer()
       }
@@ -516,549 +850,799 @@ public final class WeatherSkyMetalView: ExpoView {
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    topMeniscus.clear()
+    bottomMeniscus.clear()
     cardSnowCapLayer.removeAllAnimations()
     cardSnowCapLayer.path = nil
     CATransaction.commit()
   }
 
-  private func updateAccumulationTimer() {
-    let isRain = (targetKind == "rain" || targetKind == "storm")
-    let isSnow = (targetKind == "snow")
-    let activePrecip = isRain || isSnow
-    let precipFamily = isSnow ? "snow" : (isRain ? "rain" : "")
+  // MARK: - Synchronized 60fps Frame Step (Called by WeatherDisplayLinkDriver)
 
-    if precipFamily != lastAccumKind {
-      lastAccumKind = precipFamily
-      resetAccumulation()
-    }
-
-    // Run discrete physics on card borders (rain/storm/snow) AND on background glass (rain/storm)
-    let needsSim = isCardEdge ? activePrecip : isRain
-    let shouldRun = needsSim && !isExternallyPaused && window != nil
-    if shouldRun {
-      if accumTimer == nil {
-        lastTickTime = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-          self?.stepSimulation()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        accumTimer = timer
-      }
-    } else {
-      accumTimer?.invalidate()
-      accumTimer = nil
-    }
-  }
-
-  private func stepSimulation() {
-    guard bounds.width > 48, bounds.height > 32, let win = window else { return }
-
-    let now = CACurrentMediaTime()
-    let dt = CGFloat(max(0.01, min(0.06, now - lastTickTime)))
-    lastTickTime = now
-
-    let eff = min(1.0, targetIntensity + (targetKind == "storm" ? 0.25 : 0.0))
-
-    // Background full-screen glass pane (behind cards): unified discrete droplet physics
-    if !isCardEdge {
-      if targetKind == "rain" || targetKind == "storm" {
-        stepBackgroundGlassDrops(dt: dt, eff: eff)
-      }
-      return
-    }
+  fileprivate func stepFrame(dt: CGFloat, now: CFTimeInterval) {
+    guard isCardEdge, bounds.width > 48, bounds.height > 32, let win = window else { return }
 
     // Skip spawning new incoming particles for cards far outside the visible viewport
     let winFrame = convert(bounds, to: win)
     let isNearViewport = winFrame.intersects(win.bounds.insetBy(dx: 0, dy: -160))
 
+    let eff = min(1.0, targetIntensity + (targetKind == "storm" ? 0.25 : 0.0))
     let effPow = CGFloat(pow(Double(eff), 1.30))
+    let windLat = currentWindLateral(at: now)
 
     if targetKind == "snow" {
       if isNearViewport {
         let rate = (0.16 + effPow * 3.40) * (bounds.width / 340.0) * cardSpawnRateScale
-        let prob = min(0.55, rate * dt)
+        let prob = min(0.45, rate * dt)
         if activeIncoming < 10 && CGFloat.random(in: 0..<1) < prob {
-          spawnIncomingSnowflake(eff: eff)
+          spawnIncomingSnowflake(eff: eff, windLat: windLat)
         }
       }
       snowSettleAccum += CFTimeInterval(dt)
       if snowSettleAccum >= 0.45 {
         snowSettleAccum = 0
-        stepSnowSettleAndClumps(eff: eff)
+        stepSnowSettleAndClumps(eff: eff, windLat: windLat)
       }
       return
     }
 
-    // Rain / Storm discrete card-edge physics:
-    // 1. Varied glass-bubble drops fall and merge into localized animated "pozzetti"
-    // 2. Only pozzetti/beads actually reaching left/right edges break off down the side
-    // 3. Side border beads stop at weight-dependent heights & merge cumulatively
-    // 4. Heavy drops wrap under bottom corner (surface tension) & engulf drops on the way down
+    // Rain / Storm pure coalescence & gravity physics
     if isNearViewport {
-      let rate = (0.18 + effPow * 4.40) * (bounds.width / 340.0) * cardSpawnRateScale
-      let prob = min(0.65, rate * dt)
-      if activeIncoming < 6 && CGFloat.random(in: 0..<1) < prob {
-        spawnIncomingRaindrop(eff: eff)
+      let rate = (0.22 + effPow * 4.60) * (bounds.width / 340.0) * cardSpawnRateScale
+      let prob = min(0.55, rate * dt)
+      if activeIncoming < 7 && CGFloat.random(in: 0..<1) < prob {
+        // Every incoming drop starts SMALL — large drops & menisci form EXCLUSIVELY via coalescence!
+        if CGFloat.random(in: 0..<1) < 0.68 {
+          spawnSmallIncomingTopDrop(eff: eff, windLat: windLat)
+        } else if surfaceDrops.count < Self.maxSurfaceDrops {
+          spawnSmallIncomingSurfaceDrop(eff: eff, windLat: windLat)
+        }
       }
     }
 
-    stepCornerOverflow(dt: dt, eff: eff)
-    stepSideBeads(dt: dt)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+
+    stepTopBorderEquilibrium(dt: dt, eff: eff)
+    stepSurfaceDrops(dt: dt, eff: eff, windLat: windLat)
+    stepSideBeads(dt: dt, eff: eff)
+    stepBottomMarginEquilibrium(dt: dt, eff: eff, windLat: windLat)
+
+    if topMeniscusDirty {
+      topMeniscusDirty = false
+      rebuildTopMeniscus()
+    }
+    if bottomMeniscusDirty {
+      bottomMeniscusDirty = false
+      rebuildBottomMeniscus()
+    }
+
+    CATransaction.commit()
   }
 
-  // MARK: - Rain: Incoming Drops, Animated Coalescence, Overflow & Border Runoff
+  // MARK: - Section 3: Small Incoming Drops (Zero Direct Big-Drop Spawning)
 
-  private func spawnIncomingRaindrop(eff: CGFloat) {
+  private func spawnSmallIncomingTopDrop(eff: CGFloat, windLat: CGFloat) {
     let landX = sampleNonUniformTopX()
-    let startH = CGFloat.random(in: 38...82)
-    let slantX = startH * 0.08 // Subtle natural breeze drift
-    let startPt = CGPoint(x: landX + slantX, y: -startH)
+    let startH = CGFloat.random(in: 36...76)
+    let slantPerPt = windLat * 0.34
+    let startPt = CGPoint(x: landX - slantPerPt * startH, y: -startH)
 
-    // Drop size distribution scales strictly with precipitation intensity:
-    // light drizzle -> almost all tiny micro-beads; heavy downpour -> frequent big fat drops!
-    let bigProb = max(0.02, min(0.34, (eff - 0.10) * 0.38))
-    let medProb = 0.24 + eff * 0.30
-    let tier = CGFloat.random(in: 0..<1)
-    let rawVol: CGFloat
-    if tier < bigProb {
-      rawVol = CGFloat.random(in: 2.60...(3.80 + eff * 3.40))
-    } else if tier < bigProb + medProb {
-      rawVol = CGFloat.random(in: 0.85...(1.80 + eff * 1.15))
-    } else {
-      rawVol = CGFloat.random(in: 0.24...0.72)
-    }
-    let dropVol = rawVol * (0.78 + eff * 0.38)
+    // Strictly small incoming droplets only! Big drops & puddles form exclusively by coalescing.
+    let dropVol = CGFloat.random(in: 0.32...1.05) * (0.82 + eff * 0.28)
+    let sz = 2.6 * CGFloat(pow(Double(dropVol), 0.36)) + 2.2
+    let endPt = CGPoint(x: landX, y: 0.8 - sz * 0.38)
+    let fallDur = max(0.24, Double.random(in: 0.34...0.50) - Double(eff) * 0.07)
 
-    // Match incoming glass-bubble size to its actual volume
-    let c = CGFloat(pow(Double(max(0.20, dropVol)), 0.38))
-    let base = 2.65 * c + 1.35
-    let dropW = base * 1.12
-    let dropH = base * 1.38
-    let endPt = CGPoint(x: landX, y: 0.8 - dropH * 0.34)
-
-    // Gentle descent in light rain, slightly brisker for heavier drops / downpours (never bullets)
-    let sizeSpeedFactor = Double(min(1.0, max(0.0, (dropVol - 0.3) / 5.0)))
-    let intensitySpeedFactor = Double(eff) * 0.08
-    let fallDur = max(0.28, Double.random(in: 0.42...0.60) - sizeSpeedFactor * 0.10 - intensitySpeedFactor)
-
-    let bubble = CALayer()
-    bubble.contents = Self.glassDropSprite
-    bubble.bounds = CGRect(x: 0, y: 0, width: dropW, height: dropH)
-    bubble.position = endPt
-    bubble.opacity = 0.0
-    cardFXLayer.addSublayer(bubble)
+    let drop = CALayer()
+    drop.contents = Self.glassDropSprite
+    drop.bounds = CGRect(x: 0, y: 0, width: sz * 0.92, height: sz * 1.18)
+    drop.position = endPt
+    drop.opacity = 0.0
+    cardFXLayer.addSublayer(drop)
 
     activeIncoming += 1
     let gen = simGeneration
 
     CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak self, weak bubble] in
-      bubble?.removeFromSuperlayer()
+    CATransaction.setCompletionBlock { [weak self, weak drop] in
+      drop?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
       if self.activeIncoming > 0 { self.activeIncoming -= 1 }
-      self.landRainDrop(at: landX, volume: dropVol, fromAboveCard: false)
+      self.landSmallTopDrop(at: landX, volume: dropVol, fromCascade: false)
     }
 
-    let posAnim = CABasicAnimation(keyPath: "position")
-    posAnim.fromValue = NSValue(cgPoint: startPt)
-    posAnim.toValue = NSValue(cgPoint: endPt)
-    posAnim.duration = fallDur
-    posAnim.timingFunction = CAMediaTimingFunction(name: .easeIn)
-    posAnim.fillMode = .forwards
-    posAnim.isRemovedOnCompletion = false
+    let pos = CABasicAnimation(keyPath: "position")
+    pos.fromValue = NSValue(cgPoint: startPt)
+    pos.toValue = NSValue(cgPoint: endPt)
+    pos.duration = fallDur
+    pos.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    pos.fillMode = .forwards
+    pos.isRemovedOnCompletion = false
 
-    let alphaAnim = CAKeyframeAnimation(keyPath: "opacity")
-    alphaAnim.values = [0.0, 0.78, 0.96]
-    alphaAnim.keyTimes = [0.0, 0.36, 1.0]
-    alphaAnim.duration = fallDur
-    alphaAnim.fillMode = .forwards
-    alphaAnim.isRemovedOnCompletion = false
+    let alpha = CAKeyframeAnimation(keyPath: "opacity")
+    alpha.values = [0.0, 0.78, 0.94]
+    alpha.keyTimes = [0.0, 0.35, 1.0]
+    alpha.duration = fallDur
+    alpha.fillMode = .forwards
+    alpha.isRemovedOnCompletion = false
 
-    let stretchY = CABasicAnimation(keyPath: "transform.scale.y")
-    stretchY.fromValue = 0.90
-    stretchY.toValue = 1.12
-    stretchY.duration = fallDur
-    stretchY.fillMode = .forwards
-    stretchY.isRemovedOnCompletion = false
-
-    bubble.add(posAnim, forKey: "fall")
-    bubble.add(alphaAnim, forKey: "fadeIn")
-    bubble.add(stretchY, forKey: "airStretch")
+    drop.add(pos, forKey: "inFall")
+    drop.add(alpha, forKey: "inFade")
     CATransaction.commit()
   }
 
-  private func spawnMicroSplash(at x: CGFloat, intensity: CGFloat, isSnow: Bool = false) {
-    let count = intensity > 1.25 ? 3 : 2
+  private func spawnSmallIncomingSurfaceDrop(eff: CGFloat, windLat: CGFloat) {
+    let w = bounds.width
+    let h = bounds.height
+    guard w > 64, h > 56 else { return }
+
+    let r = cardCornerRadius()
+    let landX = CGFloat.random(in: max(14, r * 0.7)...max(16, w - r * 0.7))
+    let landY = CGFloat.random(in: max(14, h * 0.10)...max(18, h * 0.72))
+    let dropVol = CGFloat.random(in: 0.35...1.05) * (0.82 + eff * 0.25)
+
+    // Brief falling approach onto the glass surface
+    let startH: CGFloat = 24.0
+    let startPt = CGPoint(x: landX - windLat * 0.32 * startH, y: landY - startH)
+    let endPt = CGPoint(x: landX, y: landY)
+    let sz = 2.5 * CGFloat(pow(Double(dropVol), 0.36)) + 2.0
+
+    let drop = CALayer()
+    drop.contents = Self.glassDropSprite
+    drop.bounds = CGRect(x: 0, y: 0, width: sz, height: sz * 1.12)
+    drop.position = endPt
+    drop.opacity = 0.0
+    cardFXLayer.addSublayer(drop)
+
+    activeIncoming += 1
+    let gen = simGeneration
+
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak self, weak drop] in
+      drop?.removeFromSuperlayer()
+      guard let self = self, self.simGeneration == gen else { return }
+      if self.activeIncoming > 0 { self.activeIncoming -= 1 }
+      self.landSurfaceDrop(at: endPt, volume: dropVol)
+    }
+
+    let pos = CABasicAnimation(keyPath: "position")
+    pos.fromValue = NSValue(cgPoint: startPt)
+    pos.toValue = NSValue(cgPoint: endPt)
+    pos.duration = 0.16
+    pos.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    pos.fillMode = .forwards
+    pos.isRemovedOnCompletion = false
+
+    let alpha = CAKeyframeAnimation(keyPath: "opacity")
+    alpha.values = [0.0, 0.72, 0.85]
+    alpha.keyTimes = [0.0, 0.45, 1.0]
+    alpha.duration = 0.16
+    alpha.fillMode = .forwards
+    alpha.isRemovedOnCompletion = false
+
+    drop.add(pos, forKey: "surfIn")
+    drop.add(alpha, forKey: "surfFade")
+    CATransaction.commit()
+  }
+
+  private func spawnMicroSplash(at pt: CGPoint, intensity: CGFloat, isSnow: Bool = false) {
+    let count = intensity > 1.2 ? 3 : 2
     for _ in 0..<count {
       let dot = CALayer()
-      let sz = isSnow ? CGFloat.random(in: 2.0...3.4) : CGFloat.random(in: 2.4...4.0)
+      let sz = isSnow ? CGFloat.random(in: 2.0...3.4) : CGFloat.random(in: 2.2...3.6)
       dot.contents = isSnow ? Self.snowSprite : Self.glassDropSprite
       dot.bounds = CGRect(x: 0, y: 0, width: sz, height: sz)
-      dot.position = CGPoint(x: x, y: 0.2)
+      dot.position = pt
       dot.opacity = 0.0
       cardFXLayer.addSublayer(dot)
 
       let dx = CGFloat.random(in: -8.5...8.5) * intensity
-      let peakY = -CGFloat.random(in: 4.5...10.5) * intensity
-      let dur = Double.random(in: 0.18...0.28)
+      let peakY = pt.y - CGFloat.random(in: 4.5...10.0) * intensity
+      let dur = Double.random(in: 0.16...0.26)
 
       let path = UIBezierPath()
-      path.move(to: CGPoint(x: x, y: 0.2))
+      path.move(to: pt)
       path.addQuadCurve(
-        to: CGPoint(x: x + dx, y: 0.6),
-        controlPoint: CGPoint(x: x + dx * 0.5, y: peakY)
+        to: CGPoint(x: pt.x + dx, y: pt.y + 0.5),
+        controlPoint: CGPoint(x: pt.x + dx * 0.5, y: peakY)
       )
 
       CATransaction.begin()
       CATransaction.setCompletionBlock { [weak dot] in
         dot?.removeFromSuperlayer()
       }
-
       let pos = CAKeyframeAnimation(keyPath: "position")
       pos.path = path.cgPath
       pos.duration = dur
       pos.timingFunction = CAMediaTimingFunction(name: .easeOut)
-      pos.fillMode = .forwards
+      pos.fillMode = .both
       pos.isRemovedOnCompletion = false
 
       let op = CAKeyframeAnimation(keyPath: "opacity")
-      op.values = [0.78, 0.58, 0.0]
+      op.values = [0.76, 0.56, 0.0]
       op.keyTimes = [0.0, 0.45, 1.0]
       op.duration = dur
-      op.fillMode = .forwards
+      op.fillMode = .both
       op.isRemovedOnCompletion = false
 
-      dot.add(pos, forKey: "splashArc")
-      dot.add(op, forKey: "splashFade")
+      dot.add(pos, forKey: "spArc")
+      dot.add(op, forKey: "spFade")
       CATransaction.commit()
     }
   }
 
-  private func landRainDrop(at rawX: CGFloat, volume addVol: CGFloat, fromAboveCard: Bool) {
+  // MARK: - Top Border Pure Coalescence & Organic Bezier Meniscus
+
+  private func landSmallTopDrop(at rawX: CGFloat, volume addVol: CGFloat, fromCascade: Bool) {
     guard isCardEdge, bounds.width > 48 else { return }
     let range = cardTopRange()
     let x = max(range.leftX, min(range.rightX, rawX))
 
-    // Only medium/large impacts produce tiny translucent bubble splashes (micro-droplets settle softly)
-    if fromAboveCard || addVol >= 1.35 {
-      spawnMicroSplash(at: x, intensity: fromAboveCard ? 1.30 : 0.85, isSnow: false)
+    if fromCascade || addVol >= 1.2 {
+      spawnMicroSplash(at: CGPoint(x: x, y: 0.2), intensity: fromCascade ? 1.25 : 0.80, isSnow: false)
     }
 
-    // Find closest bead/pozzetto within capture reach so drops visibly join & widen it
-    var bestBead: RainBead?
+    // Look for an existing top node in contact/capture range -> physical coalescence!
+    var bestNode: TopEdgeNode?
     var bestDist: CGFloat = .greatestFiniteMagnitude
-    let extraMargin: CGFloat = fromAboveCard ? 8.5 : 5.2
-    for bead in rainBeads {
-      let dist = abs(bead.x - x)
-      let captureRadius = bead.visualWidth * (fromAboveCard ? 0.85 : 0.68) + extraMargin
-      if dist <= captureRadius && dist < bestDist {
+    let extraReach: CGFloat = fromCascade ? 9.0 : 5.5
+    for node in topNodes {
+      let dist = abs(node.x - x)
+      let capture = node.halfWidth + extraReach
+      if dist <= capture && dist < bestDist {
         bestDist = dist
-        bestBead = bead
+        bestNode = node
       }
     }
 
-    // If the border is already crowded, fold into nearest bead within a wider radius
-    if bestBead == nil && rainBeads.count >= Self.maxRainBeads {
-      for bead in rainBeads {
-        let dist = abs(bead.x - x)
+    if bestNode == nil && topNodes.count >= Self.maxTopNodes {
+      for node in topNodes {
+        let dist = abs(node.x - x)
         if dist < 34.0 && dist < bestDist {
           bestDist = dist
-          bestBead = bead
+          bestNode = node
         }
       }
     }
 
-    if let target = bestBead {
-      // Animate the landed glass bubble visibly gliding into the target bead/pozzetto (coalescence!)
-      let jc = CGFloat(pow(Double(min(5.0, max(0.20, addVol))), 0.38))
-      let jBase = 2.65 * jc + 1.35
-      let joinW = jBase * 1.45
-      let joinH = jBase * 0.96
-      let joinStart = CGPoint(x: x, y: 0.8 - joinH * 0.37)
+    if let target = bestNode {
+      let oldWasSmall = !target.isMeniscus
+      let totalVol = min(48.0, target.volume + addVol)
+      let newX = (target.x * target.volume + x * addVol) / max(0.01, target.volume + addVol)
+      target.x = max(range.leftX, min(range.rightX, newX))
+      target.volume = totalVol
 
-      let newVol = min(64.0, target.volume + addVol)
-      let weightedX = (target.x * target.volume + x * addVol) / max(0.01, target.volume + addVol)
-      target.x = max(range.leftX, min(range.rightX, weightedX))
-      target.volume = newVol
-
-      let joinEnd = CGPoint(x: target.x, y: target.restingY)
-
-      if abs(joinStart.x - joinEnd.x) > 1.6 {
-        let joinLayer = CALayer()
-        joinLayer.contents = Self.glassDropSprite
-        joinLayer.bounds = CGRect(x: 0, y: 0, width: joinW, height: joinH)
-        joinLayer.position = joinEnd
-        joinLayer.opacity = 0.0
-        cardFXLayer.addSublayer(joinLayer)
-
-        let mergeDur: CFTimeInterval = 0.19
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak joinLayer] in
-          joinLayer?.removeFromSuperlayer()
-        }
-
-        let slide = CABasicAnimation(keyPath: "position")
-        slide.fromValue = NSValue(cgPoint: joinStart)
-        slide.toValue = NSValue(cgPoint: joinEnd)
-        slide.duration = mergeDur
-        slide.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        slide.fillMode = .forwards
-        slide.isRemovedOnCompletion = false
-
-        let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-        sx.values = [0.90, 1.34, 0.45]
-        sx.keyTimes = [0.0, 0.55, 1.0]
-        sx.duration = mergeDur
-
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [0.94, 0.85, 0.0]
-        fade.keyTimes = [0.0, 0.65, 1.0]
-        fade.duration = mergeDur
-        fade.fillMode = .forwards
-        fade.isRemovedOnCompletion = false
-
-        joinLayer.add(slide, forKey: "joinSlide")
-        joinLayer.add(sx, forKey: "joinStretch")
-        joinLayer.add(fade, forKey: "joinFade")
-        CATransaction.commit()
+      // Animate small incoming droplet smoothly gliding into the target node
+      let startPt = CGPoint(x: x, y: -1.4)
+      let endPt = CGPoint(x: target.x, y: -1.4)
+      if abs(startPt.x - endPt.x) > 1.5 {
+        animateQuickMergeBead(from: startPt, to: endPt, size: 5.0)
       }
 
-      updateBeadVisual(target, animated: true, jiggle: true)
-      checkBeadMerges(around: target)
-    } else if rainBeads.count < Self.maxRainBeads {
-      // Spawn a brand-new discrete glass bead at the impact spot
-      let beadLayer = CALayer()
-      beadLayer.contents = Self.glassDropSprite
-      beadLayer.opacity = 0.96
-      cardFXLayer.addSublayer(beadLayer)
+      if target.isMeniscus {
+        // Transition seamlessly from circular droplet sprite into organic Bezier meniscus!
+        if oldWasSmall, let sp = target.spriteLayer {
+          sp.removeAllAnimations()
+          sp.removeFromSuperlayer()
+          target.spriteLayer = nil
+        }
+        topMeniscusDirty = true
+      } else if let sp = target.spriteLayer {
+        updateSmallTopSprite(sp, node: target)
+      }
 
-      let bead = RainBead(
+      coalesceTouchingTopNodes(around: target)
+      // Instant equilibrium check right after coalescence!
+      evaluateTopNodeEquilibrium(target)
+    } else if topNodes.count < Self.maxTopNodes {
+      let spriteLayer: CALayer?
+      if addVol < 1.65 {
+        let sp = CALayer()
+        sp.contents = Self.glassDropSprite
+        sp.opacity = 0.94
+        cardFXLayer.addSublayer(sp)
+        spriteLayer = sp
+      } else {
+        spriteLayer = nil
+      }
+
+      let node = TopEdgeNode(
         x: x,
         volume: addVol,
-        overflowThreshold: CGFloat.random(in: 8.5...15.5),
-        layer: beadLayer
+        cornerPinThreshold: CGFloat.random(in: 4.5...8.5),
+        faceSpillThreshold: CGFloat.random(in: 7.5...12.5),
+        spriteLayer: spriteLayer
       )
-      let sz = bead.layerSize
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      beadLayer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-      beadLayer.position = CGPoint(x: bead.x, y: bead.restingY)
-      CATransaction.commit()
-
-      // Soft glass-bubble landing squash & settle
-      let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-      sx.values = [0.72, 1.24, 0.91, 1.05, 1.0]
-      sx.keyTimes = [0.0, 0.34, 0.62, 0.84, 1.0]
-      sx.duration = 0.28
-
-      let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-      sy.values = [1.34, 0.74, 1.12, 0.96, 1.0]
-      sy.keyTimes = [0.0, 0.34, 0.62, 0.84, 1.0]
-      sy.duration = 0.28
-
-      beadLayer.add(sx, forKey: "plopX")
-      beadLayer.add(sy, forKey: "plopY")
-
-      rainBeads.append(bead)
-      checkBeadMerges(around: bead)
+      if let sp = spriteLayer {
+        updateSmallTopSprite(sp, node: node)
+        let pop = CAKeyframeAnimation(keyPath: "transform.scale")
+        pop.values = [0.45, 1.18, 0.94, 1.0]
+        pop.keyTimes = [0.0, 0.40, 0.74, 1.0]
+        pop.duration = 0.24
+        sp.add(pop, forKey: "topPop")
+      } else {
+        topMeniscusDirty = true
+      }
+      topNodes.append(node)
+      coalesceTouchingTopNodes(around: node)
+      evaluateTopNodeEquilibrium(node)
     }
   }
 
-  private func updateBeadVisual(_ bead: RainBead, animated: Bool, jiggle: Bool) {
-    let sz = bead.layerSize
-    let targetBounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-    let targetPos = CGPoint(x: bead.x, y: bead.restingY)
-
+  private func updateSmallTopSprite(_ sp: CALayer, node: TopEdgeNode) {
+    // Strictly natural circular/oblate drop proportions (NEVER artificially stretched!)
+    let c = CGFloat(pow(Double(max(0.20, node.volume)), 0.36))
+    let d = 2.75 * c + 2.0
+    let w = d * 1.16
+    let h = d * 0.98
     CATransaction.begin()
-    if animated {
-      CATransaction.setDisableActions(false)
-      CATransaction.setAnimationDuration(0.22)
-    } else {
-      CATransaction.setDisableActions(true)
-    }
-    bead.layer.bounds = targetBounds
-    bead.layer.position = targetPos
+    CATransaction.setDisableActions(false)
+    CATransaction.setAnimationDuration(0.16)
+    sp.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+    sp.position = CGPoint(x: node.x, y: 0.8 - h * 0.37)
     CATransaction.commit()
-
-    if jiggle {
-      let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-      sx.values = [1.0, 1.22, 0.90, 1.06, 1.0]
-      sx.keyTimes = [0.0, 0.26, 0.54, 0.80, 1.0]
-      sx.duration = 0.32
-
-      let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-      sy.values = [1.0, 0.78, 1.15, 0.95, 1.0]
-      sy.keyTimes = [0.0, 0.26, 0.54, 0.80, 1.0]
-      sy.duration = 0.32
-
-      bead.layer.add(sx, forKey: "jiggleX")
-      bead.layer.add(sy, forKey: "jiggleY")
-    }
   }
 
-  /// Coalesces touching neighboring beads or pozzetti with a visible slide-and-absorb animation.
-  @discardableResult
-  private func checkBeadMerges(around seed: RainBead) -> RainBead {
+  private func animateQuickMergeBead(from startPt: CGPoint, to endPt: CGPoint, size: CGFloat) {
+    let join = CALayer()
+    join.contents = Self.glassDropSprite
+    join.bounds = CGRect(x: 0, y: 0, width: size, height: size * 0.96)
+    join.position = endPt
+    join.opacity = 0.0
+    cardFXLayer.addSublayer(join)
+
+    let dur: CFTimeInterval = 0.16
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak join] in
+      join?.removeFromSuperlayer()
+    }
+    let slide = CABasicAnimation(keyPath: "position")
+    slide.fromValue = NSValue(cgPoint: startPt)
+    slide.toValue = NSValue(cgPoint: endPt)
+    slide.duration = dur
+    slide.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    slide.fillMode = .both
+    slide.isRemovedOnCompletion = false
+
+    let fade = CAKeyframeAnimation(keyPath: "opacity")
+    fade.values = [0.88, 0.78, 0.0]
+    fade.keyTimes = [0.0, 0.62, 1.0]
+    fade.duration = dur
+    fade.fillMode = .both
+    fade.isRemovedOnCompletion = false
+
+    join.add(slide, forKey: "mSlide")
+    join.add(fade, forKey: "mFade")
+    CATransaction.commit()
+  }
+
+  private func coalesceTouchingTopNodes(around seed: TopEdgeNode) {
     let range = cardTopRange()
     var current = seed
 
     while true {
-      var neighborIdx: Int?
-      for (idx, other) in rainBeads.enumerated() {
+      var matchIdx: Int?
+      for (idx, other) in topNodes.enumerated() {
         if other === current { continue }
-        let touchDist = (current.visualWidth + other.visualWidth) * 0.50 + 2.0
-        if abs(other.x - current.x) < touchDist {
-          neighborIdx = idx
+        let touch = (current.halfWidth + other.halfWidth) * 0.92 + 2.5
+        if abs(other.x - current.x) < touch {
+          matchIdx = idx
           break
         }
       }
-      guard let idx = neighborIdx else { break }
+      guard let idx = matchIdx else { break }
 
-      let other = rainBeads[idx]
-      let survivor: RainBead
-      let absorbed: RainBead
-      if other.volume > current.volume {
-        survivor = other
-        absorbed = current
-      } else {
-        survivor = current
-        absorbed = other
+      let other = topNodes[idx]
+      let survivor = other.volume > current.volume ? other : current
+      let absorbed = survivor === other ? current : other
+
+      if let rIdx = topNodes.firstIndex(where: { $0 === absorbed }) {
+        topNodes.remove(at: rIdx)
       }
 
-      if let removeIdx = rainBeads.firstIndex(where: { $0 === absorbed }) {
-        rainBeads.remove(at: removeIdx)
+      let combined = min(48.0, survivor.volume + absorbed.volume)
+      let weightedX = (survivor.x * survivor.volume + absorbed.x * absorbed.volume) / max(0.01, survivor.volume + absorbed.volume)
+      let oldAbsX = absorbed.x
+      survivor.x = max(range.leftX, min(range.rightX, weightedX))
+      survivor.volume = combined
+
+      if let sp = absorbed.spriteLayer {
+        sp.removeAllAnimations()
+        sp.removeFromSuperlayer()
+        absorbed.spriteLayer = nil
       }
+      animateQuickMergeBead(
+        from: CGPoint(x: oldAbsX, y: -1.6),
+        to: CGPoint(x: survivor.x, y: -1.6),
+        size: min(8.0, 4.5 + absorbed.volume * 0.8)
+      )
 
-      let combinedVol = survivor.volume + absorbed.volume
-      let mergedX = (survivor.x * survivor.volume + absorbed.x * absorbed.volume) / max(0.01, combinedVol)
-      survivor.x = max(range.leftX, min(range.rightX, mergedX))
-      survivor.volume = min(64.0, combinedVol)
-
-      // Animate the absorbed bead/pozzetto gliding across the border into the survivor
-      let absorbedLayer = absorbed.layer
-      let startPt = absorbedLayer.position
-      let endPt = CGPoint(x: survivor.x, y: survivor.restingY)
-      let dur: CFTimeInterval = 0.24
-      absorbedLayer.opacity = 0.0
-
-      CATransaction.begin()
-      CATransaction.setCompletionBlock { [weak absorbedLayer] in
-        absorbedLayer?.removeFromSuperlayer()
+      if survivor.isMeniscus {
+        if let sp = survivor.spriteLayer {
+          sp.removeAllAnimations()
+          sp.removeFromSuperlayer()
+          survivor.spriteLayer = nil
+        }
+        topMeniscusDirty = true
+      } else if let sp = survivor.spriteLayer {
+        updateSmallTopSprite(sp, node: survivor)
       }
-
-      let slide = CABasicAnimation(keyPath: "position")
-      slide.fromValue = NSValue(cgPoint: startPt)
-      slide.toValue = NSValue(cgPoint: endPt)
-      slide.duration = dur
-      slide.timingFunction = CAMediaTimingFunction(name: .easeIn)
-      slide.fillMode = .forwards
-      slide.isRemovedOnCompletion = false
-
-      let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-      sx.values = [1.0, 1.38, 0.55]
-      sx.keyTimes = [0.0, 0.50, 1.0]
-      sx.duration = dur
-
-      let fade = CAKeyframeAnimation(keyPath: "opacity")
-      fade.values = [0.95, 0.85, 0.0]
-      fade.keyTimes = [0.0, 0.60, 1.0]
-      fade.duration = dur
-      fade.fillMode = .forwards
-      fade.isRemovedOnCompletion = false
-
-      absorbedLayer.add(slide, forKey: "coalesceSlide")
-      absorbedLayer.add(sx, forKey: "coalesceStretch")
-      absorbedLayer.add(fade, forKey: "coalesceFade")
-      CATransaction.commit()
-
-      updateBeadVisual(survivor, animated: true, jiggle: true)
       current = survivor
     }
-
-    return current
   }
 
-  // MARK: - Edge-Only Overflow from Localized Pozzetti / Corner Beads
+  /// Instant weight vs surface-tension equilibrium check right after a fusion on the top edge.
+  private func evaluateTopNodeEquilibrium(_ node: TopEdgeNode) {
+    guard bounds.width > 48, bounds.height > 44 else { return }
+    let range = cardTopRange()
 
-  private func stepCornerOverflow(dt: CGFloat, eff: CGFloat) {
-    guard bounds.width > 48, bounds.height > 40 else { return }
+    // 1. Edge pool reaching left or right rounded corner -> break off onto side perimeter!
+    if activeRollovers < Self.maxActiveRollovers {
+      if cornerCooldownLeft <= 0 && node.leftEdge <= range.leftX + 10.0 && node.volume >= node.cornerPinThreshold {
+        releaseTopCornerSlug(from: node, isLeft: true)
+        return
+      }
+      if cornerCooldownRight <= 0 && node.rightEdge >= range.rightX - 10.0 && node.volume >= node.cornerPinThreshold {
+        releaseTopCornerSlug(from: node, isLeft: false)
+        return
+      }
+    }
+
+    // 2. Heavy interior coalesced pool -> spill a drop downward onto the card's front glass face!
+    if faceSpillCooldown <= 0 &&
+      surfaceDrops.count < Self.maxSurfaceDrops &&
+      node.volume >= node.faceSpillThreshold
+    {
+      let spillVol = min(4.8, max(2.6, node.volume * 0.42))
+      node.volume = max(1.0, node.volume - spillVol)
+      if !node.isMeniscus && node.spriteLayer == nil {
+        let sp = CALayer()
+        sp.contents = Self.glassDropSprite
+        sp.opacity = 0.94
+        cardFXLayer.addSublayer(sp)
+        node.spriteLayer = sp
+        updateSmallTopSprite(sp, node: node)
+      }
+      topMeniscusDirty = true
+      faceSpillCooldown = max(0.8, 2.2 - Double(targetIntensity) * 1.2)
+      spawnSlidingSurfaceDrop(at: CGPoint(x: node.x, y: 4.0), volume: spillVol)
+    }
+  }
+
+  private func releaseTopCornerSlug(from node: TopEdgeNode, isLeft: Bool) {
+    let range = cardTopRange()
+    let eff = min(1.0, targetIntensity + (targetKind == "storm" ? 0.25 : 0.0))
+    let minCd = max(0.55, 1.80 - Double(eff) * 1.15)
+    let maxCd = max(1.15, 3.00 - Double(eff) * 1.70)
+
+    let releaseVol = min(10.5, max(2.8, node.volume * CGFloat.random(in: 0.40...0.58)))
+    let remaining = node.volume - releaseVol
+    if remaining < 0.8 {
+      if let idx = topNodes.firstIndex(where: { $0 === node }) {
+        topNodes.remove(at: idx)
+      }
+      node.spriteLayer?.removeFromSuperlayer()
+      node.spriteLayer = nil
+    } else {
+      node.volume = remaining
+      node.x = isLeft ? min(range.rightX, node.x + 3.0) : max(range.leftX, node.x - 3.0)
+      if !node.isMeniscus && node.spriteLayer == nil {
+        let sp = CALayer()
+        sp.contents = Self.glassDropSprite
+        sp.opacity = 0.94
+        cardFXLayer.addSublayer(sp)
+        node.spriteLayer = sp
+        updateSmallTopSprite(sp, node: node)
+      }
+    }
+    topMeniscusDirty = true
+
+    if isLeft {
+      cornerCooldownLeft = Double.random(in: minCd...maxCd)
+    } else {
+      cornerCooldownRight = Double.random(in: minCd...maxCd)
+    }
+    launchTopCornerRollover(isLeft: isLeft, volume: releaseVol)
+  }
+
+  private func stepTopBorderEquilibrium(dt: CGFloat, eff: CGFloat) {
     if cornerCooldownLeft > 0 { cornerCooldownLeft = max(0, cornerCooldownLeft - CFTimeInterval(dt)) }
     if cornerCooldownRight > 0 { cornerCooldownRight = max(0, cornerCooldownRight - CFTimeInterval(dt)) }
+    if faceSpillCooldown > 0 { faceSpillCooldown = max(0, faceSpillCooldown - CFTimeInterval(dt)) }
 
-    guard activeRunners < Self.maxActiveRunners else { return }
-    let range = cardTopRange()
-    let minCd = max(0.60, 1.90 - Double(eff) * 1.25)
-    let maxCd = max(1.25, 3.20 - Double(eff) * 1.85)
-
-    // ONLY a bead or pozzetto whose outer edge actually reaches the left or right corner
-    // can break off a water slug down the side border!
-    if cornerCooldownLeft <= 0 {
-      if let lb = rainBeads
-        .filter({ $0.leftEdge <= range.leftX + 10.0 && $0.volume >= $0.overflowThreshold * 0.65 })
-        .max(by: { $0.volume < $1.volume })
-      {
-        let frac = CGFloat.random(in: 0.34...0.54)
-        let releaseVol = min(13.5, max(3.0, lb.volume * frac))
-        let remaining = lb.volume - releaseVol
-        if remaining < 1.2 {
-          if let idx = rainBeads.firstIndex(where: { $0 === lb }) {
-            rainBeads.remove(at: idx)
-          }
-          lb.layer.removeAllAnimations()
-          lb.layer.removeFromSuperlayer()
-        } else {
-          // Scorporazione: pozzetto visibly shrinks and recoils slightly away from the corner
-          lb.volume = remaining
-          lb.x = min(range.rightX, lb.x + 3.5)
-          updateBeadVisual(lb, animated: true, jiggle: true)
-        }
-        cornerCooldownLeft = Double.random(in: minCd...maxCd)
-        launchTopCornerRollover(isLeft: true, volume: releaseVol)
-      }
-    }
-
-    if cornerCooldownRight <= 0 && activeRunners < Self.maxActiveRunners {
-      if let rb = rainBeads
-        .filter({ $0.rightEdge >= range.rightX - 10.0 && $0.volume >= $0.overflowThreshold * 0.65 })
-        .max(by: { $0.volume < $1.volume })
-      {
-        let frac = CGFloat.random(in: 0.34...0.54)
-        let releaseVol = min(13.5, max(3.0, rb.volume * frac))
-        let remaining = rb.volume - releaseVol
-        if remaining < 1.2 {
-          if let idx = rainBeads.firstIndex(where: { $0 === rb }) {
-            rainBeads.remove(at: idx)
-          }
-          rb.layer.removeAllAnimations()
-          rb.layer.removeFromSuperlayer()
-        } else {
-          rb.volume = remaining
-          rb.x = max(range.leftX, rb.x - 3.5)
-          updateBeadVisual(rb, animated: true, jiggle: true)
-        }
-        cornerCooldownRight = Double.random(in: minCd...maxCd)
-        launchTopCornerRollover(isLeft: false, volume: releaseVol)
-      }
+    guard !topNodes.isEmpty else { return }
+    // Snapshot so mutations during release are safe
+    let snapshot = topNodes
+    for node in snapshot {
+      guard topNodes.contains(where: { $0 === node }) else { continue }
+      evaluateTopNodeEquilibrium(node)
     }
   }
 
-  // MARK: - Side Border Physics: Top Corner Roll, Weight-Based Stopping, Cumulative Side Merging & Under-Card Crawl
+  private func rebuildTopMeniscus() {
+    let range = cardTopRange()
+    let lobes = topNodes.filter { $0.isMeniscus }.map { node in
+      OrganicLiquidMeniscus.Lobe(
+        x: node.x,
+        halfWidth: node.halfWidth,
+        height: node.meniscusHeight,
+        bulgeRatio: 0.0
+      )
+    }
+    topMeniscus.rebuild(
+      lobes: lobes,
+      rangeLeft: range.leftX,
+      rangeRight: range.rightX,
+      cardHeight: bounds.height
+    )
+  }
 
-  /// Rolls an overflowing drop around the exact 22pt top corner arc, then hands off
-  /// smoothly into a live SideBead on the vertical side edge.
+  // MARK: - Section 4 & 5: Card Front Glass Surface Drops (Coalescence, Lens Refraction & Moisture Trails)
+
+  private func landSurfaceDrop(at pt: CGPoint, volume addVol: CGFloat) {
+    guard isCardEdge, bounds.width > 56, bounds.height > 48 else { return }
+
+    // Coalesce if landing near an existing surface drop
+    var best: SurfaceDrop?
+    var bestDistSq: CGFloat = .greatestFiniteMagnitude
+    for sd in surfaceDrops where !sd.isSliding {
+      let dx = sd.x - pt.x
+      let dy = sd.y - pt.y
+      let d2 = dx * dx + dy * dy
+      let reach = sd.visualRadius + 10.0
+      if d2 <= reach * reach && d2 < bestDistSq {
+        bestDistSq = d2
+        best = sd
+      }
+    }
+
+    if let target = best {
+      let total = min(14.0, target.volume + addVol)
+      target.x = (target.x * target.volume + pt.x * addVol) / max(0.01, target.volume + addVol)
+      target.y = (target.y * target.volume + pt.y * addVol) / max(0.01, target.volume + addVol)
+      target.volume = total
+      target.age = 0
+
+      animateQuickMergeBead(from: pt, to: CGPoint(x: target.x, y: target.y), size: 4.5)
+      updateSurfaceDropVisual(target, animated: true)
+
+      // Instant equilibrium recalculation: does combined mass overcome static surface friction?
+      if target.volume >= target.pinThreshold {
+        target.isSliding = true
+        target.vy = 16.0 + target.volume * 3.5
+        target.trailLastPt = CGPoint(x: target.x, y: target.y)
+      }
+      return
+    }
+
+    guard surfaceDrops.count < Self.maxSurfaceDrops else { return }
+    createSurfaceDrop(at: pt, volume: addVol, startSliding: false)
+  }
+
+  private func spawnSlidingSurfaceDrop(at pt: CGPoint, volume: CGFloat) {
+    guard surfaceDrops.count < Self.maxSurfaceDrops else { return }
+    createSurfaceDrop(at: pt, volume: volume, startSliding: true)
+  }
+
+  private func createSurfaceDrop(at pt: CGPoint, volume: CGFloat, startSliding: Bool) {
+    // Optical lens caustic halo layer positioned underneath the droplet (visible when large over text/icons)
+    let halo = CALayer()
+    halo.contents = Self.opticalLensSprite
+    halo.opacity = 0.0
+    cardFXLayer.addSublayer(halo)
+
+    let dropLayer = CALayer()
+    dropLayer.contents = Self.glassDropSprite
+    dropLayer.opacity = 0.88
+    cardFXLayer.addSublayer(dropLayer)
+
+    let pinThreshold = CGFloat.random(in: 2.3...3.9)
+    let sd = SurfaceDrop(
+      x: pt.x,
+      y: pt.y,
+      volume: volume,
+      pinThreshold: pinThreshold,
+      layer: dropLayer,
+      lensHaloLayer: halo
+    )
+    sd.isSliding = startSliding || (volume >= pinThreshold)
+    sd.vy = sd.isSliding ? (18.0 + volume * 4.0) : 0.0
+
+    updateSurfaceDropVisual(sd, animated: false)
+    surfaceDrops.append(sd)
+  }
+
+  private func updateSurfaceDropVisual(_ sd: SurfaceDrop, animated: Bool) {
+    let d = sd.baseDiameter
+    let stretchY: CGFloat = sd.isSliding ? min(1.36, 1.06 + sd.vy / 260.0) : 1.04
+    let squeezeX: CGFloat = 1.0 / sqrt(stretchY)
+    let w = d * 0.98 * squeezeX
+    let h = d * stretchY
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(!animated)
+    if animated { CATransaction.setAnimationDuration(0.16) }
+    sd.layer.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+    sd.layer.position = CGPoint(x: sd.x, y: sd.y)
+
+    // Optical lens distortion / refractive caustic glow under larger drops (>= 2.4) over card text/icons
+    let lensStrength = max(0.0, min(1.0, (sd.volume - 2.0) / 4.5))
+    sd.lensHaloLayer.bounds = CGRect(x: 0, y: 0, width: w * 1.48, height: h * 1.48)
+    sd.lensHaloLayer.position = CGPoint(x: sd.x, y: sd.y + h * 0.06)
+    sd.lensHaloLayer.opacity = Float(lensStrength * 0.72)
+    CATransaction.commit()
+  }
+
+  private func stepSurfaceDrops(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
+    guard !surfaceDrops.isEmpty else { return }
+    let w = bounds.width
+    let h = bounds.height
+    let r = cardCornerRadius()
+
+    // Age & gently evaporate oldest tiny resting droplet when surface is at capacity
+    for sd in surfaceDrops where !sd.isSliding {
+      sd.age += CFTimeInterval(dt)
+    }
+    if surfaceDrops.count >= Self.maxSurfaceDrops {
+      if let stale = surfaceDrops
+        .filter({ !$0.isSliding && $0.age > 12.0 && $0.volume < 1.8 })
+        .max(by: { $0.age < $1.age })
+      {
+        if let idx = surfaceDrops.firstIndex(where: { $0 === stale }) {
+          surfaceDrops.remove(at: idx)
+        }
+        let sLayer = stale.layer
+        let hLayer = stale.lensHaloLayer
+        sLayer.opacity = 0.0
+        hLayer.opacity = 0.0
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak sLayer, weak hLayer] in
+          sLayer?.removeFromSuperlayer()
+          hLayer?.removeFromSuperlayer()
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.85
+        fade.toValue = 0.0
+        fade.duration = 2.0
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        sLayer.add(fade, forKey: "surfEvap")
+        CATransaction.commit()
+      }
+    }
+
+    let snapshot = surfaceDrops
+    for sd in snapshot {
+      guard surfaceDrops.contains(where: { $0 === sd }) else { continue }
+      guard sd.isSliding else { continue }
+
+      // Gravity minus surface friction + gentle wind lateral push
+      let maxVy = min(175.0, 38.0 + sd.volume * 13.5)
+      let accel = 30.0 + sd.volume * 8.5
+      sd.vy = min(maxVy, sd.vy + accel * dt)
+      sd.vx = sd.vx * 0.90 + (windLat * 18.0 + CGFloat.random(in: -3.5...3.5)) * dt
+
+      sd.x += sd.vx * dt
+      sd.y += sd.vy * dt
+
+      // Fast heavy slides leave a delicate evaporating residual moisture trail!
+      let trailDist = hypot(sd.x - sd.trailLastPt.x, sd.y - sd.trailLastPt.y)
+      if trailDist >= 11.0 && sd.vy > 44.0 && sd.volume >= 2.4 {
+        spawnEvaporatingMoistureSegment(
+          from: sd.trailLastPt,
+          to: CGPoint(x: sd.x, y: sd.y),
+          width: min(1.6, max(0.7, sd.baseDiameter * 0.14))
+        )
+        sd.trailLastPt = CGPoint(x: sd.x, y: sd.y)
+      }
+
+      // Sweep & coalesce with any smaller surface drop along the path!
+      var victims: [SurfaceDrop] = []
+      for other in surfaceDrops where other !== sd {
+        let dx = other.x - sd.x
+        let dy = other.y - sd.y
+        let reach = sd.visualRadius + other.visualRadius + 3.5
+        if (dx * dx + dy * dy) < (reach * reach) {
+          victims.append(other)
+        }
+      }
+      if !victims.isEmpty {
+        for v in victims {
+          if let idx = surfaceDrops.firstIndex(where: { $0 === v }) {
+            surfaceDrops.remove(at: idx)
+          }
+          sd.volume = min(14.0, sd.volume + v.volume * 0.92)
+          v.lensHaloLayer.removeAllAnimations()
+          v.lensHaloLayer.removeFromSuperlayer()
+          animateQuickMergeBead(
+            from: CGPoint(x: v.x, y: v.y),
+            to: CGPoint(x: sd.x, y: sd.y),
+            size: v.baseDiameter
+          )
+          v.layer.removeAllAnimations()
+          v.layer.removeFromSuperlayer()
+        }
+      }
+
+      // 1. Perimeter latching: if blown to left/right edge, latch onto the side border!
+      if sd.x <= 4.0 || sd.x >= w - 4.0 {
+        let latchedLeft = sd.x <= 4.0
+        let vol = sd.volume
+        let clampedY = max(r, min(max(r, h - r), sd.y))
+        removeSurfaceDrop(sd)
+        spawnSideBead(isLeft: latchedLeft, startY: clampedY, volume: vol)
+        continue
+      }
+
+      // 2. Reached bottom margin of card -> accumulate on bottom rim by surface tension!
+      if sd.y >= h - 2.5 {
+        let vol = sd.volume
+        let landX = sd.x
+        removeSurfaceDrop(sd)
+        addBottomMarginWater(at: landX, volume: vol)
+        continue
+      }
+
+      updateSurfaceDropVisual(sd, animated: false)
+    }
+  }
+
+  private func removeSurfaceDrop(_ sd: SurfaceDrop) {
+    if let idx = surfaceDrops.firstIndex(where: { $0 === sd }) {
+      surfaceDrops.remove(at: idx)
+    }
+    sd.layer.removeAllAnimations()
+    sd.layer.removeFromSuperlayer()
+    sd.lensHaloLayer.removeAllAnimations()
+    sd.lensHaloLayer.removeFromSuperlayer()
+  }
+
+  /// Delicate residual moisture segment that smoothly evaporates to 0 (model opacity = 0, zero pop).
+  private func spawnEvaporatingMoistureSegment(from p0: CGPoint, to p1: CGPoint, width: CGFloat) {
+    let seg = CAShapeLayer()
+    let path = UIBezierPath()
+    path.move(to: p0)
+    path.addLine(to: p1)
+    seg.path = path.cgPath
+    seg.fillColor = nil
+    seg.strokeColor = UIColor(red: 0.86, green: 0.95, blue: 1.0, alpha: 0.16).cgColor
+    seg.lineWidth = width
+    seg.lineCap = .round
+    seg.opacity = 0.0
+    cardFXLayer.addSublayer(seg)
+
+    let dur = Double.random(in: 1.8...3.0)
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak seg] in
+      seg?.removeFromSuperlayer()
+    }
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 1.0
+    fade.toValue = 0.0
+    fade.duration = dur
+    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    fade.fillMode = .both
+    fade.isRemovedOnCompletion = false
+    seg.add(fade, forKey: "moistEvap")
+    CATransaction.commit()
+  }
+
+  // MARK: - Side Perimeter Physics (Latching, Weight-Based Stopping, Cumulative Merge & Flow to Bottom Margin)
+
   private func launchTopCornerRollover(isLeft: Bool, volume: CGFloat) {
     let w = bounds.width
     let h = bounds.height
     guard w > 48, h > 44 else { return }
 
     let r = cardCornerRadius()
-    let offset: CGFloat = 1.2
+    let offset: CGFloat = 1.1
     let arcRadius = r + offset
 
     let path = UIBezierPath()
     let endPt: CGPoint
     if isLeft {
-      path.move(to: CGPoint(x: r + 3.0, y: -offset))
+      path.move(to: CGPoint(x: r + 2.5, y: -offset))
       path.addLine(to: CGPoint(x: r, y: -offset))
       path.addArc(
         withCenter: CGPoint(x: r, y: r),
@@ -1069,7 +1653,7 @@ public final class WeatherSkyMetalView: ExpoView {
       )
       endPt = CGPoint(x: -offset, y: r)
     } else {
-      path.move(to: CGPoint(x: w - r - 3.0, y: -offset))
+      path.move(to: CGPoint(x: w - r - 2.5, y: -offset))
       path.addLine(to: CGPoint(x: w - r, y: -offset))
       path.addArc(
         withCenter: CGPoint(x: w - r, y: r),
@@ -1081,25 +1665,25 @@ public final class WeatherSkyMetalView: ExpoView {
       endPt = CGPoint(x: w + offset, y: r)
     }
 
-    let c = CGFloat(pow(Double(max(0.4, volume)), 0.38))
-    let base = 2.60 * c + 1.45
+    let c = CGFloat(pow(Double(max(0.4, volume)), 0.36))
+    let base = min(13.0, 2.75 * c + 1.55)
     let rollLayer = CALayer()
     rollLayer.contents = Self.glassDropSprite
-    rollLayer.bounds = CGRect(x: 0, y: 0, width: base * 1.02, height: base * 1.48)
+    rollLayer.bounds = CGRect(x: 0, y: 0, width: base * 0.96, height: base * 1.32)
     rollLayer.position = endPt
     rollLayer.opacity = 0.95
     cardFXLayer.addSublayer(rollLayer)
 
-    let rollDur: CFTimeInterval = max(0.28, min(0.46, 0.44 - Double(min(volume, 14.0)) * 0.01))
+    let rollDur: CFTimeInterval = max(0.26, min(0.44, 0.42 - Double(min(volume, 12.0)) * 0.01))
 
-    activeRunners += 1
+    activeRollovers += 1
     let gen = simGeneration
 
     CATransaction.begin()
     CATransaction.setCompletionBlock { [weak self, weak rollLayer] in
       rollLayer?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
-      if self.activeRunners > 0 { self.activeRunners -= 1 }
+      if self.activeRollovers > 0 { self.activeRollovers -= 1 }
       self.spawnSideBead(isLeft: isLeft, startY: r, volume: volume)
     }
 
@@ -1110,20 +1694,7 @@ public final class WeatherSkyMetalView: ExpoView {
     pos.timingFunction = CAMediaTimingFunction(name: .easeIn)
     pos.fillMode = .forwards
     pos.isRemovedOnCompletion = false
-
-    let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-    sx.values = [1.26, 1.04, 0.88]
-    sx.keyTimes = [0.0, 0.50, 1.0]
-    sx.duration = rollDur
-
-    let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-    sy.values = [0.76, 1.00, 1.18]
-    sy.keyTimes = [0.0, 0.50, 1.0]
-    sy.duration = rollDur
-
-    rollLayer.add(pos, forKey: "cornerRoll")
-    rollLayer.add(sx, forKey: "cornerSX")
-    rollLayer.add(sy, forKey: "cornerSY")
+    rollLayer.add(pos, forKey: "topCornerRoll")
     CATransaction.commit()
   }
 
@@ -1131,26 +1702,24 @@ public final class WeatherSkyMetalView: ExpoView {
     let r = cardCornerRadius()
     let bottomY = max(r + 6.0, bounds.height - r)
     let remaining = max(0.0, bottomY - currentY)
-    // Heavy/thick drops make it all the way to the bottom corner; lighter drops stop partway
-    // down the side border and wait for future drops to merge with them!
-    let fullRunThreshold = CGFloat.random(in: 8.0...13.0)
-    if volume >= fullRunThreshold || remaining < 12.0 {
+    let fullRunVol = CGFloat.random(in: 5.5...9.5)
+    if volume >= fullRunVol || remaining < 12.0 {
       return (bottomY, true)
     }
-    let ratio = min(0.90, max(0.16, (volume / fullRunThreshold) * CGFloat.random(in: 0.72...1.08)))
+    let ratio = min(0.88, max(0.20, (volume / fullRunVol) * CGFloat.random(in: 0.72...1.08)))
     let targetY = min(bottomY - 4.0, currentY + remaining * ratio)
     return (targetY, false)
   }
 
   private func spawnSideBead(isLeft: Bool, startY: CGFloat, volume: CGFloat) {
     guard isCardEdge, bounds.width > 48, bounds.height > 44 else { return }
-    let offset: CGFloat = 1.2
+    let offset: CGFloat = 1.1
     let sideX: CGFloat = isLeft ? -offset : (bounds.width + offset)
     let plan = computeSideSlidePlan(currentY: startY, volume: volume)
 
     let beadLayer = CALayer()
     beadLayer.contents = Self.glassDropSprite
-    beadLayer.opacity = 0.95
+    beadLayer.opacity = 0.94
     cardFXLayer.addSublayer(beadLayer)
 
     let sb = SideBead(
@@ -1159,25 +1728,22 @@ public final class WeatherSkyMetalView: ExpoView {
       volume: volume,
       layer: beadLayer,
       isMoving: true,
-      vy: 28.0 + min(45.0, volume * 3.8),
+      vy: 26.0 + min(42.0, volume * 4.5),
       stopY: plan.stopY,
       reachesBottom: plan.reachesBottom
     )
     let sz = sb.layerSize
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
     beadLayer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
     beadLayer.position = CGPoint(x: sideX, y: sb.y)
-    CATransaction.commit()
 
     sideBeads.append(sb)
     trimRestingSideBeads(isLeft: isLeft)
   }
 
   private func trimRestingSideBeads(isLeft: Bool) {
-    let restingOnSide = sideBeads.filter { $0.isLeft == isLeft && !$0.isMoving }
-    guard restingOnSide.count > Self.maxSideBeadsPerSide else { return }
-    if let victim = restingOnSide.min(by: { $0.volume < $1.volume }) {
+    let resting = sideBeads.filter { $0.isLeft == isLeft && !$0.isMoving }
+    guard resting.count > Self.maxSideBeadsPerSide else { return }
+    if let victim = resting.min(by: { $0.volume < $1.volume }) {
       if let idx = sideBeads.firstIndex(where: { $0 === victim }) {
         sideBeads.remove(at: idx)
       }
@@ -1188,99 +1754,53 @@ public final class WeatherSkyMetalView: ExpoView {
         vLayer?.removeFromSuperlayer()
       }
       let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = 0.92
+      fade.fromValue = 0.90
       fade.toValue = 0.0
-      fade.duration = 2.2
+      fade.duration = 2.0
       fade.fillMode = .both
       fade.isRemovedOnCompletion = false
-      let shrink = CABasicAnimation(keyPath: "transform.scale")
-      shrink.fromValue = 1.0
-      shrink.toValue = 0.45
-      shrink.duration = 2.2
-      shrink.fillMode = .both
-      shrink.isRemovedOnCompletion = false
       vLayer.add(fade, forKey: "sideEvap")
-      vLayer.add(shrink, forKey: "sideShrink")
       CATransaction.commit()
     }
   }
 
-  private func spawnEvaporatingMicroBead(in container: CALayer, at pt: CGPoint, size: CGFloat) {
-    let micro = CALayer()
-    micro.contents = Self.glassDropSprite
-    micro.bounds = CGRect(x: 0, y: 0, width: size * 0.88, height: size * 1.12)
-    micro.position = pt
-    micro.opacity = 0.0
-    container.addSublayer(micro)
-
-    let lifeDur = Double.random(in: 2.0...3.4)
-    CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak micro] in
-      micro?.removeFromSuperlayer()
-    }
-
-    let alpha = CAKeyframeAnimation(keyPath: "opacity")
-    alpha.values = [0.0, 0.80, 0.65, 0.0]
-    alpha.keyTimes = [0.0, 0.10, 0.55, 1.0]
-    alpha.duration = lifeDur
-    alpha.fillMode = .both
-    alpha.isRemovedOnCompletion = false
-
-    let shrink = CABasicAnimation(keyPath: "transform.scale")
-    shrink.fromValue = 1.0
-    shrink.toValue = 0.42
-    shrink.duration = lifeDur
-    shrink.fillMode = .both
-    shrink.isRemovedOnCompletion = false
-
-    micro.add(alpha, forKey: "microAlpha")
-    micro.add(shrink, forKey: "microShrink")
-    CATransaction.commit()
-  }
-
-  private func stepSideBeads(dt: CGFloat) {
+  private func stepSideBeads(dt: CGFloat, eff: CGFloat) {
     guard !sideBeads.isEmpty else { return }
     let w = bounds.width
     let h = bounds.height
     let r = cardCornerRadius()
     let bottomY = max(r + 6.0, h - r)
-    let offset: CGFloat = 1.2
+    let offset: CGFloat = 1.1
 
     let movers = sideBeads.filter { $0.isMoving }
     for sb in movers {
       guard sideBeads.contains(where: { $0 === sb }) else { continue }
       let sideX: CGFloat = sb.isLeft ? -offset : (w + offset)
 
-      let maxVy = min(155.0, 38.0 + sb.volume * 8.2)
-      let accel = 40.0 + sb.volume * 5.0
+      let maxVy = min(155.0, 38.0 + sb.volume * 9.5)
+      let accel = 38.0 + sb.volume * 6.0
       sb.vy = min(maxVy, sb.vy + accel * dt)
 
-      // Smooth deceleration if approaching a non-bottom stopping height
       if !sb.reachesBottom {
         let distToStop = sb.stopY - sb.y
         if distToStop < 20.0 {
-          let slowFactor = max(0.18, distToStop / 20.0)
-          sb.vy = min(sb.vy, max(12.0, maxVy * slowFactor))
+          sb.vy = min(sb.vy, max(12.0, maxVy * max(0.18, distToStop / 20.0)))
         }
       }
 
-      let dy = sb.vy * dt
-      sb.y += dy
-      sb.wakeAccum += dy
+      sb.y += sb.vy * dt
 
-      // Leave occasional tiny glistening micro-beads behind (NO sharp stripes!)
-      if sb.wakeAccum > CGFloat.random(in: 24...44) {
-        sb.wakeAccum = 0
-        if Bool.random() {
-          spawnEvaporatingMicroBead(
-            in: cardFXLayer,
-            at: CGPoint(x: sideX, y: sb.y - sb.visualHeight * 0.55),
-            size: CGFloat.random(in: 2.2...3.5)
-          )
-        }
+      // Residual evaporating moisture trail behind rapid heavy side slides
+      if sb.y - sb.lastTrailY >= 14.0 && sb.vy > 52.0 && sb.volume >= 3.0 {
+        spawnEvaporatingMoistureSegment(
+          from: CGPoint(x: sideX, y: sb.lastTrailY),
+          to: CGPoint(x: sideX, y: sb.y),
+          width: 1.05
+        )
+        sb.lastTrailY = sb.y
       }
 
-      // Cumulative merging on the side border: catch & absorb any bead encountered below!
+      // Cumulative merging along the side perimeter
       var victims: [SideBead] = []
       for other in sideBeads where other !== sb && other.isLeft == sb.isLeft {
         let touch = (sb.visualHeight + other.visualHeight) * 0.52 + 3.0
@@ -1295,51 +1815,23 @@ public final class WeatherSkyMetalView: ExpoView {
             sideBeads.remove(at: idx)
           }
           sb.volume += v.volume * 0.92
-          let vLayer = v.layer
-          let startPt = vLayer.position
-          let endPt = CGPoint(x: sideX, y: sb.y)
-          vLayer.opacity = 0.0
-          CATransaction.begin()
-          CATransaction.setCompletionBlock { [weak vLayer] in
-            vLayer?.removeFromSuperlayer()
-          }
-          let snap = CABasicAnimation(keyPath: "position")
-          snap.fromValue = NSValue(cgPoint: startPt)
-          snap.toValue = NSValue(cgPoint: endPt)
-          snap.duration = 0.12
-          snap.fillMode = .both
-          snap.isRemovedOnCompletion = false
-          let fade = CABasicAnimation(keyPath: "opacity")
-          fade.fromValue = 0.92
-          fade.toValue = 0.0
-          fade.duration = 0.12
-          fade.fillMode = .both
-          fade.isRemovedOnCompletion = false
-          vLayer.add(snap, forKey: "sideMergePos")
-          vLayer.add(fade, forKey: "sideMergeFade")
-          CATransaction.commit()
+          animateQuickMergeBead(
+            from: CGPoint(x: sideX, y: v.y),
+            to: CGPoint(x: sideX, y: sb.y),
+            size: v.baseSize
+          )
+          v.layer.removeAllAnimations()
+          v.layer.removeFromSuperlayer()
         }
-
-        // Combined heavier drop extends its travel distance (and may now reach bottom!)
+        // Instant equilibrium recalculation on side merge!
         let newPlan = computeSideSlidePlan(currentY: sb.y, volume: sb.volume)
         sb.reachesBottom = sb.reachesBottom || newPlan.reachesBottom
         sb.stopY = sb.reachesBottom ? bottomY : max(sb.stopY, newPlan.stopY)
 
         let nsz = sb.layerSize
-        CATransaction.begin()
-        CATransaction.setDisableActions(false)
-        CATransaction.setAnimationDuration(0.16)
         sb.layer.bounds = CGRect(x: 0, y: 0, width: nsz.width, height: nsz.height)
-        CATransaction.commit()
-
-        let wobbleY = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        wobbleY.values = [1.0, 1.24, 0.90, 1.06, 1.0]
-        wobbleY.keyTimes = [0.0, 0.28, 0.56, 0.82, 1.0]
-        wobbleY.duration = 0.28
-        sb.layer.add(wobbleY, forKey: "sideWobble")
       }
 
-      // Check bottom corner arrival OR intermediate stop
       if sb.reachesBottom && sb.y >= bottomY {
         let vol = sb.volume
         let leftSide = sb.isLeft
@@ -1348,558 +1840,229 @@ public final class WeatherSkyMetalView: ExpoView {
         }
         sb.layer.removeAllAnimations()
         sb.layer.removeFromSuperlayer()
-        launchBottomUnderCrawlOrDetach(isLeft: leftSide, volume: vol)
+        launchBottomCornerFeed(isLeft: leftSide, volume: vol)
       } else if !sb.reachesBottom && sb.y >= sb.stopY {
-        // Light/medium drop stops clinging on the side border until another drop joins it!
         sb.y = sb.stopY
         sb.isMoving = false
         sb.vy = 0
-        CATransaction.begin()
-        CATransaction.setDisableActions(false)
-        CATransaction.setAnimationDuration(0.22)
         sb.layer.position = CGPoint(x: sideX, y: sb.y)
-        sb.layer.transform = CATransform3DMakeScale(0.98, 0.92, 1.0)
-        CATransaction.commit()
+        sb.layer.transform = CATransform3DIdentity
         trimRestingSideBeads(isLeft: sb.isLeft)
       } else {
-        let stretchY = min(1.36, 1.04 + sb.vy / 260.0)
+        let stretchY = min(1.32, 1.04 + sb.vy / 260.0)
         let squeezeX = 1.0 / sqrt(stretchY)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         sb.layer.position = CGPoint(x: sideX, y: sb.y)
         sb.layer.transform = CATransform3DMakeScale(squeezeX, stretchY, 1.0)
-        CATransaction.commit()
       }
     }
   }
 
-  /// Surface-tension bottom corner behavior:
-  /// - ~55% wrap all the way around the bottom rounded corner and crawl along the underside
-  ///   of the card before swelling into a hanging teardrop and dripping onto the card below!
-  /// - ~28% curl partway around the bottom corner and drip down.
-  /// - ~17% detach right off the outer lower side and fall freely.
-  private func launchBottomUnderCrawlOrDetach(isLeft: Bool, volume: CGFloat) {
+  /// Guides a side-perimeter drop cleanly around the bottom 22pt rounded corner so it
+  /// joins and accumulates along the card's bottom surface-tension margin!
+  private func launchBottomCornerFeed(isLeft: Bool, volume: CGFloat) {
     let w = bounds.width
     let h = bounds.height
     guard w > 48, h > 44 else { return }
 
     let r = cardCornerRadius()
-    let offset: CGFloat = 1.3
+    let offset: CGFloat = 1.2
     let arcRadius = r + offset
-
-    let roll = CGFloat.random(in: 0..<1)
-    let modeUnderCrawl = roll < 0.55 && w > r * 2.5
-    let modeCornerCurl = !modeUnderCrawl && roll < 0.83
-
-    if !modeUnderCrawl && !modeCornerCurl {
-      // Detach directly off outer side & fall freely
-      let pt = CGPoint(x: isLeft ? -offset : (w + offset), y: h - r)
-      detachAndFall(from: pt, isLeft: isLeft, volume: volume, isSnow: false, preferFreeFall: true)
-      return
-    }
+    let crawlInward = CGFloat.random(in: 4.0...min(36.0, max(6.0, w * 0.20)))
 
     let path = UIBezierPath()
-    let detachPt: CGPoint
-    let crawlDur: CFTimeInterval
-
-    if modeUnderCrawl {
-      let maxCrawl = min(w * 0.40, 120.0)
-      let crawlDist = CGFloat.random(in: 10.0...max(14.0, maxCrawl))
-      if isLeft {
-        path.move(to: CGPoint(x: -offset, y: h - r))
-        path.addArc(
-          withCenter: CGPoint(x: r, y: h - r),
-          radius: arcRadius,
-          startAngle: .pi,
-          endAngle: .pi * 0.5,
-          clockwise: false
-        )
-        detachPt = CGPoint(x: r + crawlDist, y: h + offset)
-        path.addLine(to: detachPt)
-      } else {
-        path.move(to: CGPoint(x: w + offset, y: h - r))
-        path.addArc(
-          withCenter: CGPoint(x: w - r, y: h - r),
-          radius: arcRadius,
-          startAngle: 0,
-          endAngle: .pi * 0.5,
-          clockwise: true
-        )
-        detachPt = CGPoint(x: w - r - crawlDist, y: h + offset)
-        path.addLine(to: detachPt)
-      }
-      crawlDur = max(0.55, min(1.25, Double(r * 1.5 + crawlDist) / 95.0))
+    let endPt: CGPoint
+    if isLeft {
+      path.move(to: CGPoint(x: -offset, y: h - r))
+      path.addArc(
+        withCenter: CGPoint(x: r, y: h - r),
+        radius: arcRadius,
+        startAngle: .pi,
+        endAngle: .pi * 0.5,
+        clockwise: false
+      )
+      endPt = CGPoint(x: r + crawlInward, y: h + offset)
+      path.addLine(to: endPt)
     } else {
-      if isLeft {
-        let endAngle: CGFloat = .pi * 0.70
-        path.move(to: CGPoint(x: -offset, y: h - r))
-        path.addArc(
-          withCenter: CGPoint(x: r, y: h - r),
-          radius: arcRadius,
-          startAngle: .pi,
-          endAngle: endAngle,
-          clockwise: false
-        )
-        detachPt = CGPoint(
-          x: r + cos(endAngle) * arcRadius,
-          y: (h - r) + sin(endAngle) * arcRadius
-        )
-      } else {
-        let endAngle: CGFloat = .pi * 0.30
-        path.move(to: CGPoint(x: w + offset, y: h - r))
-        path.addArc(
-          withCenter: CGPoint(x: w - r, y: h - r),
-          radius: arcRadius,
-          startAngle: 0,
-          endAngle: endAngle,
-          clockwise: true
-        )
-        detachPt = CGPoint(
-          x: (w - r) + cos(endAngle) * arcRadius,
-          y: (h - r) + sin(endAngle) * arcRadius
-        )
-      }
-      crawlDur = Double.random(in: 0.32...0.48)
+      path.move(to: CGPoint(x: w + offset, y: h - r))
+      path.addArc(
+        withCenter: CGPoint(x: w - r, y: h - r),
+        radius: arcRadius,
+        startAngle: 0,
+        endAngle: .pi * 0.5,
+        clockwise: true
+      )
+      endPt = CGPoint(x: w - r - crawlInward, y: h + offset)
+      path.addLine(to: endPt)
     }
 
-    let c = CGFloat(pow(Double(max(0.8, volume)), 0.38))
-    let base = 2.65 * c + 1.50
-    let dropLayer = CALayer()
-    dropLayer.contents = Self.glassDropSprite
-    dropLayer.bounds = CGRect(x: 0, y: 0, width: base * 1.15, height: base * 1.15)
-    dropLayer.position = detachPt
-    dropLayer.opacity = 0.95
-    cardFXLayer.addSublayer(dropLayer)
+    let c = CGFloat(pow(Double(max(0.5, volume)), 0.36))
+    let base = min(12.5, 2.7 * c + 1.5)
+    let feedLayer = CALayer()
+    feedLayer.contents = Self.glassDropSprite
+    feedLayer.bounds = CGRect(x: 0, y: 0, width: base, height: base * 1.15)
+    feedLayer.position = endPt
+    feedLayer.opacity = 0.94
+    cardFXLayer.addSublayer(feedLayer)
 
-    activeRunners += 1
+    let dur = max(0.32, min(0.70, Double(r * 1.5 + crawlInward) / 92.0))
+    activeRollovers += 1
     let gen = simGeneration
 
     CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak self, weak dropLayer] in
-      dropLayer?.removeFromSuperlayer()
+    CATransaction.setCompletionBlock { [weak self, weak feedLayer] in
+      feedLayer?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
-      if self.activeRunners > 0 { self.activeRunners -= 1 }
-      // Tiny residual bead left clinging under the lip as the drop breaks free
-      self.spawnEvaporatingMicroBead(
-        in: self.cardFXLayer,
-        at: detachPt,
-        size: CGFloat.random(in: 2.6...3.8)
-      )
-      self.detachAndFall(
-        from: detachPt,
-        isLeft: isLeft,
-        volume: volume * 0.84,
-        isSnow: false,
-        preferFreeFall: false
-      )
+      if self.activeRollovers > 0 { self.activeRollovers -= 1 }
+      self.addBottomMarginWater(at: endPt.x, volume: volume)
     }
 
     let pos = CAKeyframeAnimation(keyPath: "position")
     pos.path = path.cgPath
-    pos.duration = crawlDur
+    pos.duration = dur
     pos.calculationMode = .paced
     pos.timingFunction = CAMediaTimingFunction(name: .easeOut)
     pos.fillMode = .forwards
     pos.isRemovedOnCompletion = false
-
-    // As it slows under the bottom edge, it flattens horizontally then swells downward before dripping!
-    let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-    sx.values = [0.90, 1.16, 1.18, 0.82]
-    sx.keyTimes = [0.0, 0.42, 0.76, 1.0]
-    sx.duration = crawlDur
-
-    let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-    sy.values = [1.22, 0.88, 0.94, 1.44]
-    sy.keyTimes = [0.0, 0.42, 0.76, 1.0]
-    sy.duration = crawlDur
-
-    dropLayer.add(pos, forKey: "underCrawl")
-    dropLayer.add(sx, forKey: "underSX")
-    dropLayer.add(sy, forKey: "underSY")
+    feedLayer.add(pos, forKey: "botCornerFeed")
     CATransaction.commit()
   }
 
-  // MARK: - Unified Background Glass-Pane Droplets (!isCardEdge)
+  // MARK: - Section 4: Bottom Margin Surface-Tension Accumulation & Critical Mass Cascade Detachment
 
-  private func stepBackgroundGlassDrops(dt: CGFloat, eff: CGFloat) {
-    let w = bounds.width
-    let h = bounds.height
-    guard w > 60, h > 80 else { return }
+  private func addBottomMarginWater(at rawX: CGFloat, volume addVol: CGFloat) {
+    guard isCardEdge, bounds.width > 48, bounds.height > 36 else { return }
+    let range = cardTopRange()
+    let x = max(range.leftX, min(range.rightX, rawX))
 
-    // 1. Spawn rate and probability of big "gocciolone" scale strictly with rainfall intensity:
-    //    light drizzle -> sparse tiny beads; heavy rain/storm -> lively drenched glass & big gocciolone!
-    let effPow = CGFloat(pow(Double(eff), 1.30))
-    let rate = (0.28 + effPow * 5.80) * (w / 390.0)
-    let prob = min(0.70, rate * dt)
-    if CGFloat.random(in: 0..<1) < prob {
-      let x = CGFloat.random(in: 14...(w - 14))
-      let y = CGFloat.random(in: 24...(h * 0.92))
-
-      let bigProb = max(0.015, min(0.32, (eff - 0.10) * 0.36))
-      let medProb = 0.24 + eff * 0.30
-      let tier = CGFloat.random(in: 0..<1)
-      let vol: CGFloat
-      if tier < bigProb {
-        // Big realistic "gocciolone" landing directly on the glass (rare in drizzle, common in downpour!)
-        vol = CGFloat.random(in: 4.80...(7.50 + eff * 8.50))
-      } else if tier < bigProb + medProb {
-        vol = CGFloat.random(in: 1.10...(2.40 + eff * 2.40))
-      } else {
-        vol = CGFloat.random(in: 0.28...0.95)
-      }
-      landBackgroundGlassDrop(at: CGPoint(x: x, y: y), volume: vol * (0.78 + eff * 0.36))
-    }
-
-    // 2. Age resting drops & gently evaporate oldest tiny ones when the glass is busy
-    for d in bgDrops where !d.isSliding {
-      d.age += CFTimeInterval(dt)
-    }
-
-    if bgDrops.count >= Self.maxBgGlassDrops {
-      if let oldest = bgDrops.filter({ !$0.isSliding && $0.volume < 6.0 }).max(by: { $0.age < $1.age }) {
-        if let idx = bgDrops.firstIndex(where: { $0 === oldest }) {
-          bgDrops.remove(at: idx)
-        }
-        let oLayer = oldest.layer
-        oLayer.opacity = 0.0
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak oLayer] in
-          oLayer?.removeFromSuperlayer()
-        }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.82
-        fade.toValue = 0.0
-        fade.duration = 2.6
-        fade.fillMode = .both
-        fade.isRemovedOnCompletion = false
-        let shrink = CABasicAnimation(keyPath: "transform.scale")
-        shrink.fromValue = 1.0
-        shrink.toValue = 0.48
-        shrink.duration = 2.6
-        shrink.fillMode = .both
-        shrink.isRemovedOnCompletion = false
-        oLayer.add(fade, forKey: "bgEvap")
-        oLayer.add(shrink, forKey: "bgShrink")
-        CATransaction.commit()
+    // Coalesce with any nearby hanging pendant drop on the bottom margin
+    var best: BottomPendantNode?
+    var bestDist: CGFloat = .greatestFiniteMagnitude
+    for bn in bottomNodes {
+      let dist = abs(bn.x - x)
+      if dist <= bn.halfWidth + 10.0 && dist < bestDist {
+        bestDist = dist
+        best = bn
       }
     }
 
-    // 3. Trigger gravity slide when a droplet grows heavy enough (from big impact or merging!)
-    let speedScale: CGFloat = 0.72 + eff * 0.50
-    for d in bgDrops where !d.isSliding {
-      if d.volume >= d.slideThreshold {
-        d.isSliding = true
-        d.vy = CGFloat.random(in: 14...28) * speedScale
-        let fullSlideVol = CGFloat.random(in: 20.0...32.0)
-        if d.volume >= fullSlideVol {
-          d.reachesBottom = true
-          d.stopY = h + 28
-        } else {
-          let travel = CGFloat.random(in: 85...265) * (d.volume / fullSlideVol)
-          d.reachesBottom = (d.y + travel) >= h
-          d.stopY = min(h + 28, d.y + travel)
+    if best == nil && bottomNodes.count >= Self.maxBottomNodes {
+      for bn in bottomNodes {
+        let dist = abs(bn.x - x)
+        if dist < 44.0 && dist < bestDist {
+          bestDist = dist
+          best = bn
         }
-      }
-    }
-
-    // 4. Advance sliding background droplets (sweeping & merging smaller drops, stopping by weight!)
-    let sliders = bgDrops.filter { $0.isSliding }
-    for d in sliders {
-      guard bgDrops.contains(where: { $0 === d }) else { continue }
-      let maxVy = min(165.0, (32.0 + d.volume * 4.2) * speedScale)
-      d.vy = min(maxVy, d.vy + (30.0 + d.volume * 2.6) * speedScale * dt)
-      if !d.reachesBottom {
-        let rem = d.stopY - d.y
-        if rem < 30.0 {
-          d.vy = min(d.vy, max(10.0, maxVy * max(0.15, rem / 30.0)))
-        }
-      }
-
-      let dy = d.vy * dt
-      d.y += dy
-      d.wakeAccum += dy
-
-      if d.wakeAccum > CGFloat.random(in: 28...52) {
-        d.wakeAccum = 0
-        if Bool.random() {
-          spawnEvaporatingMicroBead(
-            in: skyGlassFXLayer,
-            at: CGPoint(x: d.x, y: d.y - d.visualRadius * 1.4),
-            size: CGFloat.random(in: 2.4...4.0)
-          )
-        }
-      }
-
-      // Absorb any droplet in its path
-      var eaten: [BgGlassDrop] = []
-      for other in bgDrops where other !== d {
-        let dx = other.x - d.x
-        let dyOther = other.y - d.y
-        let reach = d.visualRadius + other.visualRadius + 4.5
-        if (dx * dx + dyOther * dyOther) < (reach * reach) {
-          eaten.append(other)
-        }
-      }
-
-      if !eaten.isEmpty {
-        for v in eaten {
-          if let idx = bgDrops.firstIndex(where: { $0 === v }) {
-            bgDrops.remove(at: idx)
-          }
-          let totalVol = d.volume + v.volume * 0.90
-          d.x = (d.x * d.volume + v.x * v.volume * 0.5) / max(0.01, d.volume + v.volume * 0.5)
-          d.volume = totalVol
-          // Extra mass extends its slide distance!
-          let extraTravel = v.volume * CGFloat.random(in: 12...24)
-          d.stopY = min(h + 28, d.stopY + extraTravel)
-          if d.stopY >= h { d.reachesBottom = true }
-
-          let vLayer = v.layer
-          let startPt = vLayer.position
-          let endPt = CGPoint(x: d.x, y: d.y)
-          vLayer.opacity = 0.0
-          CATransaction.begin()
-          CATransaction.setCompletionBlock { [weak vLayer] in
-            vLayer?.removeFromSuperlayer()
-          }
-          let snap = CABasicAnimation(keyPath: "position")
-          snap.fromValue = NSValue(cgPoint: startPt)
-          snap.toValue = NSValue(cgPoint: endPt)
-          snap.duration = 0.12
-          snap.fillMode = .both
-          snap.isRemovedOnCompletion = false
-          let fade = CABasicAnimation(keyPath: "opacity")
-          fade.fromValue = 0.84
-          fade.toValue = 0.0
-          fade.duration = 0.12
-          fade.fillMode = .both
-          fade.isRemovedOnCompletion = false
-          vLayer.add(snap, forKey: "bgMergePos")
-          vLayer.add(fade, forKey: "bgMergeFade")
-          CATransaction.commit()
-        }
-
-        let sz = d.layerSize
-        CATransaction.begin()
-        CATransaction.setDisableActions(false)
-        CATransaction.setAnimationDuration(0.16)
-        d.layer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-        CATransaction.commit()
-      }
-
-      if d.y >= h + 22 {
-        if let idx = bgDrops.firstIndex(where: { $0 === d }) {
-          bgDrops.remove(at: idx)
-        }
-        d.layer.removeAllAnimations()
-        d.layer.removeFromSuperlayer()
-      } else if !d.reachesBottom && d.y >= d.stopY {
-        d.y = d.stopY
-        d.isSliding = false
-        d.vy = 0
-        d.age = 0
-        let sz = d.layerSize
-        CATransaction.begin()
-        CATransaction.setDisableActions(false)
-        CATransaction.setAnimationDuration(0.22)
-        d.layer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-        d.layer.position = CGPoint(x: d.x, y: d.y)
-        CATransaction.commit()
-      } else {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        d.layer.position = CGPoint(x: d.x, y: d.y)
-        CATransaction.commit()
-      }
-    }
-  }
-
-  private func landBackgroundGlassDrop(at pt: CGPoint, volume addVol: CGFloat) {
-    // Merge into nearby resting background droplet if within capture distance
-    var best: BgGlassDrop?
-    var bestDistSq: CGFloat = .greatestFiniteMagnitude
-    for d in bgDrops where !d.isSliding {
-      let dx = d.x - pt.x
-      let dy = d.y - pt.y
-      let distSq = dx * dx + dy * dy
-      let reach = d.visualRadius + 13.0
-      if distSq <= reach * reach && distSq < bestDistSq {
-        bestDistSq = distSq
-        best = d
       }
     }
 
     if let target = best {
-      let totalVol = target.volume + addVol
-      target.x = (target.x * target.volume + pt.x * addVol) / max(0.01, totalVol)
-      target.y = (target.y * target.volume + pt.y * addVol) / max(0.01, totalVol)
-      target.volume = totalVol
-      target.age = 0
-
-      // Animate joining droplet gliding into target
-      let jc = CGFloat(pow(Double(max(0.25, addVol)), 0.42))
-      let jb = min(22.0, 3.75 * jc + 2.35)
-      let join = CALayer()
-      join.contents = Self.glassDropSprite
-      join.bounds = CGRect(x: 0, y: 0, width: jb, height: jb * 1.12)
-      join.position = CGPoint(x: target.x, y: target.y)
-      join.opacity = 0.0
-      skyGlassFXLayer.addSublayer(join)
-
-      CATransaction.begin()
-      CATransaction.setCompletionBlock { [weak join] in
-        join?.removeFromSuperlayer()
+      let total = min(18.0, target.volume + addVol)
+      let weightedX = (target.x * target.volume + x * addVol) / max(0.01, target.volume + addVol)
+      target.x = max(range.leftX, min(range.rightX, weightedX))
+      target.volume = total
+      if abs(target.x - x) > 2.0 {
+        animateQuickMergeBead(
+          from: CGPoint(x: x, y: bounds.height + 1.5),
+          to: CGPoint(x: target.x, y: bounds.height + 2.0),
+          size: 5.5
+        )
       }
-      let slide = CABasicAnimation(keyPath: "position")
-      slide.fromValue = NSValue(cgPoint: pt)
-      slide.toValue = NSValue(cgPoint: CGPoint(x: target.x, y: target.y))
-      slide.duration = 0.19
-      slide.timingFunction = CAMediaTimingFunction(name: .easeIn)
-      slide.fillMode = .both
-      slide.isRemovedOnCompletion = false
-      let fade = CAKeyframeAnimation(keyPath: "opacity")
-      fade.values = [0.84, 0.74, 0.0]
-      fade.keyTimes = [0.0, 0.60, 1.0]
-      fade.duration = 0.19
-      fade.fillMode = .both
-      fade.isRemovedOnCompletion = false
-      join.add(slide, forKey: "bgJoinSlide")
-      join.add(fade, forKey: "bgJoinFade")
-      CATransaction.commit()
-
-      let sz = target.layerSize
-      CATransaction.begin()
-      CATransaction.setDisableActions(false)
-      CATransaction.setAnimationDuration(0.20)
-      target.layer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-      target.layer.position = CGPoint(x: target.x, y: target.y)
-      CATransaction.commit()
-
-      let wobble = CAKeyframeAnimation(keyPath: "transform.scale")
-      wobble.values = [1.0, 1.22, 0.90, 1.06, 1.0]
-      wobble.keyTimes = [0.0, 0.28, 0.56, 0.82, 1.0]
-      wobble.duration = 0.32
-      target.layer.add(wobble, forKey: "bgWobble")
-      return
+      coalesceBottomNodes(around: target)
+    } else if bottomNodes.count < Self.maxBottomNodes {
+      let node = BottomPendantNode(
+        x: x,
+        volume: addVol,
+        criticalMass: CGFloat.random(in: 4.8...8.2)
+      )
+      bottomNodes.append(node)
+      coalesceBottomNodes(around: node)
     }
 
-    guard bgDrops.count < Self.maxBgGlassDrops else { return }
-
-    let dropLayer = CALayer()
-    dropLayer.contents = Self.glassDropSprite
-    dropLayer.opacity = 0.84
-    skyGlassFXLayer.addSublayer(dropLayer)
-
-    let drop = BgGlassDrop(
-      x: pt.x,
-      y: pt.y,
-      volume: addVol,
-      slideThreshold: CGFloat.random(in: 12.0...22.0),
-      layer: dropLayer
-    )
-    let sz = drop.layerSize
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    dropLayer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
-    dropLayer.position = pt
-    CATransaction.commit()
-
-    let isBig = addVol >= 5.5
-    let popX = CAKeyframeAnimation(keyPath: "transform.scale.x")
-    popX.values = isBig ? [0.35, 1.32, 0.86, 1.08, 1.0] : [0.25, 1.18, 0.94, 1.0]
-    popX.keyTimes = isBig ? [0.0, 0.34, 0.62, 0.84, 1.0] : [0.0, 0.42, 0.74, 1.0]
-    popX.duration = isBig ? 0.34 : 0.26
-
-    let popY = CAKeyframeAnimation(keyPath: "transform.scale.y")
-    popY.values = isBig ? [0.35, 1.24, 0.90, 1.06, 1.0] : [0.25, 1.14, 0.95, 1.0]
-    popY.keyTimes = isBig ? [0.0, 0.34, 0.62, 0.84, 1.0] : [0.0, 0.42, 0.74, 1.0]
-    popY.duration = isBig ? 0.34 : 0.26
-
-    let fadeIn = CABasicAnimation(keyPath: "opacity")
-    fadeIn.fromValue = 0.0
-    fadeIn.toValue = 0.84
-    fadeIn.duration = 0.22
-    dropLayer.add(popX, forKey: "bgPopX")
-    dropLayer.add(popY, forKey: "bgPopY")
-    dropLayer.add(fadeIn, forKey: "bgFadeIn")
-
-    bgDrops.append(drop)
+    bottomMeniscusDirty = true
   }
 
-  /// Engulfs resting background droplets located inside a vertical fall gap between two cards
-  /// at the exact moment a falling drop sweeps through them, returning the absorbed volume.
-  func absorbBgDropsInVerticalPath(
-    winX: CGFloat,
-    startWinY: CGFloat,
-    endWinY: CGFloat,
-    fallDuration: CFTimeInterval,
-    in win: UIWindow
-  ) -> CGFloat {
-    guard !isCardEdge, window === win, endWinY > startWinY + 8.0 else { return 0 }
-    let startLocal = convert(CGPoint(x: winX, y: startWinY), from: win)
-    let endLocal = convert(CGPoint(x: winX, y: endWinY), from: win)
-    let spanY = max(1.0, endLocal.y - startLocal.y)
+  private func coalesceBottomNodes(around seed: BottomPendantNode) {
+    let range = cardTopRange()
+    var current = seed
 
-    var hits: [BgGlassDrop] = []
-    for d in bgDrops where !d.isSliding {
-      if abs(d.x - startLocal.x) <= d.visualRadius + 14.0 &&
-        d.y > startLocal.y + 4.0 &&
-        d.y < endLocal.y - 4.0
-      {
-        hits.append(d)
+    while true {
+      var matchIdx: Int?
+      for (idx, other) in bottomNodes.enumerated() {
+        if other === current { continue }
+        let touch = (current.halfWidth + other.halfWidth) * 0.90 + 3.0
+        if abs(other.x - current.x) < touch {
+          matchIdx = idx
+          break
+        }
       }
+      guard let idx = matchIdx else { break }
+
+      let other = bottomNodes[idx]
+      let survivor = other.volume > current.volume ? other : current
+      let absorbed = survivor === other ? current : other
+      if let rIdx = bottomNodes.firstIndex(where: { $0 === absorbed }) {
+        bottomNodes.remove(at: rIdx)
+      }
+      let total = min(18.0, survivor.volume + absorbed.volume)
+      let weightedX = (survivor.x * survivor.volume + absorbed.x * absorbed.volume) / max(0.01, survivor.volume + absorbed.volume)
+      survivor.x = max(range.leftX, min(range.rightX, weightedX))
+      survivor.volume = total
+      bottomMeniscusDirty = true
+      current = survivor
     }
-    guard !hits.isEmpty else { return 0 }
+  }
 
-    var absorbedVol: CGFloat = 0
-    for d in hits {
-      if let idx = bgDrops.firstIndex(where: { $0 === d }) {
-        bgDrops.remove(at: idx)
-      }
-      absorbedVol += d.volume * 0.80
-      let frac = max(0.05, min(0.95, (d.y - startLocal.y) / spanY))
-      let tHit = fallDuration * sqrt(Double(frac))
-
-      let dLayer = d.layer
-      let startPt = dLayer.position
-      let endPt = CGPoint(x: startLocal.x, y: d.y + 12.0)
-      let startTime = dLayer.convertTime(CACurrentMediaTime(), from: nil) + tHit
-      dLayer.opacity = 0.0
-
-      CATransaction.begin()
-      CATransaction.setCompletionBlock { [weak dLayer] in
-        dLayer?.removeFromSuperlayer()
-      }
-      let snap = CABasicAnimation(keyPath: "position")
-      snap.fromValue = NSValue(cgPoint: startPt)
-      snap.toValue = NSValue(cgPoint: endPt)
-      snap.beginTime = startTime
-      snap.duration = 0.10
-      snap.fillMode = .both
-      snap.isRemovedOnCompletion = false
-
-      let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = 0.84
-      fade.toValue = 0.0
-      fade.beginTime = startTime
-      fade.duration = 0.10
-      fade.fillMode = .both
-      fade.isRemovedOnCompletion = false
-
-      let shrink = CABasicAnimation(keyPath: "transform.scale")
-      shrink.fromValue = 1.0
-      shrink.toValue = 0.35
-      shrink.beginTime = startTime
-      shrink.duration = 0.10
-      shrink.fillMode = .both
-      shrink.isRemovedOnCompletion = false
-
-      dLayer.add(snap, forKey: "midFallSnap")
-      dLayer.add(fade, forKey: "midFallFade")
-      dLayer.add(shrink, forKey: "midFallShrink")
-      CATransaction.commit()
+  private func stepBottomMarginEquilibrium(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
+    if bottomDetachCooldown > 0 {
+      bottomDetachCooldown = max(0, bottomDetachCooldown - CFTimeInterval(dt))
     }
-    return absorbedVol
+    guard bottomDetachCooldown <= 0, !bottomNodes.isEmpty else { return }
+
+    // Find any bottom hanging drop whose accumulated mass exceeded critical surface-tension threshold!
+    guard let heavy = bottomNodes
+      .filter({ $0.volume >= $0.criticalMass })
+      .max(by: { $0.volume < $1.volume })
+    else { return }
+
+    let detachX = heavy.x
+    let detachY = bounds.height + heavy.pendantHeight * 0.65
+    let dropVol = heavy.volume * 0.78
+    let remnant = heavy.volume - dropVol
+
+    if remnant < 0.7 {
+      if let idx = bottomNodes.firstIndex(where: { $0 === heavy }) {
+        bottomNodes.remove(at: idx)
+      }
+    } else {
+      heavy.volume = remnant
+    }
+    bottomMeniscusDirty = true
+    bottomDetachCooldown = max(0.35, 1.05 - Double(eff) * 0.55)
+
+    detachAndFall(
+      from: CGPoint(x: detachX, y: detachY),
+      volume: dropVol,
+      windLat: windLat,
+      isSnow: false
+    )
+  }
+
+  private func rebuildBottomMeniscus() {
+    let range = cardTopRange()
+    let lobes = bottomNodes.map { bn in
+      OrganicLiquidMeniscus.Lobe(
+        x: bn.x,
+        halfWidth: bn.halfWidth,
+        height: bn.pendantHeight,
+        bulgeRatio: bn.bulgeRatio
+      )
+    }
+    bottomMeniscus.rebuild(
+      lobes: lobes,
+      rangeLeft: range.leftX,
+      rangeRight: range.rightX,
+      cardHeight: bounds.height
+    )
   }
 
   // MARK: - Snow: Discrete Falling Flakes, Animated Drift Growth & Break-Off Clumps
@@ -1913,14 +2076,14 @@ public final class WeatherSkyMetalView: ExpoView {
     return snowBins[idx] * edgeTaper
   }
 
-  private func spawnIncomingSnowflake(eff: CGFloat) {
+  private func spawnIncomingSnowflake(eff: CGFloat, windLat: CGFloat) {
     let landX = sampleNonUniformTopX()
     let pileH = snowHeightAt(x: landX)
     let landY = -pileH + 0.3
     let startH = CGFloat.random(in: 54...108)
-    let startDrift = CGFloat.random(in: -22...22)
-    let swayAmp = CGFloat.random(in: 8...18) * (Bool.random() ? 1.0 : -1.0)
-    let flakeSize = CGFloat.random(in: 4.0...7.2) * (0.88 + eff * 0.25)
+    let startDrift = -windLat * startH * 0.45 + CGFloat.random(in: -16...16)
+    let swayAmp = CGFloat.random(in: 8...16) * (Bool.random() ? 1.0 : -1.0)
+    let flakeSize = CGFloat.random(in: 4.0...7.0) * (0.86 + eff * 0.26)
     let fallDur = Double.random(in: 1.4...2.4)
     let depositAmt = CGFloat.random(in: 0.42...0.78) * (0.85 + eff * 0.40)
 
@@ -1990,18 +2153,16 @@ public final class WeatherSkyMetalView: ExpoView {
         snowBins[i] = min(maxH * 1.15, snowBins[i] + amount * w * bias)
       }
     }
-
     rebuildSnowPath(animated: animate)
   }
 
-  private func stepSnowSettleAndClumps(eff: CGFloat) {
+  private func stepSnowSettleAndClumps(eff: CGFloat, windLat: CGFloat) {
     guard isCardEdge, bounds.width > 48, bounds.height > 36 else { return }
     let maxVal = snowBins.max() ?? 0
     guard maxVal > 0.1 else { return }
 
     let maxH: CGFloat = 5.2 + eff * 6.2
     var next = snowBins
-    // Gentle organic settling (preserves distinct bumpy drifts)
     for i in 1..<(Self.snowBinCount - 1) {
       let avg = (snowBins[i - 1] + snowBins[i + 1]) * 0.5
       next[i] = snowBins[i] + (avg - snowBins[i]) * 0.045
@@ -2019,7 +2180,6 @@ public final class WeatherSkyMetalView: ExpoView {
     next[Self.snowBinCount - 1] = 0
     snowBins = next
 
-    // Check corner snow overhangs -> break off a clump ("mucchietto di neve")!
     let leftLoad = (snowBins[1] + snowBins[2] + snowBins[3] + snowBins[4]) * 0.25
     let rightLoad = (
       snowBins[Self.snowBinCount - 2] +
@@ -2029,30 +2189,29 @@ public final class WeatherSkyMetalView: ExpoView {
     ) * 0.25
     let clumpThreshold = CGFloat.random(in: 3.3...5.8)
 
-    if activeRunners < Self.maxActiveRunners && leftLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
+    if activeRollovers < Self.maxActiveRollovers && leftLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
       let taken = leftLoad * 0.55
       for i in 1...4 { snowBins[i] *= 0.45 }
-      spawnSnowCornerClump(isLeft: true, volume: max(1.4, taken))
+      spawnSnowCornerClump(isLeft: true, volume: max(1.4, taken), windLat: windLat)
     }
 
-    if activeRunners < Self.maxActiveRunners && rightLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
+    if activeRollovers < Self.maxActiveRollovers && rightLoad > clumpThreshold && CGFloat.random(in: 0..<1) < 0.38 {
       let taken = rightLoad * 0.55
       for i in (Self.snowBinCount - 5)...(Self.snowBinCount - 2) { snowBins[i] *= 0.45 }
-      spawnSnowCornerClump(isLeft: false, volume: max(1.4, taken))
+      spawnSnowCornerClump(isLeft: false, volume: max(1.4, taken), windLat: windLat)
     }
 
     rebuildSnowPath(animated: true)
   }
 
-  private func spawnSnowCornerClump(isLeft: Bool, volume: CGFloat) {
+  private func spawnSnowCornerClump(isLeft: Bool, volume: CGFloat, windLat: CGFloat) {
     let w = bounds.width
     let h = bounds.height
     guard w > 48, h > 40 else { return }
 
     let r = cardCornerRadius()
-    let clumpSize = max(6.5, min(11.5, 5.5 + volume * 1.1))
+    let clumpSize = max(6.5, min(11.0, 5.5 + volume * 1.1))
 
-    // Composite organic snow clump (main puff + 2 offset sub-puffs)
     let clump = CALayer()
     clump.bounds = CGRect(x: 0, y: 0, width: clumpSize, height: clumpSize)
     clump.opacity = 0.96
@@ -2108,21 +2267,15 @@ public final class WeatherSkyMetalView: ExpoView {
     clump.position = detachPt
     let rollDur: CFTimeInterval = 0.40
 
-    activeRunners += 1
+    activeRollovers += 1
     let gen = simGeneration
 
     CATransaction.begin()
     CATransaction.setCompletionBlock { [weak self, weak clump] in
       clump?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
-      if self.activeRunners > 0 { self.activeRunners -= 1 }
-      self.detachAndFall(
-        from: detachPt,
-        isLeft: isLeft,
-        volume: volume,
-        isSnow: true,
-        preferFreeFall: CGFloat.random(in: 0..<1) < 0.30
-      )
+      if self.activeRollovers > 0 { self.activeRollovers -= 1 }
+      self.detachAndFall(from: detachPt, volume: volume, windLat: windLat, isSnow: true)
     }
 
     let pos = CAKeyframeAnimation(keyPath: "position")
@@ -2143,7 +2296,6 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.commit()
   }
 
-  /// Builds a fixed-topology UIBezierPath for smooth CoreAnimation path morphing.
   private func makeSnowPath(heights: [CGFloat]) -> CGPath? {
     let w = bounds.width
     guard w > 48 else { return nil }
@@ -2215,10 +2367,11 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.commit()
   }
 
-  // MARK: - Card-to-Card Drop Handoff & Free Fall
+  // MARK: - Section 4 & 5: Wind-Tilted Cascade Fall & Card-to-Card Handoff
 
   private func findCardBelow(
-    dropLocalPoint: CGPoint
+    dropLocalPoint: CGPoint,
+    windDriftPerPt: CGFloat
   ) -> (target: WeatherSkyMetalView, localX: CGFloat, endPointInSelf: CGPoint, distance: CGFloat)? {
     guard let win = self.window else { return nil }
     let winPt = convert(dropLocalPoint, to: win)
@@ -2236,14 +2389,19 @@ public final class WeatherSkyMetalView: ExpoView {
       let otherRect = other.convert(other.bounds, to: win)
       guard otherRect.width > 48, otherRect.height > 24 else { continue }
       let dist = otherRect.minY - winPt.y
-      guard dist > 4.0 && dist <= 260.0 else { continue }
-      guard winPt.x >= otherRect.minX - 10.0 && winPt.x <= otherRect.maxX + 10.0 else { continue }
+      guard dist > 4.0 && dist <= 280.0 else { continue }
+
+      // Project lateral wind drift over the fall height
+      let projectedWinX = winPt.x + windDriftPerPt * dist
+      guard projectedWinX >= otherRect.minX - 6.0 && projectedWinX <= otherRect.maxX + 6.0 else {
+        continue
+      }
 
       if dist < bestDist {
         bestDist = dist
         bestTarget = other
         let otherRange = other.cardTopRange()
-        let rawLocalX = winPt.x - otherRect.minX
+        let rawLocalX = projectedWinX - otherRect.minX
         let clampedX = max(otherRange.leftX, min(otherRange.rightX, rawLocalX))
         bestLocalX = clampedX
         let landWinPt = CGPoint(x: otherRect.minX + clampedX, y: otherRect.minY)
@@ -2259,14 +2417,14 @@ public final class WeatherSkyMetalView: ExpoView {
 
   private func detachAndFall(
     from detachPt: CGPoint,
-    isLeft: Bool,
     volume: CGFloat,
-    isSnow: Bool,
-    preferFreeFall: Bool
+    windLat: CGFloat,
+    isSnow: Bool
   ) {
-    guard let win = window else { return }
+    guard window != nil else { return }
 
-    let below = preferFreeFall ? nil : findCardBelow(dropLocalPoint: detachPt)
+    let windDriftPerPt: CGFloat = isSnow ? (windLat * 0.42) : (windLat * 0.24)
+    let below = findCardBelow(dropLocalPoint: detachPt, windDriftPerPt: windDriftPerPt)
 
     let fallLayer = CALayer()
     if isSnow {
@@ -2274,10 +2432,10 @@ public final class WeatherSkyMetalView: ExpoView {
       fallLayer.contents = Self.snowSprite
       fallLayer.bounds = CGRect(x: 0, y: 0, width: sz, height: sz)
     } else {
-      let c = CGFloat(pow(Double(max(0.8, volume)), 0.38))
-      let base = 2.65 * c + 1.50
+      let c = CGFloat(pow(Double(max(0.8, volume)), 0.36))
+      let base = min(13.0, 2.75 * c + 1.55)
       fallLayer.contents = Self.glassDropSprite
-      fallLayer.bounds = CGRect(x: 0, y: 0, width: base * 0.96, height: base * 1.42)
+      fallLayer.bounds = CGRect(x: 0, y: 0, width: base * 0.90, height: base * 1.44)
     }
     cardFXLayer.addSublayer(fallLayer)
 
@@ -2286,31 +2444,19 @@ public final class WeatherSkyMetalView: ExpoView {
       fallLayer.position = endPt
       fallLayer.opacity = 0.94
 
-      let gravity: Double = isSnow ? 520.0 : 1200.0
-      let dur = max(0.16, min(0.62, sqrt(2.0 * Double(hit.distance) / gravity)))
+      let gravity: Double = isSnow ? 520.0 : 1220.0
+      let dur = max(0.15, min(0.62, sqrt(2.0 * Double(hit.distance) / gravity)))
       let targetView = hit.target
       let targetX = hit.localX
-
-      // Check if any droplets lie underneath the fall path in the gap -> engulf & grow bigger!
-      var absorbedMidFall: CGFloat = 0
-      if !isSnow {
-        let startWin = convert(detachPt, to: win)
-        let endWin = convert(endPt, to: win)
-        if let bgSky = Self.activeBackgroundSkyView {
-          absorbedMidFall += bgSky.absorbBgDropsInVerticalPath(
-            winX: (startWin.x + endWin.x) * 0.5,
-            startWinY: startWin.y,
-            endWinY: endWin.y,
-            fallDuration: dur,
-            in: win
-          )
-        }
-      }
-
-      let handoffVol = isSnow
-        ? max(0.8, volume * 0.72)
-        : max(1.0, volume * 0.68 + absorbedMidFall)
+      let handoffVol = isSnow ? max(0.8, volume * 0.72) : max(1.0, volume * 0.78)
       let gen = simGeneration
+
+      // Wind-bent gravity arc to exact landing spot on card below
+      let path = UIBezierPath()
+      path.move(to: detachPt)
+      let midX = detachPt.x + (endPt.x - detachPt.x) * 0.35
+      let midY = detachPt.y + hit.distance * 0.42
+      path.addQuadCurve(to: endPt, controlPoint: CGPoint(x: midX, y: midY))
 
       CATransaction.begin()
       CATransaction.setCompletionBlock { [weak self, weak fallLayer, weak targetView] in
@@ -2319,118 +2465,75 @@ public final class WeatherSkyMetalView: ExpoView {
         targetView?.receiveDrop(localX: targetX, volume: handoffVol, isSnow: isSnow)
       }
 
-      if isSnow {
-        let sway = CGFloat.random(in: -7...7)
-        let path = UIBezierPath()
-        path.move(to: detachPt)
-        path.addQuadCurve(
-          to: endPt,
-          controlPoint: CGPoint(
-            x: (detachPt.x + endPt.x) * 0.5 + sway,
-            y: detachPt.y + hit.distance * 0.5
-          )
-        )
-        let anim = CAKeyframeAnimation(keyPath: "position")
-        anim.path = path.cgPath
-        anim.duration = dur
-        anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        anim.fillMode = .forwards
-        anim.isRemovedOnCompletion = false
-        fallLayer.add(anim, forKey: "fallToCard")
-      } else {
-        let anim = CABasicAnimation(keyPath: "position")
-        anim.fromValue = NSValue(cgPoint: detachPt)
-        anim.toValue = NSValue(cgPoint: endPt)
-        anim.duration = dur
-        anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        anim.fillMode = .forwards
-        anim.isRemovedOnCompletion = false
-        fallLayer.add(anim, forKey: "fallToCard")
-
-        if absorbedMidFall > 0.2 {
-          let grow = CABasicAnimation(keyPath: "transform.scale")
-          grow.fromValue = 1.0
-          grow.toValue = min(1.55, 1.0 + absorbedMidFall * 0.08)
-          grow.duration = dur
-          grow.timingFunction = CAMediaTimingFunction(name: .easeIn)
-          grow.fillMode = .forwards
-          grow.isRemovedOnCompletion = false
-          fallLayer.add(grow, forKey: "midFallGrow")
-        }
-      }
+      let anim = CAKeyframeAnimation(keyPath: "position")
+      anim.path = path.cgPath
+      anim.duration = dur
+      anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      anim.fillMode = .forwards
+      anim.isRemovedOnCompletion = false
+      fallLayer.add(anim, forKey: "cascadeFall")
       CATransaction.commit()
     } else {
-      // No card below (or detached freely off the outer side) -> drift gently outward
-      // so it never clips behind a lower card edge, fading and tapering smoothly to 0.
+      // No card below -> free fall bent by real lateral wind, smoothly evaporating to 0
       let freeDist = CGFloat.random(in: 165...235)
-      let outwardSign: CGFloat = isLeft ? -1.0 : 1.0
-      let driftX = isSnow
-        ? (outwardSign * CGFloat.random(in: 4...18))
-        : (outwardSign * CGFloat.random(in: 1.5...5.5))
+      let driftX = windDriftPerPt * freeDist + (isSnow ? CGFloat.random(in: -10...10) : 0)
       let endPt = CGPoint(x: detachPt.x + driftX, y: detachPt.y + freeDist)
       fallLayer.position = endPt
       fallLayer.opacity = 0.0
 
-      let dur: CFTimeInterval = isSnow ? Double.random(in: 0.85...1.15) : Double.random(in: 0.62...0.88)
+      let dur: CFTimeInterval = isSnow ? Double.random(in: 0.85...1.15) : Double.random(in: 0.58...0.84)
 
-      var absorbedFree: CGFloat = 0
-      if !isSnow, let bgSky = Self.activeBackgroundSkyView {
-        let startWin = convert(detachPt, to: win)
-        let endWin = convert(endPt, to: win)
-        absorbedFree = bgSky.absorbBgDropsInVerticalPath(
-          winX: (startWin.x + endWin.x) * 0.5,
-          startWinY: startWin.y,
-          endWinY: endWin.y,
-          fallDuration: dur,
-          in: win
-        )
-      }
+      let path = UIBezierPath()
+      path.move(to: detachPt)
+      path.addQuadCurve(
+        to: endPt,
+        controlPoint: CGPoint(x: detachPt.x + driftX * 0.35, y: detachPt.y + freeDist * 0.45)
+      )
 
       CATransaction.begin()
       CATransaction.setCompletionBlock { [weak fallLayer] in
         fallLayer?.removeFromSuperlayer()
       }
 
-      let pos = CABasicAnimation(keyPath: "position")
-      pos.fromValue = NSValue(cgPoint: detachPt)
-      pos.toValue = NSValue(cgPoint: endPt)
+      let pos = CAKeyframeAnimation(keyPath: "position")
+      pos.path = path.cgPath
       pos.duration = dur
       pos.timingFunction = CAMediaTimingFunction(name: .easeIn)
       pos.fillMode = .both
       pos.isRemovedOnCompletion = false
 
       let fade = CAKeyframeAnimation(keyPath: "opacity")
-      fade.values = [0.92, 0.78, 0.36, 0.0]
+      fade.values = [0.92, 0.76, 0.34, 0.0]
       fade.keyTimes = [0.0, 0.36, 0.72, 1.0]
       fade.duration = dur
       fade.fillMode = .both
       fade.isRemovedOnCompletion = false
 
-      let peakScale: CGFloat = absorbedFree > 0.2 ? min(1.38, 1.0 + absorbedFree * 0.07) : 1.0
-      let scaleAnim = CAKeyframeAnimation(keyPath: "transform.scale")
-      scaleAnim.values = [1.0, peakScale, 0.56]
-      scaleAnim.keyTimes = [0.0, 0.40, 1.0]
-      scaleAnim.duration = dur
-      scaleAnim.fillMode = .both
-      scaleAnim.isRemovedOnCompletion = false
+      let shrink = CABasicAnimation(keyPath: "transform.scale")
+      shrink.fromValue = 1.0
+      shrink.toValue = 0.56
+      shrink.duration = dur
+      shrink.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      shrink.fillMode = .both
+      shrink.isRemovedOnCompletion = false
 
       fallLayer.add(pos, forKey: "freeFall")
       fallLayer.add(fade, forKey: "freeFade")
-      fallLayer.add(scaleAnim, forKey: "freeShrink")
+      fallLayer.add(shrink, forKey: "freeShrink")
       CATransaction.commit()
     }
   }
 
-  /// Receives a water drop or snow clump falling from a card above onto this card's top border.
+  /// Receives a cascading water drop or snow clump from an upper card.
   func receiveDrop(localX: CGFloat, volume: CGFloat, isSnow: Bool) {
     guard isCardEdge, bounds.width > 48, window != nil, !isExternallyPaused else { return }
     if isSnow {
       guard targetKind == "snow" else { return }
-      spawnMicroSplash(at: localX, intensity: 1.05, isSnow: true)
+      spawnMicroSplash(at: CGPoint(x: localX, y: 0.2), intensity: 1.05, isSnow: true)
       depositSnow(at: localX, amount: volume, animate: true)
     } else {
       guard targetKind == "rain" || targetKind == "storm" else { return }
-      landRainDrop(at: localX, volume: volume, fromAboveCard: true)
+      landSmallTopDrop(at: localX, volume: volume, fromCascade: true)
     }
   }
 
@@ -2521,36 +2624,36 @@ public final class WeatherSkyMetalView: ExpoView {
     fogEmitter.emitterCells = [fogCell]
     layer.addSublayer(fogEmitter)
 
-    // 7. Storm lightning overlay (pure CoreAnimation keyframe flash)
+    // 7. Storm lightning overlay
     lightningLayer.backgroundColor = UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1.0).cgColor
     lightningLayer.opacity = 0
     layer.addSublayer(lightningLayer)
 
-    // 8. 3-plane Apple Weather-style fine rain emitter (falls full screen height)
+    // 8. 3-plane active rain emitter (dynamically tilted by real UI windX, ZERO static background dots!)
     rainEmitter.emitterShape = .line
     rainEmitter.emitterMode = .outline
     rainEmitter.renderMode = .unordered
     rainEmitter.birthRate = 0
     rainEmitter.emitterCells = [
-      makeRainCell(birthRate: 36, velocity: 540, scale: 0.45, alpha: 0.24, slantRad: 0.09),
-      makeRainCell(birthRate: 28, velocity: 760, scale: 0.72, alpha: 0.42, slantRad: 0.10),
-      makeRainCell(birthRate: 18, velocity: 980, scale: 0.95, alpha: 0.60, slantRad: 0.11),
+      makeRainCell(name: "r0", birthRate: 36, velocity: 540, scale: 0.45, alpha: 0.24),
+      makeRainCell(name: "r1", birthRate: 28, velocity: 760, scale: 0.72, alpha: 0.42),
+      makeRainCell(name: "r2", birthRate: 18, velocity: 980, scale: 0.95, alpha: 0.60),
     ]
     layer.addSublayer(rainEmitter)
 
-    // 9. 3-plane Apple Weather-style fine, delicate snow emitter (falls full screen height)
+    // 9. 3-plane active snow emitter (dynamically drifted by real UI windX)
     snowEmitter.emitterShape = .line
     snowEmitter.emitterMode = .outline
     snowEmitter.renderMode = .unordered
     snowEmitter.birthRate = 0
     snowEmitter.emitterCells = [
-      makeSnowCell(birthRate: 16, velocity: 46, scale: 0.15, alpha: 0.42, slantRad: 0.06),
-      makeSnowCell(birthRate: 12, velocity: 68, scale: 0.24, alpha: 0.70, slantRad: 0.08),
-      makeSnowCell(birthRate: 8,  velocity: 92, scale: 0.34, alpha: 0.88, slantRad: 0.10),
+      makeSnowCell(name: "s0", birthRate: 16, velocity: 46, scale: 0.15, alpha: 0.42),
+      makeSnowCell(name: "s1", birthRate: 12, velocity: 68, scale: 0.24, alpha: 0.70),
+      makeSnowCell(name: "s2", birthRate: 8,  velocity: 92, scale: 0.34, alpha: 0.88),
     ]
     layer.addSublayer(snowEmitter)
 
-    // 10. Subtle bottom vignette for crisp tab bar legibility
+    // 10. Subtle bottom vignette
     vignetteLayer.colors = [
       UIColor.clear.cgColor,
       UIColor(red: 0.01, green: 0.02, blue: 0.05, alpha: 0.22).cgColor,
@@ -2560,13 +2663,13 @@ public final class WeatherSkyMetalView: ExpoView {
     vignetteLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
     layer.addSublayer(vignetteLayer)
 
-    // 11. Unified discrete background glass-pane droplets (behind cards during rain/storm)
-    skyGlassFXLayer.masksToBounds = true
-    skyGlassFXLayer.isHidden = false
-    layer.addSublayer(skyGlassFXLayer)
+    // 11. Card-edge & card-surface layers (active ONLY when isCardEdge == true)
+    topMeniscus.container.isHidden = true
+    layer.addSublayer(topMeniscus.container)
 
-    // 12. Card-edge weather layers (active ONLY when isCardEdge == true)
-    // Organic accumulated snow pillow resting along the top border (grows flake by flake)
+    bottomMeniscus.container.isHidden = true
+    layer.addSublayer(bottomMeniscus.container)
+
     cardSnowCapLayer.fillColor = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 0.94).cgColor
     cardSnowCapLayer.strokeColor = UIColor(white: 1.0, alpha: 0.45).cgColor
     cardSnowCapLayer.lineWidth = 0.5
@@ -2578,20 +2681,22 @@ public final class WeatherSkyMetalView: ExpoView {
     cardSnowCapLayer.isHidden = true
     layer.addSublayer(cardSnowCapLayer)
 
-    // Container for discrete falling drops, beads, coalescing drops, side beads, under-card crawls & snow clumps
     cardFXLayer.masksToBounds = false
     cardFXLayer.isHidden = true
     layer.addSublayer(cardFXLayer)
+
+    applyWindToSkyEmitters()
   }
 
   private func makeRainCell(
+    name: String,
     birthRate: Float,
     velocity: CGFloat,
     scale: CGFloat,
-    alpha: CGFloat,
-    slantRad: CGFloat
+    alpha: CGFloat
   ) -> CAEmitterCell {
     let cell = CAEmitterCell()
+    cell.name = name
     cell.contents = Self.rainSprite
     cell.birthRate = birthRate
     cell.lifetime = 2.6
@@ -2599,8 +2704,7 @@ public final class WeatherSkyMetalView: ExpoView {
     cell.velocityRange = velocity * 0.15
     cell.xAcceleration = 0
     cell.yAcceleration = 260
-    // On iOS CAEmitterLayer, 0 = up (-y), .pi/2 = right (+x), .pi = down (+y).
-    cell.emissionLongitude = .pi + slantRad
+    cell.emissionLongitude = .pi
     cell.scale = scale
     cell.scaleRange = scale * 0.15
     cell.color = UIColor(red: 0.84, green: 0.92, blue: 1.0, alpha: alpha).cgColor
@@ -2608,13 +2712,14 @@ public final class WeatherSkyMetalView: ExpoView {
   }
 
   private func makeSnowCell(
+    name: String,
     birthRate: Float,
     velocity: CGFloat,
     scale: CGFloat,
-    alpha: CGFloat,
-    slantRad: CGFloat
+    alpha: CGFloat
   ) -> CAEmitterCell {
     let cell = CAEmitterCell()
+    cell.name = name
     cell.contents = Self.snowSprite
     cell.birthRate = birthRate
     cell.lifetime = 24.0
@@ -2623,14 +2728,34 @@ public final class WeatherSkyMetalView: ExpoView {
     cell.velocityRange = velocity * 0.22
     cell.xAcceleration = 0
     cell.yAcceleration = 3.0
-    // On iOS CAEmitterLayer, .pi = straight down (+y); +slantRad adds a subtle natural breeze.
-    cell.emissionLongitude = .pi + slantRad
+    cell.emissionLongitude = .pi
     cell.emissionRange = 0.24
     cell.scale = scale
     cell.scaleRange = scale * 0.25
     cell.alphaRange = 0.18
     cell.color = UIColor(red: 0.95, green: 0.98, blue: 1.0, alpha: alpha).cgColor
     return cell
+  }
+
+  /// Dynamically inclines active sky rain & snow emitters in the real lateral wind direction.
+  private func applyWindToSkyEmitters() {
+    // On iOS CAEmitterLayer, .pi = straight down (+y), .pi/2 = right (+x).
+    // Subtracting windSlant tilts particles toward +x when targetWindX > 0, and -x when < 0.
+    let rainSlant = Double(targetWindX * 0.36)
+    let rainLon = Double.pi - rainSlant
+    let rainXAcc = Double(targetWindX * 165.0)
+    for key in ["r0", "r1", "r2"] {
+      rainEmitter.setValue(NSNumber(value: rainLon), forKeyPath: "emitterCells.\(key).emissionLongitude")
+      rainEmitter.setValue(NSNumber(value: rainXAcc), forKeyPath: "emitterCells.\(key).xAcceleration")
+    }
+
+    let snowSlant = Double(targetWindX * 0.30)
+    let snowLon = Double.pi - snowSlant
+    let snowXAcc = Double(targetWindX * 26.0)
+    for key in ["s0", "s1", "s2"] {
+      snowEmitter.setValue(NSNumber(value: snowLon), forKeyPath: "emitterCells.\(key).emissionLongitude")
+      snowEmitter.setValue(NSNumber(value: snowXAcc), forKeyPath: "emitterCells.\(key).xAcceleration")
+    }
   }
 
   // MARK: - Weather State Application
@@ -2680,9 +2805,10 @@ public final class WeatherSkyMetalView: ExpoView {
     rainEmitter.isHidden = hideSky
     snowEmitter.isHidden = hideSky
     vignetteLayer.isHidden = hideSky
-    skyGlassFXLayer.isHidden = hideSky
 
     let hideCard = !isCardEdge
+    topMeniscus.container.isHidden = hideCard
+    bottomMeniscus.container.isHidden = hideCard
     cardSnowCapLayer.isHidden = hideCard
     cardFXLayer.isHidden = hideCard
 
@@ -2695,16 +2821,21 @@ public final class WeatherSkyMetalView: ExpoView {
       rainEmitter.birthRate = 0
       snowEmitter.birthRate = 0
 
+      let isRain = (targetKind == "rain" || targetKind == "storm")
       let isSnow = (targetKind == "snow")
+      topMeniscus.container.opacity = isRain ? 1.0 : 0.0
+      bottomMeniscus.container.opacity = isRain ? 1.0 : 0.0
       cardSnowCapLayer.opacity = isSnow ? 1.0 : 0.0
 
       CATransaction.commit()
       lightningLayer.removeAnimation(forKey: "stormFlash")
       lightningLayer.opacity = 0
-      updateAccumulationTimer()
+      updateSimulationDriver()
       return
     }
 
+    topMeniscus.container.opacity = 0
+    bottomMeniscus.container.opacity = 0
     cardSnowCapLayer.opacity = 0
 
     skyGradient.colors = palette(for: targetKind, day: targetDayAmount)
@@ -2713,13 +2844,9 @@ public final class WeatherSkyMetalView: ExpoView {
     let isClearish = (targetKind == "clear" || targetKind == "partlyCloudy")
     let isNight = targetDayAmount < 0.55
 
-    // Sun / Moon glow
     celestialLayer.opacity = isClearish ? (targetKind == "clear" ? 0.85 : 0.45) : 0.0
-
-    // Stars at night when clear or partly cloudy
     starsEmitter.birthRate = (isClearish && isNight) ? Float(max(0.0, 1.0 - targetDayAmount * 1.6)) : 0.0
 
-    // Clouds
     switch targetKind {
     case "partlyCloudy": cloudsEmitter.birthRate = 0.7
     case "cloudy":       cloudsEmitter.birthRate = 1.4
@@ -2729,11 +2856,9 @@ public final class WeatherSkyMetalView: ExpoView {
     default:             cloudsEmitter.birthRate = 0.0
     }
 
-    // Fog
     fogEmitter.birthRate = targetKind == "fog" ? 1.4 : 0.0
 
-    // Distant atmospheric rain streaks scaled proportionally by mm/h:
-    // sparse & gentle in drizzle -> dense & fast in heavy downpour / storm!
+    // Active falling rain streaks scaled strictly by mm/h & wind-angled
     if targetKind == "storm" || targetKind == "rain" {
       let effRain = min(1.0, t + (targetKind == "storm" ? 0.25 : 0.0))
       let effPow = CGFloat(pow(Double(effRain), 1.35))
@@ -2744,7 +2869,6 @@ public final class WeatherSkyMetalView: ExpoView {
       rainEmitter.birthRate = 0.0
     }
 
-    // Fine Snow scaled proportionally by snowfall intensity (sparse flurries -> heavy snow)
     if targetKind == "snow" {
       let snowPow = CGFloat(pow(Double(t), 1.30))
       snowEmitter.birthRate = Float(0.04 + snowPow * 1.90)
@@ -2754,9 +2878,9 @@ public final class WeatherSkyMetalView: ExpoView {
       snowEmitter.birthRate = 0.0
     }
 
+    applyWindToSkyEmitters()
     CATransaction.commit()
 
-    // Storm lightning keyframe animation (pure render-server animation, 0% CPU)
     if targetKind == "storm" {
       if lightningLayer.animation(forKey: "stormFlash") == nil {
         let anim = CAKeyframeAnimation(keyPath: "opacity")
@@ -2772,10 +2896,10 @@ public final class WeatherSkyMetalView: ExpoView {
       lightningLayer.opacity = 0
     }
 
-    updateAccumulationTimer()
+    updateSimulationDriver()
   }
 
-  // MARK: - Procedural Offscreen Particle Sprites
+  // MARK: - Procedural Offscreen Particle & Optical Lens Sprites
 
   private static func makeRadialSprite(size: Int, innerAlpha: CGFloat, falloffPower: CGFloat) -> CGImage? {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -2851,9 +2975,7 @@ public final class WeatherSkyMetalView: ExpoView {
     return ctx.makeImage()
   }
 
-  /// Photorealistic translucent water droplet on glass:
-  /// subtle contact shadow, dark inverted top, crystal-clear center, bright refracted
-  /// bottom caustic crescent, and crisp specular upper-left highlight.
+  /// Photorealistic translucent glass water droplet (un-stretched natural bead).
   private static func makeGlassDropSprite(size: Int) -> CGImage? {
     let s = CGFloat(size)
     let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -2867,15 +2989,9 @@ public final class WeatherSkyMetalView: ExpoView {
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { return nil }
 
-    // Slightly elongated oval (gravity-sagged water bead)
-    let dropRect = CGRect(
-      x: s * 0.17,
-      y: s * 0.11,
-      width: s * 0.66,
-      height: s * 0.78
-    )
+    let dropRect = CGRect(x: s * 0.17, y: s * 0.11, width: s * 0.66, height: s * 0.78)
 
-    // 1. Soft dark contact shadow just underneath the droplet
+    // 1. Soft dark contact shadow
     if let shadowGrad = CGGradient(
       colorsSpace: colorSpace,
       colors: [
@@ -2884,24 +3000,17 @@ public final class WeatherSkyMetalView: ExpoView {
       ] as CFArray,
       locations: [0.55, 1.0]
     ) {
-      let shadowCenter = CGPoint(x: s * 0.50, y: s * 0.45)
-      ctx.drawRadialGradient(
-        shadowGrad,
-        startCenter: shadowCenter,
-        startRadius: s * 0.10,
-        endCenter: shadowCenter,
-        endRadius: s * 0.43,
-        options: []
-      )
+      let c = CGPoint(x: s * 0.50, y: s * 0.45)
+      ctx.drawRadialGradient(shadowGrad, startCenter: c, startRadius: s * 0.10, endCenter: c, endRadius: s * 0.43, options: [])
     }
 
-    // 2. Clip to droplet silhouette
+    // 2. Clip to droplet ellipse
     ctx.saveGState()
     let dropPath = CGPath(ellipseIn: dropRect, transform: nil)
     ctx.addPath(dropPath)
     ctx.clip()
 
-    // 3. Refractive body gradient (CGContext y=s is top, y=0 is bottom)
+    // 3. Refractive body gradient
     if let bodyGrad = CGGradient(
       colorsSpace: colorSpace,
       colors: [
@@ -2920,24 +3029,17 @@ public final class WeatherSkyMetalView: ExpoView {
       )
     }
 
-    // 4. Concentrated bottom caustic glow (convex lens sky refraction)
+    // 4. Lower caustic focal crescent
     if let causticGrad = CGGradient(
       colorsSpace: colorSpace,
       colors: [
-        UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.48).cgColor,
+        UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.50).cgColor,
         UIColor(red: 0.92, green: 0.97, blue: 1.0, alpha: 0.0).cgColor,
       ] as CFArray,
       locations: [0.0, 1.0]
     ) {
-      let causticCenter = CGPoint(x: s * 0.50, y: s * 0.24)
-      ctx.drawRadialGradient(
-        causticGrad,
-        startCenter: causticCenter,
-        startRadius: 0,
-        endCenter: causticCenter,
-        endRadius: s * 0.26,
-        options: []
-      )
+      let cc = CGPoint(x: s * 0.50, y: s * 0.24)
+      ctx.drawRadialGradient(causticGrad, startCenter: cc, startRadius: 0, endCenter: cc, endRadius: s * 0.26, options: [])
     }
 
     // 5. Crisp upper-left specular highlight
@@ -2950,18 +3052,11 @@ public final class WeatherSkyMetalView: ExpoView {
       ] as CFArray,
       locations: [0.0, 0.45, 1.0]
     ) {
-      let specCenter = CGPoint(x: s * 0.38, y: s * 0.69)
-      ctx.drawRadialGradient(
-        specGrad,
-        startCenter: specCenter,
-        startRadius: 0,
-        endCenter: specCenter,
-        endRadius: s * 0.11,
-        options: []
-      )
+      let sc = CGPoint(x: s * 0.38, y: s * 0.69)
+      ctx.drawRadialGradient(specGrad, startCenter: sc, startRadius: 0, endCenter: sc, endRadius: s * 0.11, options: [])
     }
 
-    // 6. Subtle secondary micro-glint in lower-right
+    // 6. Subtle lower-right secondary glint
     if let microGrad = CGGradient(
       colorsSpace: colorSpace,
       colors: [
@@ -2970,24 +3065,49 @@ public final class WeatherSkyMetalView: ExpoView {
       ] as CFArray,
       locations: [0.0, 1.0]
     ) {
-      let microCenter = CGPoint(x: s * 0.60, y: s * 0.29)
-      ctx.drawRadialGradient(
-        microGrad,
-        startCenter: microCenter,
-        startRadius: 0,
-        endCenter: microCenter,
-        endRadius: s * 0.055,
-        options: []
-      )
+      let mc = CGPoint(x: s * 0.60, y: s * 0.29)
+      ctx.drawRadialGradient(microGrad, startCenter: mc, startRadius: 0, endCenter: mc, endRadius: s * 0.055, options: [])
     }
 
     ctx.restoreGState()
 
-    // 7. Delicate light-catching glass rim
+    // 7. Delicate luminous glass rim
     ctx.addPath(dropPath)
-    ctx.setStrokeColor(UIColor(red: 0.88, green: 0.95, blue: 1.0, alpha: 0.28).cgColor)
-    ctx.setLineWidth(max(1.0, s * 0.018))
+    ctx.setStrokeColor(UIColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 0.34).cgColor)
+    ctx.setLineWidth(max(1.0, s * 0.02))
     ctx.strokePath()
+
+    return ctx.makeImage()
+  }
+
+  /// Subtle convex-lens caustic halo rendered underneath larger droplets sliding over card text/icons.
+  private static func makeOpticalLensSprite(size: Int) -> CGImage? {
+    let s = CGFloat(size)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+      data: nil,
+      width: size,
+      height: size,
+      bitsPerComponent: 8,
+      bytesPerRow: size * 4,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    let center = CGPoint(x: s * 0.5, y: s * 0.5)
+    // Outer soft refractive shadow ring + bright inner convex focal caustic
+    if let lensGrad = CGGradient(
+      colorsSpace: colorSpace,
+      colors: [
+        UIColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 0.26).cgColor,
+        UIColor(red: 0.72, green: 0.88, blue: 1.0, alpha: 0.10).cgColor,
+        UIColor(red: 0.02, green: 0.05, blue: 0.12, alpha: 0.28).cgColor,
+        UIColor(red: 0.02, green: 0.05, blue: 0.12, alpha: 0.0).cgColor,
+      ] as CFArray,
+      locations: [0.0, 0.45, 0.72, 1.0]
+    ) {
+      ctx.drawRadialGradient(lensGrad, startCenter: center, startRadius: 0, endCenter: center, endRadius: s * 0.48, options: [])
+    }
 
     return ctx.makeImage()
   }

@@ -24,6 +24,8 @@ export interface WeatherSkyMetalViewProps extends ViewProps {
   twilightAmount: number;
   intensity?: number;
   cardEdge?: boolean;
+  windX?: number;
+  gustFactor?: number;
   paused?: boolean;
 }
 

@@ -141,10 +141,16 @@ export default function DashboardScreen() {
         weatherCode={currentHour?.weatherCode ?? null}
         isDay={currentHour?.isDay ?? true}
         precipitationMm={currentHour?.precipitationMm ?? null}
+        windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
       />
       <WeatherVisualProvider
         weatherCode={currentHour?.weatherCode ?? null}
         precipitationMm={currentHour?.precipitationMm ?? null}
+        windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
       >
       <ScrollView
         style={styles.screen}

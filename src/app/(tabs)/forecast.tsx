@@ -95,6 +95,9 @@ export default function ForecastScreen() {
         weatherCode={activePoint?.weatherCode ?? null}
         isDay={activePoint?.isDay ?? true}
         precipitationMm={activePoint?.precipitationMm ?? null}
+        windSpeedKmh={activePoint?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={activePoint?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={activePoint?.wind[altitude]?.directionDeg ?? null}
         epochMs={liveEpochMs}
         sun={currentSun}
       />
@@ -102,6 +105,9 @@ export default function ForecastScreen() {
       <WeatherVisualProvider
         weatherCode={activePoint?.weatherCode ?? null}
         precipitationMm={activePoint?.precipitationMm ?? null}
+        windSpeedKmh={activePoint?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={activePoint?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={activePoint?.wind[altitude]?.directionDeg ?? null}
       >
       <ScrollView
         style={styles.screen}

@@ -32,6 +32,14 @@ public class WeatherSkyMetalModule: Module {
       Prop("cardEdge") { (view: WeatherSkyMetalView, cardEdge: Bool) in
         view.setCardEdge(cardEdge)
       }
+
+      Prop("windX") { (view: WeatherSkyMetalView, windX: Double) in
+        view.setWindX(windX)
+      }
+
+      Prop("gustFactor") { (view: WeatherSkyMetalView, gustFactor: Double) in
+        view.setGustFactor(gustFactor)
+      }
     }
   }
 }
