@@ -6,22 +6,23 @@ on:
       - 'Build iOS Dev Client (Testing)'
       - 'Build iOS IPA for SideStore'
     types:
-      - completed
+      - requested
 
 permissions:
   actions: write
   contents: read
 
+concurrency:
+  group: ios-watchdog-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
 jobs:
-  retry-if-unacquired:
-    if: >-
-      (github.event.workflow_run.conclusion == 'cancelled' ||
-       github.event.workflow_run.conclusion == 'failure') &&
-      github.event.workflow_run.run_attempt < 5
+  watch-queued:
+    if: github.event.workflow_run.run_attempt < 6
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Re-run if GitHub cancelled before acquiring a macOS runner
+      - name: Watch macOS queue and auto-restart after 2m stuck
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -29,22 +30,88 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           REPO: ${{ github.repository }}
         run: |
-          # Avoid retrying runs superseded by a newer commit on the same branch
-          LATEST_SHA=$(gh api "repos/${REPO}/commits/${HEAD_BRANCH}" --jq '.sha' 2>/dev/null || echo "")
-          if [ -n "${LATEST_SHA}" ] && [ "${LATEST_SHA}" != "${HEAD_SHA}" ]; then
-            echo "Superseded by newer commit ${LATEST_SHA}, skipping auto-retry."
-            exit 0
-          fi
+          set -euo pipefail
+          MAX_RETRIES=5
+          MAX_WAIT_SECS=120
+          POLL_SECS=15
 
-          # Retry ONLY if every job had 0 steps and never acquired a hosted runner
-          UNACQUIRED=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs" --jq '
-            (.jobs | length > 0) and
-            ([.jobs[] | ((.runner_name // "") == "" and ((.steps // []) | length == 0))] | all)
-          ')
+          is_latest_commit() {
+            local latest
+            latest=$(gh api "repos/${REPO}/commits/${HEAD_BRANCH}" --jq '.sha' 2>/dev/null || echo "")
+            if [ -n "${latest}" ] && [ "${latest}" != "${HEAD_SHA}" ]; then
+              echo "Superseded by newer commit ${latest}, stopping watchdog."
+              return 1
+            fi
+            return 0
+          }
 
-          if [ "${UNACQUIRED}" = "true" ]; then
-            echo "Run ${RUN_ID} never acquired a macOS runner — triggering automatic re-run."
+          for attempt in $(seq 1 "${MAX_RETRIES}"); do
+            echo "=== Watchdog cycle ${attempt}/${MAX_RETRIES} for run ${RUN_ID} ==="
+            elapsed=0
+            needs_rerun=false
+
+            while [ "${elapsed}" -lt "${MAX_WAIT_SECS}" ]; do
+              sleep "${POLL_SECS}"
+              elapsed=$((elapsed + POLL_SECS))
+
+              run_json=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}")
+              status=$(echo "${run_json}" | jq -r '.status')
+              conclusion=$(echo "${run_json}" | jq -r '.conclusion // ""')
+              run_attempt=$(echo "${run_json}" | jq -r '.run_attempt')
+
+              jobs_json=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs")
+              unacquired=$(echo "${jobs_json}" | jq -r '
+                (.jobs | length > 0) and
+                ([.jobs[] | ((.runner_name // "") == "" and ((.steps // []) | length == 0))] | all)
+              ')
+
+              echo "[${elapsed}s] attempt=${run_attempt} status=${status} conclusion=${conclusion} unacquired=${unacquired}"
+
+              if [ "${status}" = "in_progress" ] && [ "${unacquired}" = "false" ]; then
+                echo "macOS runner acquired! Watchdog done."
+                exit 0
+              fi
+
+              if [ "${status}" = "completed" ]; then
+                if [ "${unacquired}" = "true" ] && { [ "${conclusion}" = "cancelled" ] || [ "${conclusion}" = "failure" ]; }; then
+                  echo "Run dropped before acquiring a macOS runner — will rerun immediately."
+                  needs_rerun=true
+                  break
+                else
+                  echo "Run completed normally (${conclusion}), watchdog done."
+                  exit 0
+                fi
+              fi
+            done
+
+            is_latest_commit || exit 0
+
+            if [ "${needs_rerun}" = "false" ]; then
+              # Still queued after 2 minutes without a runner: cancel first, wait for completed
+              echo "Run ${RUN_ID} stuck in queued for ${MAX_WAIT_SECS}s with no runner — cancelling..."
+              gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" || true
+
+              cancel_wait=0
+              while [ "${cancel_wait}" -lt 45 ]; do
+                sleep 3
+                cancel_wait=$((cancel_wait + 3))
+                st=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq '.status')
+                echo "Waiting for cancel... (${cancel_wait}s, status=${st})"
+                if [ "${st}" = "completed" ]; then
+                  break
+                fi
+                if [ "${st}" = "in_progress" ]; then
+                  echo "Runner acquired just before cancel — exiting watchdog."
+                  exit 0
+                fi
+              done
+            fi
+
+            is_latest_commit || exit 0
+
+            echo "Triggering automatic rerun of run ${RUN_ID}..."
             gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun"
-          else
-            echo "Run ${RUN_ID} ran on a runner (real failure or manual cancel), skipping auto-retry."
-          fi
+            sleep 10
+          done
+
+          echo "Reached max automatic retries (${MAX_RETRIES}) for run ${RUN_ID}."
