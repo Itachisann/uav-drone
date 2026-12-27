@@ -103,6 +103,8 @@ public final class WeatherSkyMetalView: ExpoView {
     var x: CGFloat
     var volume: CGFloat
     let cornerPinThreshold: CGFloat
+    var cornerAge: CFTimeInterval = 0
+    let cornerReleaseDelay: CFTimeInterval
     let shapeVariant: Int // 0 or 1 for natural left/right organic asymmetry
     let sizeJitter: CGFloat
     var currentTier: Int = -1
@@ -117,6 +119,7 @@ public final class WeatherSkyMetalView: ExpoView {
       self.x = x
       self.volume = volume
       self.cornerPinThreshold = cornerPinThreshold
+      self.cornerReleaseDelay = Double.random(in: 0.45...2.40)
       self.shapeVariant = Int.random(in: 0...1)
       self.sizeJitter = CGFloat.random(in: 0.94...1.07)
 
@@ -249,43 +252,37 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
-  /// Discrete drop clinging to or running down the outer LEFT or RIGHT perimeter of a card.
-  /// Uses distinct droplet shapes by size (tiny round bead, medium plump drop, heavy gocciolona
-  /// teardrop), coalesces cumulatively with bounce animation, leaves subtle evaporating
-  /// residual moisture segments when fast/heavy, and flows onto the bottom margin.
+  /// Discrete drop of ANY size (tiny, medium, or giant gocciolona) continuously running down
+  /// the outer LEFT or RIGHT perimeter of a card — NEVER stops stuck mid-edge!
+  /// Every drop either rides surface tension all the way around the bottom corner onto the
+  /// bottom margin, or loses grip along the side/corner and falls onto cards below.
   private final class SideBead {
     let isLeft: Bool
     var y: CGFloat
     var volume: CGFloat
     let layer: CALayer
-    var isMoving: Bool
     var vy: CGFloat
-    var stopY: CGFloat
-    var reachesBottom: Bool
+    var fallsOffSide: Bool
+    var detachY: CGFloat
     var lastTrailY: CGFloat
-    var restAge: CFTimeInterval = 0
-    let maxRestAge: CFTimeInterval
 
     init(
       isLeft: Bool,
       y: CGFloat,
       volume: CGFloat,
       layer: CALayer,
-      isMoving: Bool,
       vy: CGFloat,
-      stopY: CGFloat,
-      reachesBottom: Bool
+      fallsOffSide: Bool,
+      detachY: CGFloat
     ) {
       self.isLeft = isLeft
       self.y = y
       self.volume = volume
       self.layer = layer
-      self.isMoving = isMoving
       self.vy = vy
-      self.stopY = stopY
-      self.reachesBottom = reachesBottom
+      self.fallsOffSide = fallsOffSide
+      self.detachY = detachY
       self.lastTrailY = y
-      self.maxRestAge = Double.random(in: 7.0...16.0)
     }
 
     var layerSize: CGSize {
@@ -429,7 +426,6 @@ public final class WeatherSkyMetalView: ExpoView {
   // MARK: - Simulation Limits & State
   private static let snowBinCount = 40
   private static let maxTopEntities = 22
-  private static let maxSideBeadsPerSide = 7
   private static let maxBottomDrops = 9
   private static let maxActiveRollovers = 5
 
@@ -872,7 +868,7 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     stepTopCornerEquilibrium(dt: dt, eff: eff, windLat: windLat)
-    stepSideBeads(dt: dt, eff: eff)
+    stepSideBeads(dt: dt, eff: eff, windLat: windLat)
     stepBottomMarginEquilibrium(dt: dt, eff: eff, windLat: windLat)
     CATransaction.commit()
   }
@@ -904,8 +900,17 @@ public final class WeatherSkyMetalView: ExpoView {
 
   private func spawnIncomingTopDrop(eff: CGFloat, windLat: CGFloat) {
     let dropVol = sampleIncomingDropVolume(eff: eff)
-    // Tiny drops scatter freely all along the rim; medium/giant drops lean slightly toward hotspots
-    let landX = sampleNonUniformTopX(hotspotBias: dropVol < 1.15 ? 0.44 : 0.68)
+    let r = cardCornerRadius()
+    // ~16% of incoming drops (small, medium, OR giant) strike a rounded top corner and roll down the side!
+    let hitsSideCorner = activeRollovers < Self.maxActiveRollovers && CGFloat.random(in: 0..<1) < 0.16
+    let cornerIsLeft = Bool.random()
+    let landX: CGFloat
+    if hitsSideCorner {
+      landX = cornerIsLeft ? max(4.0, r * 0.72) : min(bounds.width - 4.0, bounds.width - r * 0.72)
+    } else {
+      // Tiny drops scatter freely all along the rim; medium/giant drops lean slightly toward hotspots
+      landX = sampleNonUniformTopX(hotspotBias: dropVol < 1.15 ? 0.44 : 0.68)
+    }
     let startH = CGFloat.random(in: 42...88)
     let slantPerPt = windLat * 0.34
     let startPt = CGPoint(x: landX - slantPerPt * startH, y: -startH)
@@ -933,7 +938,11 @@ public final class WeatherSkyMetalView: ExpoView {
       drop?.removeFromSuperlayer()
       guard let self = self, self.simGeneration == gen else { return }
       if self.activeIncoming > 0 { self.activeIncoming -= 1 }
-      self.landTopDrop(at: landX, volume: dropVol, fromCascade: false)
+      if hitsSideCorner && self.activeRollovers < Self.maxActiveRollovers {
+        self.launchTopCornerRollover(isLeft: cornerIsLeft, volume: dropVol)
+      } else {
+        self.landTopDrop(at: landX, volume: dropVol, fromCascade: false)
+      }
     }
 
     let pos = CABasicAnimation(keyPath: "position")
@@ -1190,9 +1199,13 @@ public final class WeatherSkyMetalView: ExpoView {
     guard bounds.width > 48, bounds.height > 44, activeRollovers < Self.maxActiveRollovers else { return }
     let range = cardTopRange()
 
-    if cornerCooldownLeft <= 0 && ent.leftEdge <= range.leftX + 18.0 && ent.volume >= ent.cornerPinThreshold {
+    let nearLeft = ent.leftEdge <= range.leftX + 18.0
+    let nearRight = ent.rightEdge >= range.rightX - 18.0
+    let canSlipSmallOrMed = ent.cornerAge >= ent.cornerReleaseDelay
+
+    if cornerCooldownLeft <= 0 && nearLeft && (ent.volume >= ent.cornerPinThreshold || (ent.leftEdge <= range.leftX + 12.0 && canSlipSmallOrMed)) {
       releaseTopCornerSlug(from: ent, isLeft: true)
-    } else if cornerCooldownRight <= 0 && ent.rightEdge >= range.rightX - 18.0 && ent.volume >= ent.cornerPinThreshold {
+    } else if cornerCooldownRight <= 0 && nearRight && (ent.volume >= ent.cornerPinThreshold || (ent.rightEdge >= range.rightX - 12.0 && canSlipSmallOrMed)) {
       releaseTopCornerSlug(from: ent, isLeft: false)
     }
   }
@@ -1200,12 +1213,22 @@ public final class WeatherSkyMetalView: ExpoView {
   private func releaseTopCornerSlug(from ent: TopBorderEntity, isLeft: Bool) {
     let range = cardTopRange()
     let eff = min(1.0, targetIntensity + (targetKind == "storm" ? 0.25 : 0.0))
-    let minCd = max(0.45, 1.65 - Double(eff) * 1.10)
-    let maxCd = max(0.95, 2.75 - Double(eff) * 1.65)
+    let minCd = max(0.35, 1.35 - Double(eff) * 0.90)
+    let maxCd = max(0.75, 2.35 - Double(eff) * 1.40)
 
-    let releaseVol = min(14.0, max(1.8, ent.volume * CGFloat.random(in: 0.36...0.64)))
-    let remaining = ent.volume - releaseVol
-    if remaining < 0.85 {
+    let releaseVol: CGFloat
+    let remaining: CGFloat
+    if ent.volume < 3.4 {
+      // Small or medium droplet rolls cleanly over the corner as a whole drop!
+      releaseVol = ent.volume
+      remaining = 0
+    } else {
+      // Larger coagulo breaks off a slug ranging from small/medium to giant
+      releaseVol = min(14.0, max(0.65, ent.volume * CGFloat.random(in: 0.22...0.64)))
+      remaining = ent.volume - releaseVol
+    }
+
+    if remaining < 0.55 {
       if let idx = topEntities.firstIndex(where: { $0 === ent }) {
         topEntities.remove(at: idx)
       }
@@ -1214,6 +1237,7 @@ public final class WeatherSkyMetalView: ExpoView {
     } else {
       // Scorporazione: remaining unified coagulo recoils slightly inward with elastic wobble
       ent.volume = remaining
+      ent.cornerAge = 0
       ent.x = isLeft ? min(range.rightX, ent.x + 4.0) : max(range.leftX, ent.x - 4.0)
       ent.applyLayout(animated: true)
       ent.playMergeJiggle(strong: false)
@@ -1234,9 +1258,14 @@ public final class WeatherSkyMetalView: ExpoView {
     guard !topEntities.isEmpty else { return }
     let range = cardTopRange()
     let midX = (range.leftX + range.rightX) * 0.5
+    let ageScale = 0.70 + Double(eff) * 0.90
     let snapshot = topEntities
     for ent in snapshot {
       guard topEntities.contains(where: { $0 === ent }) else { continue }
+
+      if ent.leftEdge <= range.leftX + 12.0 || ent.rightEdge >= range.rightX - 12.0 {
+        ent.cornerAge += CFTimeInterval(dt) * ageScale
+      }
 
       // Heavy unified coaguli slowly creep along the rim toward an edge under wind + micro-tilt
       if ent.volume >= 7.5 {
@@ -1327,7 +1356,7 @@ public final class WeatherSkyMetalView: ExpoView {
     rollLayer.opacity = 0.96
     cardFXLayer.addSublayer(rollLayer)
 
-    let rollDur: CFTimeInterval = max(0.24, min(0.42, 0.40 - Double(min(volume, 12.0)) * 0.012))
+    let rollDur: CFTimeInterval = max(0.22, min(0.46, 0.44 - Double(min(volume, 12.0)) * 0.016))
     activeRollovers += 1
     let gen = simGeneration
 
@@ -1350,24 +1379,24 @@ public final class WeatherSkyMetalView: ExpoView {
     CATransaction.commit()
   }
 
-  private func computeSideSlidePlan(currentY: CGFloat, volume: CGFloat) -> (stopY: CGFloat, reachesBottom: Bool) {
-    let r = cardCornerRadius()
-    let bottomY = max(r + 6.0, bounds.height - r)
-    let remaining = max(0.0, bottomY - currentY)
-    let fullRunVol = CGFloat.random(in: 4.4...8.2)
-    if volume >= fullRunVol || remaining < 12.0 {
-      return (bottomY, true)
-    }
-    let ratio = min(0.88, max(0.22, (volume / fullRunVol) * CGFloat.random(in: 0.72...1.08)))
-    let targetY = min(bottomY - 4.0, currentY + remaining * ratio)
-    return (targetY, false)
-  }
-
   private func spawnSideBead(isLeft: Bool, startY: CGFloat, volume: CGFloat) {
     guard isCardEdge, bounds.width > 48, bounds.height > 44 else { return }
+    let r = cardCornerRadius()
+    let bottomY = max(r + 6.0, bounds.height - r)
     let offset: CGFloat = 1.1
     let sideX: CGFloat = isLeft ? -offset : (bounds.width + offset)
-    let plan = computeSideSlidePlan(currentY: startY, volume: volume)
+
+    // Never stops mid-edge: either hugs surface tension all the way to the bottom lip,
+    // OR loses grip along the lower side/corner and falls straight down onto cards below!
+    let detachChance: CGFloat = volume >= 3.2 ? 0.42 : (volume >= 1.2 ? 0.28 : 0.18)
+    let fallsOffSide = CGFloat.random(in: 0..<1) < detachChance
+    let detachY: CGFloat
+    if fallsOffSide {
+      let span = max(4.0, bottomY - startY)
+      detachY = startY + span * CGFloat.random(in: 0.62...1.0)
+    } else {
+      detachY = bottomY
+    }
 
     let beadLayer = CALayer()
     beadLayer.contents = Self.fallingDropSprite(for: volume)
@@ -1379,44 +1408,18 @@ public final class WeatherSkyMetalView: ExpoView {
       y: startY,
       volume: volume,
       layer: beadLayer,
-      isMoving: true,
-      vy: 28.0 + min(48.0, volume * 5.2),
-      stopY: plan.stopY,
-      reachesBottom: plan.reachesBottom
+      vy: 22.0 + min(52.0, volume * 6.0),
+      fallsOffSide: fallsOffSide,
+      detachY: detachY
     )
     let sz = sb.layerSize
     beadLayer.bounds = CGRect(x: 0, y: 0, width: sz.width, height: sz.height)
     beadLayer.position = CGPoint(x: sideX, y: sb.y)
 
     sideBeads.append(sb)
-    trimRestingSideBeads(isLeft: isLeft)
   }
 
-  private func trimRestingSideBeads(isLeft: Bool) {
-    let resting = sideBeads.filter { $0.isLeft == isLeft && !$0.isMoving }
-    guard resting.count > Self.maxSideBeadsPerSide else { return }
-    if let victim = resting.min(by: { $0.volume < $1.volume }) {
-      if let idx = sideBeads.firstIndex(where: { $0 === victim }) {
-        sideBeads.remove(at: idx)
-      }
-      let vLayer = victim.layer
-      vLayer.opacity = 0.0
-      CATransaction.begin()
-      CATransaction.setCompletionBlock { [weak vLayer] in
-        vLayer?.removeFromSuperlayer()
-      }
-      let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = 0.92
-      fade.toValue = 0.0
-      fade.duration = 2.0
-      fade.fillMode = .both
-      fade.isRemovedOnCompletion = false
-      vLayer.add(fade, forKey: "sideEvap")
-      CATransaction.commit()
-    }
-  }
-
-  private func stepSideBeads(dt: CGFloat, eff: CGFloat) {
+  private func stepSideBeads(dt: CGFloat, eff: CGFloat, windLat: CGFloat) {
     guard !sideBeads.isEmpty else { return }
     let w = bounds.width
     let h = bounds.height
@@ -1424,37 +1427,19 @@ public final class WeatherSkyMetalView: ExpoView {
     let bottomY = max(r + 6.0, h - r)
     let offset: CGFloat = 1.1
 
-    // Resting side beads occasionally resume sliding after hanging a long time under rain
-    for sb in sideBeads where !sb.isMoving {
-      sb.restAge += CFTimeInterval(dt) * (0.7 + Double(eff) * 0.7)
-      if sb.restAge >= sb.maxRestAge {
-        sb.isMoving = true
-        sb.reachesBottom = true
-        sb.stopY = bottomY
-        sb.vy = 18.0 + sb.volume * 3.0
-      }
-    }
-
-    let movers = sideBeads.filter { $0.isMoving }
-    for sb in movers {
+    let snapshot = sideBeads
+    for sb in snapshot {
       guard sideBeads.contains(where: { $0 === sb }) else { continue }
       let sideX: CGFloat = sb.isLeft ? -offset : (w + offset)
 
-      let maxVy = min(175.0, (40.0 + sb.volume * 10.5) * (0.78 + eff * 0.35))
-      let accel = 42.0 + sb.volume * 6.8
+      // Tiny drops glide gently; medium/giant drops accelerate smoothly — none ever stall mid-edge!
+      let maxVy = min(190.0, (32.0 + sb.volume * 12.5) * (0.78 + eff * 0.38))
+      let accel = 30.0 + sb.volume * 8.0
       sb.vy = min(maxVy, sb.vy + accel * dt)
-
-      if !sb.reachesBottom {
-        let distToStop = sb.stopY - sb.y
-        if distToStop < 20.0 {
-          sb.vy = min(sb.vy, max(12.0, maxVy * max(0.18, distToStop / 20.0)))
-        }
-      }
-
       sb.y += sb.vy * dt
 
-      // Residual evaporating moisture trail behind rapid heavy side slides
-      if sb.y - sb.lastTrailY >= 14.0 && sb.vy > 52.0 && sb.volume >= 2.8 {
+      // Residual evaporating moisture trail behind rapid medium/heavy side slides
+      if sb.y - sb.lastTrailY >= 14.0 && sb.vy > 52.0 && sb.volume >= 2.4 {
         spawnEvaporatingMoistureSegment(
           from: CGPoint(x: sideX, y: sb.lastTrailY),
           to: CGPoint(x: sideX, y: sb.y),
@@ -1463,7 +1448,7 @@ public final class WeatherSkyMetalView: ExpoView {
         sb.lastTrailY = sb.y
       }
 
-      // Cumulative merging along the side perimeter
+      // Cumulative merging when a faster/heavier drop overtakes a smaller one on the same side
       var victims: [SideBead] = []
       for other in sideBeads where other !== sb && other.isLeft == sb.isLeft {
         let touch = (sb.visualHeight + other.visualHeight) * 0.52 + 3.0
@@ -1477,7 +1462,7 @@ public final class WeatherSkyMetalView: ExpoView {
           if let idx = sideBeads.firstIndex(where: { $0 === v }) {
             sideBeads.remove(at: idx)
           }
-          sb.volume = min(14.0, sb.volume + v.volume * 0.92)
+          sb.volume = min(16.0, sb.volume + v.volume * 0.92)
           animateQuickMergeBead(
             from: CGPoint(x: sideX, y: v.y),
             to: CGPoint(x: sideX, y: sb.y),
@@ -1486,10 +1471,6 @@ public final class WeatherSkyMetalView: ExpoView {
           v.layer.removeAllAnimations()
           v.layer.removeFromSuperlayer()
         }
-        let newPlan = computeSideSlidePlan(currentY: sb.y, volume: sb.volume)
-        sb.reachesBottom = sb.reachesBottom || newPlan.reachesBottom
-        sb.stopY = sb.reachesBottom ? bottomY : max(sb.stopY, newPlan.stopY)
-
         sb.updateSprite()
         let nsz = sb.layerSize
         sb.layer.bounds = CGRect(x: 0, y: 0, width: nsz.width, height: nsz.height)
@@ -1501,7 +1482,24 @@ public final class WeatherSkyMetalView: ExpoView {
         sb.layer.add(wobble, forKey: "sideWobble")
       }
 
-      if sb.reachesBottom && sb.y >= bottomY {
+      if sb.fallsOffSide && sb.y >= sb.detachY {
+        // Gravity wins: detaches cleanly from the side border and falls down onto cards below!
+        let vol = sb.volume
+        let dropPt = CGPoint(x: sideX, y: sb.y)
+        if let idx = sideBeads.firstIndex(where: { $0 === sb }) {
+          sideBeads.remove(at: idx)
+        }
+        sb.layer.removeAllAnimations()
+        sb.layer.removeFromSuperlayer()
+        detachAndFall(
+          from: dropPt,
+          cardBottomRefY: dropPt.y,
+          volume: vol,
+          windLat: windLat,
+          isSnow: false
+        )
+      } else if sb.y >= bottomY {
+        // Surface tension wins: glides around the bottom 22pt rounded corner onto the bottom lip!
         let vol = sb.volume
         let leftSide = sb.isLeft
         if let idx = sideBeads.firstIndex(where: { $0 === sb }) {
@@ -1510,14 +1508,6 @@ public final class WeatherSkyMetalView: ExpoView {
         sb.layer.removeAllAnimations()
         sb.layer.removeFromSuperlayer()
         launchBottomCornerFeed(isLeft: leftSide, volume: vol)
-      } else if !sb.reachesBottom && sb.y >= sb.stopY {
-        sb.y = sb.stopY
-        sb.isMoving = false
-        sb.vy = 0
-        sb.restAge = 0
-        sb.layer.position = CGPoint(x: sideX, y: sb.y)
-        sb.layer.transform = CATransform3DIdentity
-        trimRestingSideBeads(isLeft: sb.isLeft)
       } else {
         let stretchY = min(1.26, 1.03 + sb.vy / 310.0)
         let squeezeX = 1.0 / sqrt(stretchY)
