@@ -1,0 +1,50 @@
+name: Auto-Retry macOS Runner Drops
+
+on:
+  workflow_run:
+    workflows:
+      - 'Build iOS Dev Client (Testing)'
+      - 'Build iOS IPA for SideStore'
+    types:
+      - completed
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-if-unacquired:
+    if: >-
+      (github.event.workflow_run.conclusion == 'cancelled' ||
+       github.event.workflow_run.conclusion == 'failure') &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run if GitHub cancelled before acquiring a macOS runner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Avoid retrying runs superseded by a newer commit on the same branch
+          LATEST_SHA=$(gh api "repos/${REPO}/commits/${HEAD_BRANCH}" --jq '.sha' 2>/dev/null || echo "")
+          if [ -n "${LATEST_SHA}" ] && [ "${LATEST_SHA}" != "${HEAD_SHA}" ]; then
+            echo "Superseded by newer commit ${LATEST_SHA}, skipping auto-retry."
+            exit 0
+          fi
+
+          # Retry ONLY if every job had 0 steps and never acquired a hosted runner
+          UNACQUIRED=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs" --jq '
+            (.jobs | length > 0) and
+            ([.jobs[] | ((.runner_name // "") == "" and ((.steps // []) | length == 0))] | all)
+          ')
+
+          if [ "${UNACQUIRED}" = "true" ]; then
+            echo "Run ${RUN_ID} never acquired a macOS runner — triggering automatic re-run."
+            gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun"
+          else
+            echo "Run ${RUN_ID} ran on a runner (real failure or manual cancel), skipping auto-retry."
+          fi

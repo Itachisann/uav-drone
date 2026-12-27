@@ -11,6 +11,14 @@ on:
         options:
           - 'Debug'
           - 'Release'
+      runner:
+        description: 'Runner macOS (Intel ha meno coda rispetto ad ARM64 su GitHub)'
+        required: false
+        default: 'macos-26-intel'
+        type: choice
+        options:
+          - 'macos-26-intel'
+          - 'macos-26'
   push:
     branches:
       - dev
@@ -21,6 +29,7 @@ on:
       - '**/*.md'
       - 'apps.json'
       - 'apps-dev.json'
+      - '.github/workflows/auto-retry-ios.yml'
 
 concurrency:
   group: ios-dev-${{ github.ref }}
@@ -32,7 +41,7 @@ permissions:
 jobs:
   build:
     name: Build iOS Dev Client IPA
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     env:
       APP_VARIANT: dev
@@ -54,9 +63,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck & unit tests
+      - name: Typecheck, lint & unit tests
         run: |
           npm run typecheck
+          npm run lint
           npm test
 
       - name: Prebuild iOS project (Dev variant)
@@ -66,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/CocoaPods
-          key: pods-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: pods-dev-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install CocoaPods
         working-directory: ios

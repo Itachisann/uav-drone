@@ -10,7 +10,17 @@ on:
       - '**/*.md'
       - 'apps.json'
       - 'apps-dev.json'
+      - '.github/workflows/auto-retry-ios.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner macOS (Intel ha meno coda rispetto ad ARM64 su GitHub)'
+        required: false
+        default: 'macos-26-intel'
+        type: choice
+        options:
+          - 'macos-26-intel'
+          - 'macos-26'
 
 concurrency:
   group: ios-release-${{ github.ref }}
@@ -21,7 +31,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     env:
       CI: 1
@@ -39,9 +49,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck & unit tests
+      - name: Typecheck, lint & unit tests
         run: |
           npm run typecheck
+          npm run lint
           npm test
 
       - name: Prebuild iOS project (CNG)
@@ -51,7 +62,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/CocoaPods
-          key: pods-release-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: pods-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install CocoaPods
         working-directory: ios
@@ -134,3 +145,8 @@ jobs:
             --title "UAV Drone v${VERSION}" \
             --notes-file release_notes.md \
             --latest
+
+          # Mantiene solo l'ultima release stabile (oltre alla pre-release dev-client-latest)
+          for old_tag in $(gh release list --limit 50 --json tagName,isPrerelease --jq ".[] | select(.isPrerelease == false and .tagName != \"${TAG_NAME}\") | .tagName"); do
+            gh release delete "${old_tag}" --cleanup-tag -y || true
+          done
