@@ -7,6 +7,7 @@ import {
   formatHHMM,
   formatTemp,
   formatVisibility,
+  metarCloudBaseM,
   type AltitudeAGL,
   type CheckKey,
   type DailySun,
@@ -14,6 +15,7 @@ import {
   type FlightVerdict,
   type GnssEstimate,
   type HourlyPoint,
+  type Metar,
 } from '@/domain';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { COLORS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
@@ -66,6 +68,7 @@ interface MetricGridProps {
   kp: number | null;
   gnss: GnssEstimate;
   sun: DailySun | null;
+  metar?: Metar | null;
 }
 
 export function MetricGrid({
@@ -75,6 +78,7 @@ export function MetricGrid({
   kp,
   gnss,
   sun,
+  metar,
 }: MetricGridProps) {
   const { metricColumns } = useResponsiveLayout();
   const statusOf = (...keys: CheckKey[]): FlightStatus => {
@@ -95,6 +99,7 @@ export function MetricGrid({
     altitude
   );
   const spread = atmo.spreadAtAltC;
+  const realMetarBaseM = metarCloudBaseM(metar);
   const cloudTotal = hour.cloud.total != null ? Math.round(hour.cloud.total) : null;
   const cloudLow = hour.cloud.low != null ? Math.round(hour.cloud.low) : null;
   const cloudMid = hour.cloud.mid != null ? Math.round(hour.cloud.mid) : null;
@@ -183,9 +188,15 @@ export function MetricGrid({
         title="Visibilità"
         value={formatVisibility(hour.visibilityM)}
         subtitle={
-          hour.cloudBaseM != null
-            ? `Base nubi ~${Math.round(hour.cloudBaseM)} m AGL`
-            : `Nubi ${hour.cloud.total != null ? Math.round(hour.cloud.total) : '—'}%`
+          realMetarBaseM != null
+            ? `Base nubi ${realMetarBaseM} m (METAR)`
+            : hour.cloudBaseM == null
+              ? 'Cielo sereno'
+              : hour.cloudBaseM <= 50
+                ? 'Nebbia al suolo'
+                : hour.cloudBaseM >= 6000
+                  ? 'Nubi alte (> 6 km)'
+                  : `Base nubi ~${Math.round(hour.cloudBaseM)} m AGL`
         }
         symbol="eye"
         status={statusOf('visibility', 'cloudBase')}

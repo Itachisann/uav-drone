@@ -297,7 +297,16 @@ export function mergeModels(
         mid: cloudMid,
         high: cloudHigh,
       },
-      cloudBaseM: estimateCloudBaseM(temp, dewPoint),
+      cloudBaseM: estimateCloudBaseM(temp, dewPoint, {
+        cloud: {
+          total: cloudTotal,
+          low: cloudLow,
+          mid: cloudMid,
+          high: cloudHigh,
+        },
+        weatherCode,
+        precipitationMm: precipMm,
+      }),
       precipitationProbabilityPct: precipProb,
       precipitationMm: precipMm,
       pressureMslHpa: pressureMsl,

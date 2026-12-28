@@ -65,7 +65,7 @@ export function degreesToCompass(deg: number | null): string {
 
 export function formatVisibility(meters: number | null): string {
   if (meters == null || Number.isNaN(meters)) return '—';
-  if (meters >= 10000) return '> 10 km';
+  if (meters >= 10000) return `${Math.round(meters / 1000)} km`;
   if (meters >= 1000) return `${(meters / 1000).toFixed(1)} km`;
   return `${Math.round(meters)} m`;
 }

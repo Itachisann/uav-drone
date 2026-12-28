@@ -22,7 +22,8 @@ describe('units & geo helpers', () => {
   });
 
   it('formats visibility cleanly', () => {
-    expect(formatVisibility(12000)).toBe('> 10 km');
+    expect(formatVisibility(24140)).toBe('24 km');
+    expect(formatVisibility(12000)).toBe('12 km');
     expect(formatVisibility(4500)).toBe('4.5 km');
     expect(formatVisibility(800)).toBe('800 m');
   });

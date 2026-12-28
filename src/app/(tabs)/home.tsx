@@ -237,6 +237,7 @@ export default function DashboardScreen() {
               kp={currentKp}
               gnss={gnss}
               sun={currentSun}
+              metar={metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM ? metar : null}
             />
 
             {(flightTimeEstimate || icingAssessment) && (

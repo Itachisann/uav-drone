@@ -1,14 +1,85 @@
+import type { HourlyPoint, Metar } from './types';
+
+export interface CloudBaseOptions {
+  cloud?: HourlyPoint['cloud'] | null;
+  weatherCode?: number | null;
+  precipitationMm?: number | null;
+}
+
 /**
- * Espy approximation for convective cloud base height AGL in meters:
- * cloudBaseM ≈ (T - Td) * 125
+ * Layer-aware cloud base height AGL (meters):
+ * - Fog (WMO 45/48) -> 30 m AGL.
+ * - Clear sky (total < 15% and low < 15%) -> null (no clouds present!).
+ * - Low clouds (>= 15%) -> Espy LCL (T - Td) * 125 (adjusted slightly lower in active precip),
+ *   clamped to the low-cloud layer [60, 2000] m.
+ * - Mid clouds only (>= 15%, low < 15%) -> mid-troposphere [2000, 5500] m.
+ * - High cirrus only (>= 15%, low & mid < 15%) -> 6500 m.
+ * - Without cloud metadata (legacy 2-arg call) -> raw Espy LCL (T - Td) * 125.
  */
 export function estimateCloudBaseM(
   tempC: number | null,
-  dewPointC: number | null
+  dewPointC: number | null,
+  options?: CloudBaseOptions
 ): number | null {
-  if (tempC == null || dewPointC == null) return null;
-  const spread = Math.max(0, tempC - dewPointC);
-  return Math.round(spread * 125);
+  const weatherCode = options?.weatherCode ?? null;
+  if (weatherCode === 45 || weatherCode === 48) {
+    return 30;
+  }
+
+  const lcl =
+    tempC != null && dewPointC != null
+      ? Math.round(Math.max(0, tempC - dewPointC) * 125)
+      : null;
+
+  const cloud = options?.cloud;
+  if (!cloud) {
+    return lcl;
+  }
+
+  const total = cloud.total;
+  const low = cloud.low;
+  const mid = cloud.mid;
+  const high = cloud.high;
+
+  // Clear or virtually clear sky: no cloud ceiling!
+  if (total != null && total < 15 && (low == null || low < 15)) {
+    return null;
+  }
+
+  // Real low cloud layer (< 2000 m AGL)
+  if (low != null && low >= 15) {
+    if (lcl == null) return 800;
+    const precipFactor = (options?.precipitationMm ?? 0) > 0.1 ? 0.88 : 1.0;
+    return Math.max(60, Math.min(2000, Math.round(lcl * precipFactor)));
+  }
+
+  // Only mid-level clouds (Altostratus / Altocumulus, 2000-6000 m AGL)
+  if (mid != null && mid >= 15) {
+    return Math.max(2000, Math.min(5500, lcl != null ? Math.max(2200, lcl) : 2800));
+  }
+
+  // Only high cirrus (> 6000 m AGL)
+  if (high != null && high >= 15) {
+    return 6500;
+  }
+
+  return lcl;
+}
+
+/**
+ * Returns the lowest measured cloud base (meters AGL) from a real METAR report,
+ * prioritizing significant ceiling layers (BKN/OVC/VV), then SCT, then FEW.
+ */
+export function metarCloudBaseM(metar: Metar | null | undefined): number | null {
+  if (!metar || metar.clouds.length === 0) return null;
+  const ceiling = metar.clouds
+    .filter((c) => c.cover === 'BKN' || c.cover === 'OVC' || c.cover === 'VV')
+    .sort((a, b) => a.baseFt - b.baseFt)[0];
+  const layer =
+    ceiling ??
+    [...metar.clouds].sort((a, b) => a.baseFt - b.baseFt)[0];
+  if (!layer) return null;
+  return Math.round(layer.baseFt * 0.3048);
 }
 
 export function dewPointSpreadC(
