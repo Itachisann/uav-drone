@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -20,7 +20,10 @@ import { StatusHero } from '@/components/dashboard/StatusHero';
 import { DayTimelineScrubber } from '@/components/forecast/DayTimelineScrubber';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import {
+  WeatherSkyBackground,
+  WeatherVisualProvider,
+} from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
   assessIcingAndCondensation,
@@ -42,8 +45,17 @@ export default function DashboardScreen() {
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const prevStatus = useRef<FlightStatus | null>(null);
+
+  const handleChangeEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(ms);
+  }, []);
+
+  const handleResetToNow = useCallback(() => {
+    setScrubEpochMs(undefined);
+  }, []);
 
   const {
     nowMs,
@@ -137,9 +149,23 @@ export default function DashboardScreen() {
       <WeatherSkyBackground
         weatherCode={currentHour?.weatherCode ?? null}
         isDay={currentHour?.isDay ?? true}
+        precipitationMm={currentHour?.precipitationMm ?? null}
+        windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
+        epochMs={nowMs}
+        sun={currentSun}
       />
+      <WeatherVisualProvider
+        weatherCode={currentHour?.weatherCode ?? null}
+        precipitationMm={currentHour?.precipitationMm ?? null}
+        windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
+      >
       <ScrollView
         style={styles.screen}
+        scrollEnabled={!isScrubbing}
         contentContainerStyle={[
           styles.container,
           {
@@ -206,10 +232,12 @@ export default function DashboardScreen() {
 
             <MetricGrid
               hour={currentHour}
+              altitude={altitude}
               verdict={verdict}
               kp={currentKp}
               gnss={gnss}
               sun={currentSun}
+              metar={metar && metar.distanceKm <= MAX_METAR_DISTANCE_KM ? metar : null}
             />
 
             {(flightTimeEstimate || icingAssessment) && (
@@ -249,8 +277,9 @@ export default function DashboardScreen() {
                 selectedEpochMs={scrubEpochMs ?? nowMs}
                 nowMs={nowMs}
                 hapticsEnabled={hapticsEnabled}
-                onChangeEpochMs={(ms) => setScrubEpochMs(ms)}
-                onResetToNow={() => setScrubEpochMs(undefined)}
+                onScrubbingChange={setIsScrubbing}
+                onChangeEpochMs={handleChangeEpochMs}
+                onResetToNow={handleResetToNow}
               />
             )}
 
@@ -280,6 +309,7 @@ export default function DashboardScreen() {
         )
       )}
       </ScrollView>
+      </WeatherVisualProvider>
     </View>
   );
 }

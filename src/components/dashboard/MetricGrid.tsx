@@ -3,16 +3,19 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  dewPointSpreadC,
+  atmosphereAtAltitude,
   formatHHMM,
   formatTemp,
   formatVisibility,
+  metarCloudBaseM,
+  type AltitudeAGL,
   type CheckKey,
   type DailySun,
   type FlightStatus,
   type FlightVerdict,
   type GnssEstimate,
   type HourlyPoint,
+  type Metar,
 } from '@/domain';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { COLORS, SPACING, STATUS_COLORS, TYPOGRAPHY } from '@/theme';
@@ -60,18 +63,22 @@ function MetricTile({
 
 interface MetricGridProps {
   hour: HourlyPoint;
+  altitude: AltitudeAGL;
   verdict: FlightVerdict;
   kp: number | null;
   gnss: GnssEstimate;
   sun: DailySun | null;
+  metar?: Metar | null;
 }
 
 export function MetricGrid({
   hour,
+  altitude,
   verdict,
   kp,
   gnss,
   sun,
+  metar,
 }: MetricGridProps) {
   const { metricColumns } = useResponsiveLayout();
   const statusOf = (...keys: CheckKey[]): FlightStatus => {
@@ -85,7 +92,14 @@ export function MetricGrid({
     return worst;
   };
 
-  const spread = dewPointSpreadC(hour.temperatureC, hour.dewPointC);
+  const atmo = atmosphereAtAltitude(
+    hour.temperatureC,
+    hour.dewPointC,
+    hour.relativeHumidityPct,
+    altitude
+  );
+  const spread = atmo.spreadAtAltC;
+  const realMetarBaseM = metarCloudBaseM(metar);
   const cloudTotal = hour.cloud.total != null ? Math.round(hour.cloud.total) : null;
   const cloudLow = hour.cloud.low != null ? Math.round(hour.cloud.low) : null;
   const cloudMid = hour.cloud.mid != null ? Math.round(hour.cloud.mid) : null;
@@ -172,11 +186,21 @@ export function MetricGrid({
       />
       <MetricTile
         title="Visibilità"
-        value={formatVisibility(hour.visibilityM)}
+        value={formatVisibility(
+          metar?.visibilityM != null && metar.visibilityM < 10000
+            ? metar.visibilityM
+            : hour.visibilityM
+        )}
         subtitle={
-          hour.cloudBaseM != null
-            ? `Base nubi ~${Math.round(hour.cloudBaseM)} m AGL`
-            : `Nubi ${hour.cloud.total != null ? Math.round(hour.cloud.total) : '—'}%`
+          realMetarBaseM != null
+            ? `Base nubi ${realMetarBaseM} m (METAR)`
+            : hour.cloudBaseM == null
+              ? 'Cielo sereno'
+              : hour.cloudBaseM <= 50
+                ? 'Nebbia al suolo'
+                : hour.cloudBaseM >= 6000
+                  ? 'Nubi alte (> 6 km)'
+                  : `Base nubi ~${Math.round(hour.cloudBaseM)} m AGL`
         }
         symbol="eye"
         status={statusOf('visibility', 'cloudBase')}
@@ -210,10 +234,10 @@ export function MetricGrid({
       />
       <MetricTile
         title="Temperatura"
-        value={formatTemp(hour.temperatureC)}
+        value={formatTemp(atmo.tempAtAltC)}
         subtitle={
-          hour.relativeHumidityPct != null
-            ? `Umidità ${Math.round(hour.relativeHumidityPct)}%`
+          atmo.rhAtAltPct != null
+            ? `Umidità ${atmo.rhAtAltPct}%`
             : 'Batteria LiPo'
         }
         symbol="thermometer.medium"
@@ -222,7 +246,7 @@ export function MetricGrid({
       />
       <MetricTile
         title="Punto di rugiada"
-        value={formatTemp(hour.dewPointC)}
+        value={formatTemp(atmo.dewPointAtAltC)}
         subtitle={dewSubtitle}
         symbol="drop.degreesign"
         status={statusOf('dewSpread')}

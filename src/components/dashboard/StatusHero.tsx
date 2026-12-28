@@ -4,6 +4,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
+  useWeatherVisual,
+  WeatherCardEdge,
+} from '@/components/ui/WeatherSkyBackground';
+import {
   formatCoords,
   type FlightStatus,
   type FlightVerdict,
@@ -52,6 +56,10 @@ export function StatusHero({
   onPressLocation,
   onPressDrone,
 }: StatusHeroProps) {
+  const weather = useWeatherVisual();
+  const hasEdgePrecip =
+    weather != null &&
+    (weather.kind === 'rain' || weather.kind === 'storm' || weather.kind === 'snow');
   const palette = STATUS_COLORS[verdict.status];
   const meta = STATUS_META[verdict.status];
   const nightAdvisory = verdict.checks.find((c) => c.key === 'daylight');
@@ -64,7 +72,7 @@ export function StatusHero({
           ? `Confidenza Media (±${Math.round(confidence.spreadKmh)} km/h)`
           : `Modelli discordi (±${Math.round(confidence.spreadKmh)} km/h)`;
 
-  return (
+  const heroCard = (
     <LinearGradient
       colors={palette.gradient}
       start={{ x: 0, y: 0 }}
@@ -134,9 +142,30 @@ export function StatusHero({
       </View>
     </LinearGradient>
   );
+
+  if (!hasEdgePrecip || !weather) {
+    return heroCard;
+  }
+
+  return (
+    <View style={styles.edgeWrap}>
+      {heroCard}
+      <WeatherCardEdge
+        kind={weather.kind}
+        intensity={weather.intensity}
+        windX={weather.windX}
+        gustFactor={weather.gustFactor}
+        paused={weather.paused}
+      />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  edgeWrap: {
+    width: '100%',
+    overflow: 'visible',
+  },
   card: {
     borderRadius: RADIUS.lg,
     padding: SPACING.lg,

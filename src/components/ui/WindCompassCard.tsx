@@ -41,7 +41,6 @@ const TICKS = Array.from({ length: 36 }, (_, i) => i * 10);
  */
 export const WindCompassCard = React.memo(function WindCompassCard({
   wind,
-  altitude,
   limits,
   windUnit,
   timeLabel,
@@ -63,18 +62,22 @@ export const WindCompassCard = React.memo(function WindCompassCard({
   const unit = windUnitLabel(windUnit);
 
   const windStatusColor =
-    speedKmh >= limits.maxWindKmh
-      ? STATUS_COLORS.NO_GO.solid
-      : speedKmh >= limits.maxWindKmh * limits.cautionRatio
-        ? STATUS_COLORS.CAUTION.solid
-        : STATUS_COLORS.GO.solid;
+    speedKmh >= Math.max(52, limits.maxWindKmh * 1.5)
+      ? '#BF5AF2'
+      : speedKmh >= limits.maxWindKmh
+        ? STATUS_COLORS.NO_GO.solid
+        : speedKmh >= limits.maxWindKmh * limits.cautionRatio
+          ? STATUS_COLORS.CAUTION.solid
+          : STATUS_COLORS.GO.solid;
 
   const gustStatusColor =
-    gustKmh >= limits.maxGustKmh
-      ? STATUS_COLORS.NO_GO.solid
-      : gustKmh >= limits.maxGustKmh * limits.cautionRatio
-        ? STATUS_COLORS.CAUTION.solid
-        : STATUS_COLORS.GO.solid;
+    gustKmh >= Math.max(68, limits.maxGustKmh * 1.55)
+      ? '#BF5AF2'
+      : gustKmh >= limits.maxGustKmh
+        ? STATUS_COLORS.NO_GO.solid
+        : gustKmh >= limits.maxGustKmh * limits.cautionRatio
+          ? STATUS_COLORS.CAUTION.solid
+          : STATUS_COLORS.GO.solid;
 
   return (
     <GlassCard contentStyle={styles.card}>
@@ -83,7 +86,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
         <View style={styles.headerLeft}>
           <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.headerTitle}>
-            VENTO · {altitude} m{timeLabel ? ` · ${timeLabel}` : ''}
+            VENTO{timeLabel ? ` · ${timeLabel}` : ''}
           </Text>
         </View>
       </View>
@@ -102,9 +105,11 @@ export const WindCompassCard = React.memo(function WindCompassCard({
               <Text style={styles.unitText}>{unit}</Text>
             </View>
             <Text style={styles.subText} numberOfLines={1}>
-              {windFromDeg != null
-                ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
-                : 'Direzione n/d'}
+              {wind?.speedKmh != null && wind.speedKmh <= 2
+                ? 'Vento calmo'
+                : windFromDeg != null
+                  ? `Da ${degreesToCompass(windFromDeg)} · ${Math.round(windFromDeg)}°`
+                  : 'Direzione n/d'}
             </Text>
           </View>
 
@@ -219,7 +224,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
                 O
               </SvgText>
 
-              {windFromDeg != null && (
+              {windFromDeg != null && (wind?.speedKmh == null || wind.speedKmh > 2) && (
                 <G rotation={windFromDeg} origin={`${HALF}, ${HALF}`}>
                   <Line
                     x1={HALF}

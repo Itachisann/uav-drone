@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -17,7 +17,10 @@ import { PhotoLightCard } from '@/components/forecast/PhotoLightCard';
 import { AnimatedAltitudeControl } from '@/components/ui/AnimatedAltitudeControl';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { WeatherSkyBackground } from '@/components/ui/WeatherSkyBackground';
+import {
+  WeatherSkyBackground,
+  WeatherVisualProvider,
+} from '@/components/ui/WeatherSkyBackground';
 import { WindCompassCard } from '@/components/ui/WindCompassCard';
 import {
   formatCoords,
@@ -39,6 +42,21 @@ export default function ForecastScreen() {
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [selectedEpochMs, setSelectedEpochMs] = useState<number | undefined>(undefined);
   const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  const handleScrubEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(ms);
+  }, []);
+
+  const handleChangeEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(undefined);
+    setSelectedEpochMs(ms);
+  }, []);
+
+  const handleResetToNow = useCallback(() => {
+    setScrubEpochMs(undefined);
+    setSelectedEpochMs(undefined);
+  }, []);
 
   const {
     nowMs,
@@ -91,12 +109,24 @@ export default function ForecastScreen() {
       <WeatherSkyBackground
         weatherCode={activePoint?.weatherCode ?? null}
         isDay={activePoint?.isDay ?? true}
+        precipitationMm={activePoint?.precipitationMm ?? null}
+        windSpeedKmh={activePoint?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={activePoint?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={activePoint?.wind[altitude]?.directionDeg ?? null}
         epochMs={liveEpochMs}
         sun={currentSun}
       />
 
+      <WeatherVisualProvider
+        weatherCode={activePoint?.weatherCode ?? null}
+        precipitationMm={activePoint?.precipitationMm ?? null}
+        windSpeedKmh={activePoint?.wind[altitude]?.speedKmh ?? null}
+        windGustKmh={activePoint?.wind[altitude]?.gustKmh ?? null}
+        windDirectionDeg={activePoint?.wind[altitude]?.directionDeg ?? null}
+      >
       <ScrollView
         style={styles.screen}
+        scrollEnabled={!isScrubbing}
         contentContainerStyle={[
           styles.container,
           {
@@ -165,15 +195,10 @@ export default function ForecastScreen() {
               selectedEpochMs={activeEpochMs}
               nowMs={nowMs}
               hapticsEnabled={hapticsEnabled}
-              onScrubEpochMs={(ms) => setScrubEpochMs(ms)}
-              onChangeEpochMs={(ms) => {
-                setScrubEpochMs(undefined);
-                setSelectedEpochMs(ms);
-              }}
-              onResetToNow={() => {
-                setScrubEpochMs(undefined);
-                setSelectedEpochMs(undefined);
-              }}
+              onScrubbingChange={setIsScrubbing}
+              onScrubEpochMs={handleScrubEpochMs}
+              onChangeEpochMs={handleChangeEpochMs}
+              onResetToNow={handleResetToNow}
             />
 
             {activePoint && (
@@ -219,6 +244,7 @@ export default function ForecastScreen() {
           </>
         )}
       </ScrollView>
+      </WeatherVisualProvider>
     </View>
   );
 }

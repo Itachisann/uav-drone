@@ -66,25 +66,23 @@ function worstStatus(a: FlightStatus, b: FlightStatus): FlightStatus {
   return 'GO';
 }
 
-/**
- * Evaluates propeller icing risk and camera lens / optical sensor condensation risk
- * at the selected AGL flight altitude using temperature/dew-point lapse rates,
- * visible moisture (precipitation, fog, cloud base), and rotor leading-edge
- * adiabatic cooling (~1-2 °C).
- */
-export function assessIcingAndCondensation(
-  input: IcingCondensationInput
-): IcingCondensationAssessment {
-  const {
-    tempSurfaceC,
-    dewPointSurfaceC,
-    relativeHumidityPct,
-    altitudeAglM,
-    precipitationMm,
-    cloudBaseM,
-    weatherCode,
-  } = input;
+export interface AltitudeAtmosphere {
+  tempAtAltC: number | null;
+  dewPointAtAltC: number | null;
+  spreadAtAltC: number | null;
+  rhAtAltPct: number | null;
+}
 
+/**
+ * Computes temperature, dew point, T−Td spread, and relative humidity at the
+ * selected AGL flight altitude using standard tropospheric lapse rates.
+ */
+export function atmosphereAtAltitude(
+  tempSurfaceC: number | null,
+  dewPointSurfaceC: number | null,
+  relativeHumidityPct: number | null,
+  altitudeAglM: number
+): AltitudeAtmosphere {
   const alt = Math.max(0, altitudeAglM);
   const tempAtAltC =
     tempSurfaceC != null
@@ -107,6 +105,37 @@ export function assessIcingAndCondensation(
       : relativeHumidityPct != null
         ? Math.max(0, Math.min(100, Math.round(relativeHumidityPct)))
         : null;
+
+  return { tempAtAltC, dewPointAtAltC, spreadAtAltC, rhAtAltPct };
+}
+
+/**
+ * Evaluates propeller icing risk and camera lens / optical sensor condensation risk
+ * at the selected AGL flight altitude using temperature/dew-point lapse rates,
+ * visible moisture (precipitation, fog, cloud base), and rotor leading-edge
+ * adiabatic cooling (~1-2 °C).
+ */
+export function assessIcingAndCondensation(
+  input: IcingCondensationInput
+): IcingCondensationAssessment {
+  const {
+    tempSurfaceC,
+    dewPointSurfaceC,
+    relativeHumidityPct,
+    altitudeAglM,
+    precipitationMm,
+    cloudBaseM,
+    weatherCode,
+  } = input;
+
+  const alt = Math.max(0, altitudeAglM);
+  const { tempAtAltC, dewPointAtAltC, spreadAtAltC, rhAtAltPct } =
+    atmosphereAtAltitude(
+      tempSurfaceC,
+      dewPointSurfaceC,
+      relativeHumidityPct,
+      alt
+    );
 
   const hasPrecip = (precipitationMm ?? 0) > 0;
   const freezingPrecip = isFreezingPrecipWmo(weatherCode);

@@ -365,32 +365,41 @@ export function calibrateWindWithLiveStation<
 >(
   levels: Record<AltitudeAGL, T>,
   obsWindKmh: number | null,
-  obsGustKmh: number | null
+  obsGustKmh: number | null,
+  nowcastWeight = 1
 ): Record<AltitudeAGL, T> {
+  const wNow = clamp(nowcastWeight, 0, 1);
+  if (wNow <= 0.02) return levels;
+
   const mWind10 = levels[10]?.speedKmh ?? 0;
   const mGust10 = levels[10]?.gustKmh ?? mWind10;
 
-  const hasHigherWind = obsWindKmh != null && obsWindKmh > mWind10 + 0.5;
-  const hasHigherGust = obsGustKmh != null && obsGustKmh > mGust10 + 0.5;
+  const effObsWind =
+    obsWindKmh != null ? mWind10 + (obsWindKmh - mWind10) * wNow : null;
+  const effObsGust =
+    obsGustKmh != null ? mGust10 + (obsGustKmh - mGust10) * wNow : null;
+
+  const hasHigherWind = effObsWind != null && effObsWind > mWind10 + 0.5;
+  const hasHigherGust = effObsGust != null && effObsGust > mGust10 + 0.5;
   if (!hasHigherWind && !hasHigherGust) return levels;
 
   const windScale = hasHigherWind
-    ? clamp(obsWindKmh! / Math.max(mWind10, 4), 1, 1.6)
+    ? clamp(effObsWind! / Math.max(mWind10, 4), 1, 1.6)
     : 1;
   const gustScale = hasHigherGust
-    ? clamp(obsGustKmh! / Math.max(mGust10, 5), 1, 1.6)
+    ? clamp(effObsGust! / Math.max(mGust10, 5), 1, 1.6)
     : windScale;
 
   const out = { ...levels };
   out[10] = {
     ...levels[10],
     speedKmh:
-      obsWindKmh != null
-        ? Math.round(Math.max(mWind10, obsWindKmh) * 10) / 10
+      effObsWind != null
+        ? Math.round(Math.max(mWind10, effObsWind) * 10) / 10
         : levels[10].speedKmh,
     gustKmh:
-      obsGustKmh != null
-        ? Math.round(Math.max(mGust10, obsGustKmh, obsWindKmh ?? 0) * 10) / 10
+      effObsGust != null
+        ? Math.round(Math.max(mGust10, effObsGust, effObsWind ?? 0) * 10) / 10
         : levels[10].gustKmh,
   };
 

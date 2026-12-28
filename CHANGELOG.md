@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti di **UAV Drone**. Il testo della sezione della vers
 
 > **Regola di rilascio:** a ogni nuova versione aggiornare `version` in `package.json` e aggiungere qui una sezione `## x.y.z` _prima_ del push su `main`.
 
+## 1.4.0
+
+### Meteo Nativo Metal 3D (Pioggia, Neve & Luna), Visibilità UK Met Office & Metriche in Quota
+- **Motore Meteo Nativo Metal & Core Animation**: nuova fisica realistica della pioggia sui bordi delle card con coalescenza, gocce appese e scorrimento a cascata tra le card, ottimizzata con culling off-screen e supporto Low Power Mode.
+- **Luna 3D Fotorealistica & Neve Granulare**: luna notturna renderizzata con fase lunare astronomica reale e accumulo neve granulare non uniforme sui bordi superiori delle card con folata di vento che sfoltisce i cumuli maturi.
+- **Visibilità UK Met Office & Base Nubi migliorata**: integrazione di `ukmo_seamless` per visibilità fisica reale al posto del limite fisso GFS, visualizzazione in km precisi e calcolo base nubi con dati METAR locali e copertura per strati.
+- **Metriche coerenti alla quota di volo & UI più pulita**: temperatura, umidità, punto di rugiada e spread `Δ` calcolati alla quota AGL selezionata, rimossi i riferimenti ridondanti di quota dai titoli delle card e badge temperatura da *Autonomia reale*.
+- **Slider Previsioni continuo & Home stabile**: trascinamento fluido e continuo sulla timeline 24h senza blocchi e sfondo meteo bloccato sull'ora corrente durante lo scorrimento delle previsioni odierne in Home.
+
 ## 1.3.0
 
 ### Aggiornamento obbligatorio · Rotta A → B, Vento 360° & Slider Previsioni Live

@@ -12,6 +12,7 @@ export type WeatherModelId =
   | 'icon_eu'
   | 'ecmwf_ifs025'
   | 'meteofrance_seamless'
+  | 'ukmo_seamless'
   | 'gfs_seamless';
 
 export interface ModelConfidence {

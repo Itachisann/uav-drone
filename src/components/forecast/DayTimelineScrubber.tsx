@@ -5,6 +5,7 @@ import Animated, {
   FadeIn,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
 import Svg, {
   Circle,
@@ -22,6 +23,7 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
+  atmosphereAtAltitude,
   computeVerdict,
   convertWind,
   degreesToCompass,
@@ -57,6 +59,7 @@ interface DayTimelineScrubberProps {
   selectedEpochMs: number;
   nowMs: number;
   hapticsEnabled?: boolean;
+  onScrubbingChange?: (isScrubbing: boolean) => void;
   onScrubEpochMs?: (epochMs: number) => void;
   onChangeEpochMs: (epochMs: number) => void;
   onResetToNow?: () => void;
@@ -221,6 +224,7 @@ export function DayTimelineScrubber({
   selectedEpochMs,
   nowMs,
   hapticsEnabled = true,
+  onScrubbingChange,
   onScrubEpochMs,
   onChangeEpochMs,
   onResetToNow,
@@ -359,6 +363,15 @@ export function DayTimelineScrubber({
     gustYsSV.set(svgData.gustYs);
   }, [svgData.windYs, svgData.gustYs, windYsSV, gustYsSV]);
 
+  const nowMsSV = useSharedValue(nowMs);
+  useEffect(() => {
+    nowMsSV.set(nowMs);
+  }, [nowMs, nowMsSV]);
+
+  const handleScrubStart = useCallback(() => {
+    onScrubbingChange?.(true);
+  }, [onScrubbingChange]);
+
   const handleMinuteTick = useCallback(
     (min: number, fireHaptic: boolean, emitLive: boolean) => {
       setLocalMinute(min);
@@ -372,37 +385,66 @@ export function DayTimelineScrubber({
     [dayStartMs, hapticsEnabled, onScrubEpochMs]
   );
 
-  const handleCommitMinute = useCallback(
-    (min: number) => {
+  const handleScrubEnd = useCallback(
+    (min: number, latestNowMs: number) => {
+      onScrubbingChange?.(false);
       setLocalMinute(min);
       const nextMs = dayStartMs + min * 60_000;
-      if (isToday && onResetToNow && Math.abs(nextMs - nowMs) < 90_000) {
+      if (isToday && onResetToNow && Math.abs(nextMs - latestNowMs) < 90_000) {
         onResetToNow();
       } else {
         onChangeEpochMs(nextMs);
       }
     },
-    [dayStartMs, isToday, nowMs, onChangeEpochMs, onResetToNow]
+    [dayStartMs, isToday, onScrubbingChange, onChangeEpochMs, onResetToNow]
   );
 
-  const startProgressSV = useSharedValue(0);
+  useEffect(() => {
+    return () => {
+      onScrubbingChange?.(false);
+    };
+  }, [onScrubbingChange]);
 
-  // Pure UI-thread thumb-only drag: moves at 120fps ONLY when grabbing the thumb
-  const thumbPanGesture = useMemo(() => {
+  const grabOffsetSV = useSharedValue(0);
+  const thumbScaleSV = useSharedValue(1);
+
+  // Stable UI-thread pan gesture attached to the stationary full-width rail:
+  // none of its dependencies change during scrubbing, and vertical drift never cancels it.
+  const sliderPanGesture = useMemo(() => {
     return Gesture.Pan()
       .minDistance(0)
-      .hitSlop(4)
-      .onBegin(() => {
+      .shouldCancelWhenOutside(false)
+      .hitSlop({ top: 14, bottom: 14, left: 10, right: 10 })
+      .onBegin((e) => {
         'worklet';
         isScrubbingSV.set(true);
-        startProgressSV.set(progressSV.get());
+        thumbScaleSV.set(withSpring(1.18, { damping: 16, stiffness: 320 }));
+        scheduleOnRN(handleScrubStart);
+
+        const w = Math.max(1, widthSV.get());
+        const thumbX = progressSV.get() * w;
+        const delta = thumbX - e.x;
+        if (Math.abs(delta) <= 24) {
+          // Grabbed near the thumb: preserve finger offset so it doesn't jump
+          grabOffsetSV.set(delta);
+        } else {
+          // Tapped elsewhere on the rail: jump immediately to finger position and keep dragging
+          grabOffsetSV.set(0);
+          const frac = Math.max(0, Math.min(1, e.x / w));
+          progressSV.set(frac);
+          const min = Math.round(frac * MINUTES_IN_DAY);
+          if (min !== lastMinuteSV.get()) {
+            lastMinuteSV.set(min);
+            scheduleOnRN(handleMinuteTick, min, true, true);
+          }
+        }
       })
       .onUpdate((e) => {
         'worklet';
         const w = Math.max(1, widthSV.get());
         const frac = Math.max(
           0,
-          Math.min(1, startProgressSV.get() + e.translationX / w)
+          Math.min(1, (e.x + grabOffsetSV.get()) / w)
         );
         progressSV.set(frac);
         const min = Math.round(frac * MINUTES_IN_DAY);
@@ -410,30 +452,33 @@ export function DayTimelineScrubber({
         if (min !== prev) {
           const prevQ = Math.floor(prev / 15);
           const nextQ = Math.floor(min / 15);
-          const prevStep = Math.floor(prev / 5);
-          const nextStep = Math.floor(min / 5);
           lastMinuteSV.set(min);
           scheduleOnRN(
             handleMinuteTick,
             min,
             prevQ !== nextQ,
-            prevStep !== nextStep
+            prevQ !== nextQ
           );
         }
       })
       .onFinalize(() => {
         'worklet';
         isScrubbingSV.set(false);
-        scheduleOnRN(handleCommitMinute, lastMinuteSV.get());
+        grabOffsetSV.set(0);
+        thumbScaleSV.set(withSpring(1, { damping: 18, stiffness: 280 }));
+        scheduleOnRN(handleScrubEnd, lastMinuteSV.get(), nowMsSV.get());
       });
   }, [
     isScrubbingSV,
-    startProgressSV,
+    grabOffsetSV,
+    thumbScaleSV,
     widthSV,
     progressSV,
     lastMinuteSV,
+    nowMsSV,
+    handleScrubStart,
     handleMinuteTick,
-    handleCommitMinute,
+    handleScrubEnd,
   ]);
 
   // 120fps UI-thread animated styles
@@ -480,7 +525,10 @@ export function DayTimelineScrubber({
   }));
 
   const sliderThumbStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progressSV.value * widthSV.value - 18 }],
+    transform: [
+      { translateX: progressSV.value * widthSV.value - 18 },
+      { scale: thumbScaleSV.value },
+    ],
   }));
 
   // Live readout computed for localMinute
@@ -514,7 +562,14 @@ export function DayTimelineScrubber({
   const dir = wind?.directionDeg ?? 0;
   const rainPct = Math.round(pt.precipitationProbabilityPct ?? 0);
   const rainMm = pt.precipitationMm ?? 0;
-  const tempDisp = pt.temperatureC != null ? `${Math.round(pt.temperatureC)}°` : '—';
+  const atmoAtAlt = atmosphereAtAltitude(
+    pt.temperatureC,
+    pt.dewPointC,
+    pt.relativeHumidityPct,
+    altitude
+  );
+  const tempDisp =
+    atmoAtAlt.tempAtAltC != null ? `${Math.round(atmoAtAlt.tempAtAltC)}°` : '—';
   const icon = wmoToSymbolAndColor(pt.weatherCode, pt.isDay);
   const status = verdict?.status ?? 'GO';
   const statusColors = STATUS_COLORS[status];
@@ -536,7 +591,7 @@ export function DayTimelineScrubber({
             tintColor={COLORS.secondaryLabel}
           />
           <Text style={styles.sectionTitle}>
-            {formatDayTitle(selectedDate, nowMs)} · {altitude} m · {windUnitLabel(windUnit)}
+            {formatDayTitle(selectedDate, nowMs)} · {windUnitLabel(windUnit)}
           </Text>
         </View>
 
@@ -679,17 +734,20 @@ export function DayTimelineScrubber({
           />
         </View>
 
-        {/* 120fps UI-thread slider rail + thumb-only drag handle */}
-        <View style={styles.sliderWrap}>
-          <View pointerEvents="none" style={styles.sliderRail}>
-            <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
-          </View>
-          <GestureDetector gesture={thumbPanGesture}>
-            <Animated.View style={[styles.sliderThumbHitArea, sliderThumbStyle]}>
+        {/* 120fps UI-thread full-rail continuous slider */}
+        <GestureDetector gesture={sliderPanGesture}>
+          <View collapsable={false} style={styles.sliderWrap}>
+            <View pointerEvents="none" style={styles.sliderRail}>
+              <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
+            </View>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.sliderThumbHitArea, sliderThumbStyle]}
+            >
               <View style={styles.sliderThumb} />
             </Animated.View>
-          </GestureDetector>
-        </View>
+          </View>
+        </GestureDetector>
 
         <View style={styles.ticksRow}>
           <Text style={styles.tickText}>00</Text>

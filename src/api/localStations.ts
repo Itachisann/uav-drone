@@ -206,15 +206,16 @@ export function stationPreferenceScore(obs: LocalStationObservation): number {
 }
 
 /**
- * Fetches nearest reliable real-time local station within 25 km by combining
+ * Fetches up to `maxStations` reliable real-time local stations within 25 km by combining
  * Synoptic Data (if user token is stored) and Italia Meteo Network (zero key),
  * then filtering out stale or anomalous PWS sensors.
  */
-export async function fetchNearestLocalStation(
+export async function fetchNearbyLocalStations(
   point: GeoPoint,
   modelWind10Kmh: number | null,
-  signal?: AbortSignal
-): Promise<LocalStationObservation | null> {
+  signal?: AbortSignal,
+  maxStations = 6
+): Promise<LocalStationObservation[]> {
   const synToken = await getSynopticToken();
 
   const tasks: Promise<LocalStationObservation[]>[] = [
@@ -239,7 +240,19 @@ export async function fetchNearestLocalStation(
     })
   );
 
-  if (reliable.length === 0) return null;
+  if (reliable.length === 0) return [];
   reliable.sort((a, b) => stationPreferenceScore(a) - stationPreferenceScore(b));
-  return reliable[0];
+  return reliable.slice(0, maxStations);
+}
+
+/**
+ * Fetches nearest reliable real-time local station within 25 km.
+ */
+export async function fetchNearestLocalStation(
+  point: GeoPoint,
+  modelWind10Kmh: number | null,
+  signal?: AbortSignal
+): Promise<LocalStationObservation | null> {
+  const list = await fetchNearbyLocalStations(point, modelWind10Kmh, signal, 1);
+  return list[0] ?? null;
 }

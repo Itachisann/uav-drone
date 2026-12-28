@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
@@ -18,7 +18,12 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from '@react-navigation/native';
 import type { DailySun } from '@/domain';
+import {
+  getWeatherSkyMetalView,
+  supportsWeatherCardEdge,
+} from '../../../modules/wind-metal';
 
 type SkyKind = 'clear' | 'partlyCloudy' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
 
@@ -326,8 +331,112 @@ function LightningFlash() {
 interface WeatherSkyBackgroundProps {
   weatherCode: number | null;
   isDay: boolean;
+  precipitationMm?: number | null;
+  windSpeedKmh?: number | null;
+  windGustKmh?: number | null;
+  windDirectionDeg?: number | null;
   epochMs?: number;
   sun?: DailySun | null;
+}
+
+/**
+ * Converts meteorological wind (speed, gusts, direction FROM in degrees) into
+ * normalized lateral screen push `windX` [-1..1] and `gustFactor` [0..1].
+ * Meteorological 90° (East) blows left (-x); 270° (West) blows right (+x).
+ */
+function computeWindVector(
+  speedKmh?: number | null,
+  gustKmh?: number | null,
+  directionDeg?: number | null
+): { windX: number; gustFactor: number } {
+  const speed = speedKmh != null && Number.isFinite(speedKmh) ? Math.max(0, speedKmh) : 0;
+  const gust =
+    gustKmh != null && Number.isFinite(gustKmh) ? Math.max(speed, gustKmh) : speed;
+  const strength = Math.min(1, (speed * 0.65 + gust * 0.35) / 52);
+  const gustFactor = Math.max(0, Math.min(1, (gust - speed) / 28));
+
+  if (strength < 0.02) {
+    return { windX: 0, gustFactor: 0 };
+  }
+
+  let lateral = -0.35; // gentle default right-to-left breeze if direction missing
+  if (directionDeg != null && Number.isFinite(directionDeg)) {
+    const rad = (directionDeg * Math.PI) / 180;
+    lateral = -Math.sin(rad);
+    if (Math.abs(lateral) < 0.18 && strength > 0.15) {
+      lateral = Math.cos(rad) >= 0 ? -0.18 : 0.18;
+    }
+  }
+
+  return {
+    windX: Math.max(-1, Math.min(1, lateral * strength)),
+    gustFactor,
+  };
+}
+
+/**
+ * Maps real precipitation rate (mm/h) and WMO code to a normalized [0.06 .. 1.0]
+ * intensity factor driving particle density, velocity, scale, and droplet rate.
+ */
+function computePrecipIntensity(
+  kind: SkyKind,
+  weatherCode: number | null,
+  precipitationMm?: number | null
+): number {
+  if (kind !== 'rain' && kind !== 'snow' && kind !== 'storm') return 0.5;
+
+  // WMO baseline fallback when mm/h is unavailable or 0 during active precip code
+  let wmoBase = 0.45;
+  switch (weatherCode) {
+    case 51: // light drizzle
+    case 56: // light freezing drizzle
+      wmoBase = 0.12;
+      break;
+    case 61: // slight rain
+    case 66: // light freezing rain
+    case 71: // slight snow
+    case 77: // snow grains
+    case 80: // slight rain showers
+    case 85: // slight snow showers
+      wmoBase = 0.20;
+      break;
+    case 53: // moderate drizzle
+    case 63: // moderate rain
+    case 73: // moderate snow
+    case 81: // moderate rain showers
+      wmoBase = 0.54;
+      break;
+    case 55: // dense drizzle
+    case 57: // dense freezing drizzle
+    case 65: // heavy rain
+    case 67: // heavy freezing rain
+    case 75: // heavy snow
+    case 82: // violent rain showers
+    case 86: // heavy snow showers
+      wmoBase = 0.88;
+      break;
+    case 95: // thunderstorm
+      wmoBase = 0.82;
+      break;
+    case 96: // thunderstorm w/ slight hail
+    case 99: // thunderstorm w/ heavy hail
+      wmoBase = 1.0;
+      break;
+  }
+
+  if (precipitationMm != null && Number.isFinite(precipitationMm) && precipitationMm > 0) {
+    if (kind === 'snow') {
+      // Snow water equivalent: 0.1 mm/h = very light flurries, 1.5 = moderate, 4.0+ = heavy
+      const norm = Math.min(1, Math.pow(precipitationMm / 4.0, 0.66));
+      return Math.max(0.06, Math.min(1, 0.06 + 0.94 * norm));
+    }
+    // Rain / storm: 0.1 mm/h = sparse drizzle, 2.0 = moderate, 9.0+ = torrential downpour
+    const norm = Math.min(1, Math.pow(precipitationMm / 9.0, 0.66));
+    const stormFloor = kind === 'storm' ? 0.52 : 0.06;
+    return Math.max(stormFloor, Math.min(1, 0.06 + 0.94 * norm));
+  }
+
+  return wmoBase;
 }
 
 function computeSolarBlend(
@@ -362,7 +471,135 @@ function computeSolarBlend(
   return { dayAmount, twilightAmount };
 }
 
-export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
+const SYNODIC_MONTH_MS = 29.530588853 * 86_400_000;
+const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+
+/**
+ * Returns astronomical lunar phase in [0, 1):
+ * 0.0 = New Moon, 0.25 = First Quarter, 0.50 = Full Moon, 0.75 = Last Quarter.
+ */
+function computeMoonPhase(epochMs?: number): number {
+  const ms = epochMs != null && Number.isFinite(epochMs) ? epochMs : Date.now();
+  const cycles = (ms - REF_NEW_MOON_MS) / SYNODIC_MONTH_MS;
+  return ((cycles % 1) + 1) % 1;
+}
+
+const NativeWeatherSkyMetal = getWeatherSkyMetalView();
+const HAS_NATIVE_CARD_EDGE = supportsWeatherCardEdge();
+
+export interface WeatherVisualState {
+  kind: SkyKind;
+  intensity: number;
+  windX: number;
+  gustFactor: number;
+  paused: boolean;
+}
+
+const WeatherVisualContext = createContext<WeatherVisualState | null>(null);
+
+export function useWeatherVisual(): WeatherVisualState | null {
+  return useContext(WeatherVisualContext);
+}
+
+export const WeatherVisualProvider = React.memo(function WeatherVisualProvider({
+  weatherCode,
+  precipitationMm,
+  windSpeedKmh,
+  windGustKmh,
+  windDirectionDeg,
+  children,
+}: {
+  weatherCode: number | null;
+  precipitationMm?: number | null;
+  windSpeedKmh?: number | null;
+  windGustKmh?: number | null;
+  windDirectionDeg?: number | null;
+  children: React.ReactNode;
+}) {
+  const isFocused = useIsFocused();
+  const value = useMemo<WeatherVisualState>(() => {
+    const kind = classifyWmo(weatherCode);
+    const intensity = computePrecipIntensity(kind, weatherCode, precipitationMm);
+    const { windX, gustFactor } = computeWindVector(windSpeedKmh, windGustKmh, windDirectionDeg);
+    return { kind, intensity, windX, gustFactor, paused: !isFocused };
+  }, [weatherCode, precipitationMm, windSpeedKmh, windGustKmh, windDirectionDeg, isFocused]);
+
+  return (
+    <WeatherVisualContext.Provider value={value}>
+      {children}
+    </WeatherVisualContext.Provider>
+  );
+});
+
+export const WeatherSkyBackground = React.memo(function WeatherSkyBackground(
+  props: WeatherSkyBackgroundProps
+) {
+  const isFocused = useIsFocused();
+  if (NativeWeatherSkyMetal) {
+    const kind = classifyWmo(props.weatherCode);
+    const { dayAmount, twilightAmount } = computeSolarBlend(
+      props.isDay,
+      props.epochMs,
+      props.sun
+    );
+    const moonPhase = computeMoonPhase(props.epochMs);
+    const intensity = computePrecipIntensity(kind, props.weatherCode, props.precipitationMm);
+    const { windX, gustFactor } = computeWindVector(
+      props.windSpeedKmh,
+      props.windGustKmh,
+      props.windDirectionDeg
+    );
+    return (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <NativeWeatherSkyMetal
+          style={StyleSheet.absoluteFill}
+          kind={kind}
+          dayAmount={dayAmount}
+          twilightAmount={twilightAmount}
+          moonPhase={moonPhase}
+          intensity={intensity}
+          windX={windX}
+          gustFactor={gustFactor}
+          paused={!isFocused}
+        />
+      </View>
+    );
+  }
+  return <WeatherSkyBackgroundFallback {...props} />;
+});
+
+/**
+ * Native CoreAnimation card-edge weather overlay (pointerEvents="none", 60fps synchronized).
+ * Renders coalescing rain drops, organic Bezier border menisci, sliding drops & cascade drips
+ * (rain/storm) or soft snow accumulation & clumps (snow) on GlassCard & StatusHero borders.
+ */
+export const WeatherCardEdge = React.memo(function WeatherCardEdge({
+  kind,
+  intensity,
+  windX,
+  gustFactor,
+  paused,
+}: WeatherVisualState) {
+  if (!NativeWeatherSkyMetal || !HAS_NATIVE_CARD_EDGE) return null;
+  if (kind !== 'rain' && kind !== 'storm' && kind !== 'snow') return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.cardEdgeOverlay]} pointerEvents="none">
+      <NativeWeatherSkyMetal
+        style={StyleSheet.absoluteFill}
+        kind={kind}
+        dayAmount={0}
+        twilightAmount={0}
+        intensity={intensity}
+        windX={windX}
+        gustFactor={gustFactor}
+        cardEdge
+        paused={paused}
+      />
+    </View>
+  );
+});
+
+const WeatherSkyBackgroundFallback = React.memo(function WeatherSkyBackgroundFallback({
   weatherCode,
   isDay,
   epochMs,
@@ -505,12 +742,12 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
                 <Stop
                   offset="0"
                   stopColor={isDay ? '#FFF4C2' : '#DCE8FF'}
-                  stopOpacity={isDay ? '0.45' : '0.22'}
+                  stopOpacity={isDay ? '0.45' : '0.24'}
                 />
                 <Stop
                   offset="0.45"
                   stopColor={isDay ? '#FFE08A' : '#8EB2E6'}
-                  stopOpacity={isDay ? '0.18' : '0.08'}
+                  stopOpacity={isDay ? '0.18' : '0.09'}
                 />
                 <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
               </RadialGradient>
@@ -518,6 +755,50 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
             <Circle cx={160} cy={160} r={160} fill="url(#celestial-halo)" />
           </Svg>
         </View>
+      )}
+
+      {stars.length > 0 && (
+        <Animated.View style={[StyleSheet.absoluteFill, starsLayerStyle]}>
+          {stars.map((s) => (
+            <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
+          ))}
+        </Animated.View>
+      )}
+
+      {/* Night Moon disc with maria & atmospheric glow */}
+      {(kind === 'clear' || kind === 'partlyCloudy' || kind === 'cloudy') && (
+        <Animated.View
+          style={[
+            styles.moonWrap,
+            {
+              opacity:
+                kind === 'clear' ? 0.96 : kind === 'partlyCloudy' ? 0.72 : 0.28,
+            },
+            starsLayerStyle,
+          ]}
+        >
+          <Svg width={132} height={132}>
+            <Defs>
+              <RadialGradient id="moon-corona" cx="50%" cy="50%" r="50%">
+                <Stop offset="0" stopColor="#D8E8FF" stopOpacity="0.42" />
+                <Stop offset="0.48" stopColor="#9EC0F0" stopOpacity="0.16" />
+                <Stop offset="1" stopColor="#9EC0F0" stopOpacity="0" />
+              </RadialGradient>
+              <RadialGradient id="moon-disc" cx="38%" cy="34%" r="68%">
+                <Stop offset="0" stopColor="#FBFAF4" stopOpacity="1" />
+                <Stop offset="0.65" stopColor="#E1E6EE" stopOpacity="1" />
+                <Stop offset="1" stopColor="#AEB9C9" stopOpacity="1" />
+              </RadialGradient>
+            </Defs>
+            <Circle cx={66} cy={66} r={66} fill="url(#moon-corona)" />
+            <Circle cx={66} cy={66} r={30} fill="url(#moon-disc)" />
+            <Circle cx={58} cy={58} r={7.5} fill="rgba(104, 116, 134, 0.28)" />
+            <Circle cx={74} cy={61} r={6.0} fill="rgba(96, 108, 126, 0.26)" />
+            <Circle cx={71} cy={72} r={8.0} fill="rgba(92, 104, 122, 0.24)" />
+            <Circle cx={55} cy={71} r={4.5} fill="rgba(108, 120, 138, 0.22)" />
+            <Circle cx={64} cy={80} r={3.2} fill="rgba(120, 132, 148, 0.20)" />
+          </Svg>
+        </Animated.View>
       )}
 
       {showClouds && (
@@ -543,14 +824,6 @@ export const WeatherSkyBackground = React.memo(function WeatherSkyBackground({
             screenW={screenW}
           />
         </>
-      )}
-
-      {stars.length > 0 && (
-        <Animated.View style={[StyleSheet.absoluteFill, starsLayerStyle]}>
-          {stars.map((s) => (
-            <TwinklingStar key={s.id} x={s.x} y={s.y} size={s.size} delay={s.delay} />
-          ))}
-        </Animated.View>
       )}
 
       {rainStreaks.map((spec) => (
@@ -580,6 +853,11 @@ const styles = StyleSheet.create({
     top: -110,
     right: -90,
   },
+  moonWrap: {
+    position: 'absolute',
+    top: 42,
+    right: 12,
+  },
   splashRing: {
     position: 'absolute',
     width: 10,
@@ -594,5 +872,8 @@ const styles = StyleSheet.create({
   },
   flash: {
     backgroundColor: '#E8F2FF',
+  },
+  cardEdgeOverlay: {
+    overflow: 'visible',
   },
 });

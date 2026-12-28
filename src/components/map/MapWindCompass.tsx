@@ -19,6 +19,7 @@ interface MapWindCompassProps {
   windFromDeg: number | null;
   windColor?: string;
   northUp?: boolean;
+  isCalm?: boolean;
   onPress?: () => void;
 }
 
@@ -37,6 +38,7 @@ export const MapWindCompass = React.memo(function MapWindCompass({
   windFromDeg,
   windColor = '#64D2FF',
   northUp = false,
+  isCalm = false,
   onPress,
 }: MapWindCompassProps) {
   const { unwrappedHeadingSV } = useDeviceHeading();
@@ -47,8 +49,11 @@ export const MapWindCompass = React.memo(function MapWindCompass({
     ],
   }));
 
-  const compassLabel =
-    windFromDeg != null ? degreesToCompass(windFromDeg) : '—';
+  const compassLabel = isCalm
+    ? 'CALMO'
+    : windFromDeg != null
+      ? degreesToCompass(windFromDeg)
+      : '—';
 
   const content = (
     <Pressable onPress={onPress} style={styles.pressable}>
@@ -142,7 +147,7 @@ export const MapWindCompass = React.memo(function MapWindCompass({
             O
           </SvgText>
 
-          {windFromDeg != null && (
+          {windFromDeg != null && !isCalm && (
             <G rotation={windFromDeg} origin={`${HALF}, ${HALF}`}>
               <Line
                 x1={HALF}
@@ -171,7 +176,12 @@ export const MapWindCompass = React.memo(function MapWindCompass({
       </Animated.View>
 
       <View pointerEvents="none" style={styles.centerHub}>
-        <Text style={styles.hubText}>{compassLabel}</Text>
+        <Text
+          style={[styles.hubText, isCalm && { fontSize: 7 }]}
+          numberOfLines={1}
+        >
+          {compassLabel}
+        </Text>
       </View>
     </Pressable>
   );

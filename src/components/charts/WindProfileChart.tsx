@@ -40,6 +40,32 @@ const SMOOTH_LAYOUT = LinearTransition.duration(220).easing(
   Easing.out(Easing.cubic)
 );
 
+function interpolateRedToPurpleKmh(
+  speedKmh: number,
+  purpleStartKmh: number,
+  purpleFullKmh: number,
+  purpleDeepKmh: number
+): string {
+  const stops: readonly { spd: number; rgb: readonly [number, number, number] }[] = [
+    { spd: purpleStartKmh, rgb: [255, 69, 58] }, // #FF453A red
+    { spd: purpleFullKmh, rgb: [191, 90, 242] }, // #BF5AF2 vivid purple
+    { spd: purpleDeepKmh, rgb: [157, 78, 221] }, // #9D4EDD deep violet
+  ];
+  const clamped = Math.max(purpleStartKmh, Math.min(purpleDeepKmh, speedKmh));
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (clamped <= b.spd) {
+      const t = (clamped - a.spd) / Math.max(0.0001, b.spd - a.spd);
+      const r = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * t);
+      const g = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * t);
+      const bl = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * t);
+      return `rgb(${r},${g},${bl})`;
+    }
+  }
+  return '#9D4EDD';
+}
+
 /**
  * Clean aviation-style vertical wind profile card:
  * - Frosted pill legend for yellow (wind) & red (gust) limits
@@ -186,6 +212,10 @@ export const WindProfileChart = React.memo(function WindProfileChart({
             const speedPct = Math.min(100, Math.max(5, (band.speedKmh / maxRef) * 100));
             const gustPct = Math.min(100, Math.max(speedPct, (band.gustKmh / maxRef) * 100));
 
+            const purpleStartKmh = Math.max(48, limits.maxWindKmh * 1.4);
+            const purpleFullKmh = Math.max(65, limits.maxWindKmh * 1.9);
+            const purpleDeepKmh = Math.max(85, limits.maxWindKmh * 2.4);
+
             const isNoGo =
               band.gustKmh >= limits.maxGustKmh || band.speedKmh >= limits.maxWindKmh;
             const isCaution =
@@ -193,17 +223,46 @@ export const WindProfileChart = React.memo(function WindProfileChart({
               (band.gustKmh >= limits.maxGustKmh * limits.cautionRatio ||
                 band.speedKmh >= limits.maxWindKmh * limits.cautionRatio);
 
-            const gradientColors: readonly [string, string] = isNoGo
-              ? ['#FF6961', STATUS_COLORS.NO_GO.solid]
-              : isCaution
-                ? ['#FFD60A', STATUS_COLORS.CAUTION.solid]
-                : ['#64D2FF', STATUS_COLORS.GO.solid];
+            // Mean bar starts fading red -> purple only when mean wind exceeds purpleStartKmh (~48-50+ km/h)
+            const hasPurpleFade = band.speedKmh > purpleStartKmh;
+            const tipPurple = hasPurpleFade
+              ? interpolateRedToPurpleKmh(
+                  band.speedKmh,
+                  purpleStartKmh,
+                  purpleFullKmh,
+                  purpleDeepKmh
+                )
+              : STATUS_COLORS.NO_GO.solid;
+            const redStop = Math.min(
+              0.92,
+              Math.max(0.22, purpleStartKmh / Math.max(band.speedKmh, purpleStartKmh))
+            );
 
-            const accentColor = isNoGo
-              ? STATUS_COLORS.NO_GO.solid
-              : isCaution
-                ? STATUS_COLORS.CAUTION.solid
-                : STATUS_COLORS.GO.solid;
+            const gradientColors: readonly [string, string, ...string[]] = hasPurpleFade
+              ? ['#FF6961', '#FF453A', tipPurple]
+              : isNoGo
+                ? ['#FF6961', STATUS_COLORS.NO_GO.solid]
+                : isCaution
+                  ? ['#FFD60A', STATUS_COLORS.CAUTION.solid]
+                  : ['#64D2FF', STATUS_COLORS.GO.solid];
+
+            const gradientLocations: readonly [number, number, ...number[]] | undefined =
+              hasPurpleFade ? [0, redStop, 1] : undefined;
+
+            const gustPurpleStart = Math.max(60, limits.maxGustKmh * 1.45);
+            const accentColor =
+              band.gustKmh > gustPurpleStart
+                ? interpolateRedToPurpleKmh(
+                    band.gustKmh,
+                    gustPurpleStart,
+                    Math.max(80, limits.maxGustKmh * 1.95),
+                    Math.max(105, limits.maxGustKmh * 2.45)
+                  )
+                : isNoGo
+                  ? STATUS_COLORS.NO_GO.solid
+                  : isCaution
+                    ? STATUS_COLORS.CAUTION.solid
+                    : STATUS_COLORS.GO.solid;
 
             const dir = band.directionDeg ?? 0;
             const isNative = band.isNativeLevel;
@@ -250,6 +309,7 @@ export const WindProfileChart = React.memo(function WindProfileChart({
                       />
                       <LinearGradient
                         colors={gradientColors}
+                        locations={gradientLocations}
                         start={{ x: 0, y: 0.5 }}
                         end={{ x: 1, y: 0.5 }}
                         style={[styles.meanBar, { width: `${speedPct}%` }]}

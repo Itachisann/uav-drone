@@ -14,6 +14,10 @@ import {
   type LiquidGlassViewProps,
 } from '@callstack/liquid-glass';
 import { COLORS, RADIUS, SPACING } from '@/theme';
+import {
+  useWeatherVisual,
+  WeatherCardEdge,
+} from '@/components/ui/WeatherSkyBackground';
 
 interface GlassCardProps {
   children: React.ReactNode;
@@ -37,40 +41,66 @@ export function GlassCard({
   tintColor = 'rgba(16, 26, 44, 0.36)',
 }: GlassCardProps) {
   const scheme = useColorScheme();
+  const weather = useWeatherVisual();
+  const hasEdgePrecip =
+    weather != null &&
+    (weather.kind === 'rain' || weather.kind === 'storm' || weather.kind === 'snow');
 
+  let card: React.ReactNode;
   if (Platform.OS === 'ios' && isLiquidGlassSupported) {
-    return (
+    card = (
       <LiquidGlassView
         effect={effect}
         interactive={interactive}
         tintColor={tintColor}
-        style={[styles.base, styles.glassBorder, style]}
+        style={[styles.base, styles.glassBorder, !weather && style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
       </LiquidGlassView>
     );
-  }
-
-  if (Platform.OS === 'ios') {
-    return (
+  } else if (Platform.OS === 'ios') {
+    card = (
       <BlurView
         intensity={42}
         tint={scheme === 'dark' ? 'systemThinMaterialDark' : 'systemThinMaterialDark'}
-        style={[styles.base, styles.blurFallback, style]}
+        style={[styles.base, styles.blurFallback, !weather && style]}
       >
         <View style={[styles.content, contentStyle]}>{children}</View>
       </BlurView>
     );
+  } else {
+    card = (
+      <View style={[styles.base, styles.solidFallback, !weather && style]}>
+        <View style={[styles.content, contentStyle]}>{children}</View>
+      </View>
+    );
+  }
+
+  if (!weather) {
+    return card;
   }
 
   return (
-    <View style={[styles.base, styles.solidFallback, style]}>
-      <View style={[styles.content, contentStyle]}>{children}</View>
+    <View style={[styles.edgeWrap, style]}>
+      {card}
+      {hasEdgePrecip && (
+        <WeatherCardEdge
+          kind={weather.kind}
+          intensity={weather.intensity}
+          windX={weather.windX}
+          gustFactor={weather.gustFactor}
+          paused={weather.paused}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  edgeWrap: {
+    width: '100%',
+    overflow: 'visible',
+  },
   base: {
     width: '100%',
     borderRadius: RADIUS.lg,

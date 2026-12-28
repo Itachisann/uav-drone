@@ -37,6 +37,7 @@ export interface MapLayerPrefs {
   sun: boolean;
   radar: boolean;
   hybrid: boolean;
+  topo: boolean;
   compassNorthUp: boolean;
 }
 
@@ -47,6 +48,7 @@ export const DEFAULT_MAP_LAYERS: MapLayerPrefs = {
   sun: true,
   radar: false,
   hybrid: false,
+  topo: false,
   compassNorthUp: false,
 };
 

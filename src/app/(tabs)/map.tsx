@@ -96,44 +96,113 @@ function DraggableGlassSheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  const dragY = useSharedValue(0);
+  const [mounted, setMounted] = useState(visible);
+  const dragY = useSharedValue(460);
+  const backdropOpacitySV = useSharedValue(0);
+  const dismissingSV = useSharedValue(false);
+
+  const finishClose = useCallback(() => {
+    setMounted(false);
+    onClose();
+  }, [onClose]);
+
+  const animateClose = useCallback(() => {
+    if (dismissingSV.get()) return;
+    dismissingSV.set(true);
+    backdropOpacitySV.set(
+      withTiming(0, { duration: 170, easing: Easing.out(Easing.quad) })
+    );
+    dragY.set(
+      withTiming(460, { duration: 170, easing: Easing.out(Easing.cubic) }, (finished) => {
+        if (finished) {
+          scheduleOnRN(finishClose);
+        }
+      })
+    );
+  }, [backdropOpacitySV, dismissingSV, dragY, finishClose]);
+
+  if (visible && !mounted) {
+    setMounted(true);
+  }
 
   useEffect(() => {
     if (visible) {
-      dragY.set(0);
+      dismissingSV.set(false);
+      dragY.set(460);
+      backdropOpacitySV.set(0);
+      backdropOpacitySV.set(
+        withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) })
+      );
+      dragY.set(
+        withSpring(0, { damping: 26, stiffness: 300, mass: 0.85 })
+      );
+    } else if (mounted && !dismissingSV.get()) {
+      dismissingSV.set(true);
+      backdropOpacitySV.set(
+        withTiming(0, { duration: 170, easing: Easing.out(Easing.quad) })
+      );
+      dragY.set(
+        withTiming(460, { duration: 170, easing: Easing.out(Easing.cubic) }, (finished) => {
+          if (finished) {
+            scheduleOnRN(setMounted, false);
+          }
+        })
+      );
     }
-  }, [visible, dragY]);
+  }, [visible, mounted, dragY, backdropOpacitySV, dismissingSV]);
 
   const dismissPan = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetY([6, 1000])
+        .activeOffsetY([-6, 6])
         .failOffsetX([-24, 24])
         .onUpdate((e) => {
           'worklet';
+          if (dismissingSV.get()) return;
           if (e.translationY >= 0) {
             dragY.set(e.translationY);
+            backdropOpacitySV.set(Math.max(0, 1 - e.translationY / 360));
           } else {
             dragY.set(e.translationY * 0.14);
+            backdropOpacitySV.set(1);
           }
         })
         .onEnd((e) => {
           'worklet';
-          if (e.translationY > 70 || e.velocityY > 480) {
-            dragY.set(withTiming(460, { duration: 170 }));
-            scheduleOnRN(onClose);
+          if (e.translationY > 65 || e.velocityY > 450) {
+            dismissingSV.set(true);
+            backdropOpacitySV.set(
+              withTiming(0, { duration: 160, easing: Easing.out(Easing.quad) })
+            );
+            dragY.set(
+              withTiming(
+                460,
+                { duration: 160, easing: Easing.out(Easing.cubic) },
+                (finished) => {
+                  if (finished) {
+                    scheduleOnRN(finishClose);
+                  }
+                }
+              )
+            );
           } else {
+            backdropOpacitySV.set(withTiming(1, { duration: 180 }));
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         })
         .onFinalize(() => {
           'worklet';
-          if (dragY.get() < 70) {
+          if (!dismissingSV.get()) {
+            backdropOpacitySV.set(withTiming(1, { duration: 180 }));
             dragY.set(withSpring(0, { damping: 24, stiffness: 280 }));
           }
         }),
-    [dragY, onClose]
+    [dragY, backdropOpacitySV, dismissingSV, finishClose]
   );
+
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacitySV.get(),
+  }));
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: dragY.get() }],
@@ -151,13 +220,17 @@ function DraggableGlassSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      animationType="none"
+      onRequestClose={animateClose}
     >
       <GestureHandlerRootView style={styles.layersModalOverlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.layersModalScrim, backdropStyle]}
+        />
+        <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} />
         <GestureDetector gesture={dismissPan}>
           <Animated.View style={[styles.layersSheetWrap, sheetStyle]}>
             {isLiquidGlassSupported ? (
@@ -225,7 +298,8 @@ export default function MapScreen() {
     forecast,
     currentHour,
     localStation,
-    metar,
+    nearbyLocalStations,
+    nearbyMetars,
     limits,
   } = useFlightDashboard(altitude, selectedWindEpochMs);
 
@@ -238,6 +312,7 @@ export default function MapScreen() {
   const sunOverlayEnabled = mapLayers.sun;
   const radarEnabled = mapLayers.radar;
   const hybridMap = mapLayers.hybrid;
+  const topoMap = mapLayers.topo;
   const compassNorthUp = mapLayers.compassNorthUp;
 
   const setRfEnabled = (v: boolean | ((p: boolean) => boolean)) =>
@@ -252,6 +327,8 @@ export default function MapScreen() {
     setMapLayer('radar', v);
   const setHybridMap = (v: boolean | ((p: boolean) => boolean)) =>
     setMapLayer('hybrid', v);
+  const setTopoMap = (v: boolean | ((p: boolean) => boolean)) =>
+    setMapLayer('topo', v);
   const setCompassNorthUp = (v: boolean | ((p: boolean) => boolean)) =>
     setMapLayer('compassNorthUp', v);
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
@@ -411,7 +488,10 @@ export default function MapScreen() {
 
   const windGestureOpacitySV = useSharedValue(1);
   const windMasterPhaseSV = useSharedValue(0);
+  const [windRestartToken, setWindRestartToken] = useState(0);
   const isMapMovingRef = useRef(false);
+  const mapRegionRef = useRef<Region>(mapRegion);
+  const lastSettledDeltaRef = useRef(mapRegion.latitudeDelta);
   const gestureRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncWindProjectionRef = useRef<(shouldRestart?: boolean) => void>(() => {});
 
@@ -440,7 +520,7 @@ export default function MapScreen() {
       if (!windVectorsEnabled) return;
       if (!isMapMovingRef.current) {
         isMapMovingRef.current = true;
-        // Stop all 92 SVG redraws immediately and pre-reset phase to 0 for synchronized launch
+        // Stop SVG redraws immediately and pre-reset phase to 0 for synchronized launch
         cancelAnimation(windMasterPhaseSV);
         windMasterPhaseSV.set(0);
         windGestureOpacitySV.set(
@@ -452,6 +532,7 @@ export default function MapScreen() {
       }
       gestureRestoreTimerRef.current = setTimeout(() => {
         isMapMovingRef.current = false;
+        lastSettledDeltaRef.current = mapRegionRef.current.latitudeDelta;
         syncWindProjectionRef.current(true);
       }, restoreAfterMs);
     },
@@ -706,7 +787,45 @@ export default function MapScreen() {
   // Full green RF circle radius (m) so the wind field covers the ENTIRE flight range
   const windCircleRadiusM = rfCoverage?.maxRangeM ?? droneRfSpec.maxRangeM;
 
-  // 9-sector spatial wind field (Center + 8 perimeter points) across the whole green circle
+  // All nearby live anemometers & METARs to assimilate directly into the 2D wind field
+  const liveStationsWindInput = useMemo(() => {
+    const out: {
+      latitude: number;
+      longitude: number;
+      speedKmh: number;
+      gustKmh?: number | null;
+      directionDeg?: number | null;
+      label?: string;
+    }[] = [];
+
+    for (const st of nearbyLocalStations) {
+      if (st.latitude == null || st.longitude == null || st.windKmh == null) continue;
+      out.push({
+        latitude: st.latitude,
+        longitude: st.longitude,
+        speedKmh: st.windKmh,
+        gustKmh: st.gustKmh,
+        directionDeg: st.windDirDeg,
+        label: st.name,
+      });
+    }
+
+    for (const m of nearbyMetars) {
+      if (m.distanceKm > 25 || m.windKt == null) continue;
+      out.push({
+        latitude: m.station.latitude,
+        longitude: m.station.longitude,
+        speedKmh: m.windKt * 1.852,
+        gustKmh: m.gustKt != null ? m.gustKt * 1.852 : null,
+        directionDeg: typeof m.windDirDeg === 'number' ? m.windDirDeg : null,
+        label: `METAR ${m.station.icao}`,
+      });
+    }
+
+    return out;
+  }, [nearbyLocalStations, nearbyMetars]);
+
+  // 9-sector + multi-station spatial wind field across the whole green circle
   const { data: spatialWind } = useSpatialWindField(
     activeLocation,
     windCircleRadiusM,
@@ -714,7 +833,8 @@ export default function MapScreen() {
     currentHour?.wind[10],
     wind,
     windVectorsEnabled,
-    windOffsetMin
+    windOffsetMin,
+    liveStationsWindInput
   );
 
   // Clear rain status for the radar tile (avoids misleading clock-only display when dry)
@@ -784,7 +904,6 @@ export default function MapScreen() {
   } | null>(null);
 
   const windDiameterPxSV = useSharedValue(280);
-  const mapRegionRef = useRef<Region>(mapRegion);
 
   // Conformal Web Mercator diameter fallback before native pointForCoordinate resolves
   const projectWindDiameterPx = useCallback(
@@ -830,14 +949,19 @@ export default function MapScreen() {
             const diameterPx = radiusPx * 2;
             // Snap scale while faded out (zero jump / zero flash)
             windDiameterPxSV.set(diameterPx);
-            setNativeWindScreen({
-              centerX: centerPt.x,
-              centerY: centerPt.y,
-              diameterPx,
-            });
+            setNativeWindScreen((prev) =>
+              prev && Math.abs(prev.diameterPx - diameterPx) < 2
+                ? prev
+                : {
+                    centerX: centerPt.x,
+                    centerY: centerPt.y,
+                    diameterPx,
+                  }
+            );
             if (!isMapMovingRef.current) {
               if (shouldRestart) {
                 startWindClock();
+                setWindRestartToken((n) => n + 1);
               }
               windGestureOpacitySV.set(
                 withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) })
@@ -849,6 +973,7 @@ export default function MapScreen() {
           if (!isMapMovingRef.current) {
             if (shouldRestart) {
               startWindClock();
+              setWindRestartToken((n) => n + 1);
             }
             windGestureOpacitySV.set(withTiming(1, { duration: 200 }));
           }
@@ -868,11 +993,17 @@ export default function MapScreen() {
     syncWindProjectionRef.current = syncWindProjection;
   }, [syncWindProjection]);
 
-  // Fade out wind trails during any pan / zoom gesture, then restart from 0 when stationary
+  // Keep wind trails flowing during pure pan; fade out & restart from 0 only on zoom / unzoom
   const handleMapRegionChange = useCallback(
     (reg: Region) => {
       mapRegionRef.current = reg;
-      beginWindCameraTransition(450);
+      const baseDelta = lastSettledDeltaRef.current;
+      const isZoomChange =
+        baseDelta > 0 &&
+        Math.abs(reg.latitudeDelta - baseDelta) / baseDelta > 0.015;
+      if (isZoomChange) {
+        beginWindCameraTransition(450);
+      }
     },
     [beginWindCameraTransition]
   );
@@ -883,10 +1014,19 @@ export default function MapScreen() {
         clearTimeout(gestureRestoreTimerRef.current);
         gestureRestoreTimerRef.current = null;
       }
+      const wasZoomingOrRecentering = isMapMovingRef.current;
+      const prevDelta = lastSettledDeltaRef.current;
+      const isZoomChanged =
+        prevDelta > 0 &&
+        Math.abs(reg.latitudeDelta - prevDelta) / prevDelta > 0.015;
       isMapMovingRef.current = false;
+      lastSettledDeltaRef.current = reg.latitudeDelta;
       mapRegionRef.current = reg;
-      setMapRegion(reg);
-      syncWindProjection(true);
+      // On pure pan without zoom change, skip full MapScreen re-renders & native bridge calls
+      if (wasZoomingOrRecentering || isZoomChanged) {
+        setMapRegion(reg);
+        syncWindProjection(wasZoomingOrRecentering);
+      }
     },
     [syncWindProjection]
   );
@@ -936,35 +1076,56 @@ export default function MapScreen() {
     );
   }, [rthEnabled, wind, spec, limits.maxHorizontalSpeedKmh, activeLocation]);
 
-  // Nearest live anemometer pin (localStation preferred, fallback to nearby METAR)
-  const liveStationPin = useMemo(() => {
-    if (
-      localStation &&
-      localStation.latitude != null &&
-      localStation.longitude != null
-    ) {
-      return {
-        latitude: localStation.latitude,
-        longitude: localStation.longitude,
-        title: `Anemometro · ${localStation.name}`,
-        description: `${localStation.distanceKm} km · Vento ${formatWind(localStation.windKmh, windUnit)}${
-          localStation.gustKmh != null
-            ? ` / Raff. ${formatWind(localStation.gustKmh, windUnit)}`
-            : ''
+  // Show only influential anemometer & METAR pins near/inside the flight circle
+  // (matches the 1.35x radiusM assimilation range of useSpatialWindField, min 3 km)
+  const liveStationPins = useMemo(() => {
+    const maxInfluentialKm = Math.max(windCircleRadiusM * 1.35, 3000) / 1000;
+    const pins: {
+      id: string;
+      latitude: number;
+      longitude: number;
+      title: string;
+      description: string;
+    }[] = [];
+
+    const isTooClose = (lat: number, lon: number) =>
+      pins.some(
+        (p) => Math.abs(p.latitude - lat) < 0.0035 && Math.abs(p.longitude - lon) < 0.0045
+      );
+
+    for (const st of nearbyLocalStations) {
+      if (st.latitude == null || st.longitude == null) continue;
+      if (st.distanceKm > maxInfluentialKm) continue;
+      if (isTooClose(st.latitude, st.longitude)) continue;
+      pins.push({
+        id: `local-${st.id}`,
+        latitude: st.latitude,
+        longitude: st.longitude,
+        title: `Anemometro · ${st.name}`,
+        description: `${st.distanceKm} km · 10m: ${formatWind(st.windKmh, windUnit)}${
+          st.gustKmh != null ? ` / Raff. ${formatWind(st.gustKmh, windUnit)}` : ''
         }`,
-      };
+      });
     }
-    if (metar && metar.distanceKm <= 25) {
-      const wKmh = metar.windKt != null ? metar.windKt * 1.852 : null;
-      return {
-        latitude: metar.station.latitude,
-        longitude: metar.station.longitude,
-        title: `METAR ${metar.station.icao} · ${metar.station.name}`,
-        description: `${metar.distanceKm.toFixed(1)} km · Vento ${formatWind(wKmh, windUnit)}`,
-      };
+
+    for (const m of nearbyMetars) {
+      if (m.distanceKm > maxInfluentialKm) continue;
+      if (isTooClose(m.station.latitude, m.station.longitude)) continue;
+      const wKmh = m.windKt != null ? m.windKt * 1.852 : null;
+      const gKmh = m.gustKt != null ? m.gustKt * 1.852 : null;
+      pins.push({
+        id: `metar-${m.station.icao}`,
+        latitude: m.station.latitude,
+        longitude: m.station.longitude,
+        title: `METAR ${m.station.icao} · ${m.station.name}`,
+        description: `${m.distanceKm.toFixed(1)} km · 10m: ${formatWind(wKmh, windUnit)}${
+          gKmh != null ? ` / Raff. ${formatWind(gKmh, windUnit)}` : ''
+        }`,
+      });
     }
-    return null;
-  }, [localStation, metar, windUnit]);
+
+    return pins;
+  }, [nearbyLocalStations, nearbyMetars, windCircleRadiusM, windUnit]);
 
   const windSpeedDisp =
     wind?.speedKmh != null ? Math.round(convertWind(wind.speedKmh, windUnit)) : '—';
@@ -1011,7 +1172,7 @@ export default function MapScreen() {
       <MapView
         ref={mapRef}
         style={styles.map}
-        mapType={hybridMap ? 'hybrid' : 'standard'}
+        mapType={hybridMap && !topoMap ? 'hybrid' : 'standard'}
         showsUserLocation
         showsCompass={false}
         legalLabelInsets={{ top: 0, right: 0, bottom: -50, left: 16 }}
@@ -1029,6 +1190,18 @@ export default function MapScreen() {
           void handleSelectCoord(latitude, longitude);
         }}
       >
+        {topoMap && (
+          <UrlTile
+            urlTemplate="https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}"
+            maximumNativeZ={16}
+            maximumZ={19}
+            tileSize={256}
+            flipY={false}
+            opacity={0.42}
+            zIndex={-1}
+          />
+        )}
+
         {radarEnabled && radar && (
           <UrlTile
             urlTemplate={radar.tileUrlTemplate}
@@ -1062,12 +1235,12 @@ export default function MapScreen() {
           />
         )}
 
-        {/* Geographically anchored curved wind field — zIndex=1 keeps it strictly behind all pins */}
+        {/* Geographically anchored curved wind field — zIndex=-10 keeps it behind the GPS dot and all pins */}
         {windVectorsEnabled && wind?.directionDeg != null && (
           <Marker
             coordinate={activeLocation}
             anchor={{ x: 0.5, y: 0.5 }}
-            zIndex={1}
+            zIndex={-10}
             tappable={false}
             pointerEvents="none"
           >
@@ -1081,6 +1254,7 @@ export default function MapScreen() {
               masterPhaseSV={windMasterPhaseSV}
               diameterPx={windZoneScreen.diameterPx}
               maxWindKmh={limits.maxWindKmh}
+              restartToken={windRestartToken}
             />
           </Marker>
         )}
@@ -1145,42 +1319,47 @@ export default function MapScreen() {
           </>
         )}
 
-        {/* Live Weather Station / Anemometer Pin */}
-        {liveStationPin && (
+        {/* Live Weather Station / Anemometer & METAR Pins */}
+        {liveStationPins.map((pin) => (
           <Marker
+            key={pin.id}
             coordinate={{
-              latitude: liveStationPin.latitude,
-              longitude: liveStationPin.longitude,
+              latitude: pin.latitude,
+              longitude: pin.longitude,
             }}
-            title={liveStationPin.title}
-            description={liveStationPin.description}
+            title={pin.title}
+            description={pin.description}
             pinColor="#FF9F0A"
             zIndex={6}
           />
-        )}
+        ))}
 
         {/* Active waypoint — wind + gusts callout pin lifted cleanly ABOVE the GPS dot */}
-        <Marker
-          key={`pin-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${windColor}-${degreesToCompass(wind?.directionDeg ?? null)}`}
-          coordinate={{
-            latitude: activeLocation.latitude,
-            longitude: activeLocation.longitude,
-          }}
-          anchor={{ x: 0.5, y: 1 }}
-          centerOffset={{ x: 0, y: -42 }}
-          zIndex={10}
-          tracksViewChanges={false}
-        >
-          <View style={styles.windPinWrap}>
-            <View
-              style={[
-                styles.windPinBubble,
-                { borderColor: '#FFFFFF', backgroundColor: windColor },
-              ]}
+        {(() => {
+          const windDirLabel =
+            wind?.speedKmh != null && wind.speedKmh <= 2
+              ? 'CALMO'
+              : degreesToCompass(wind?.directionDeg ?? null);
+          return (
+            <Marker
+              key={`pin-${windSpeedDisp}-${windGustDisp ?? 'none'}-${windUnit}-${windColor}-${windDirLabel}`}
+              coordinate={{
+                latitude: activeLocation.latitude,
+                longitude: activeLocation.longitude,
+              }}
+              anchor={{ x: 0.5, y: 1 }}
+              centerOffset={{ x: 0, y: -42 }}
+              zIndex={10}
+              tracksViewChanges={false}
             >
-              <Text style={styles.windPinDir}>
-                {degreesToCompass(wind?.directionDeg ?? null)}
-              </Text>
+              <View style={styles.windPinWrap}>
+                <View
+                  style={[
+                    styles.windPinBubble,
+                    { borderColor: '#FFFFFF', backgroundColor: windColor },
+                  ]}
+                >
+                  <Text style={styles.windPinDir}>{windDirLabel}</Text>
               <View style={styles.windPinRow}>
                 <Text style={styles.windPinVal}>{windSpeedDisp}</Text>
                 {windGustDisp != null && (
@@ -1191,9 +1370,11 @@ export default function MapScreen() {
                 {windUnitLabel(windUnit).toUpperCase()}
               </Text>
             </View>
-            <View style={styles.windPinPointer} />
-          </View>
-        </Marker>
+                <View style={styles.windPinPointer} />
+              </View>
+            </Marker>
+          );
+        })()}
 
         {/* Point A -> Point B Straight-Line Route & Draggable Target Pin */}
         {routeTarget && routeAnalysis && (
@@ -1253,6 +1434,7 @@ export default function MapScreen() {
             .filter(
               (s) =>
                 s.id !== 'center' &&
+                !s.isVirtualStation &&
                 (s.isCardinal ||
                   s.id === spatialWind.fastestOuterId ||
                   s.id === spatialWind.calmestOuterId)
@@ -1358,6 +1540,7 @@ export default function MapScreen() {
           windFromDeg={wind?.directionDeg ?? null}
           windColor="#64D2FF"
           northUp={compassNorthUp}
+          isCalm={wind?.speedKmh != null && wind.speedKmh <= 2}
           onPress={() => {
             const next = !compassNorthUp;
             setCompassNorthUp(next);
@@ -2037,34 +2220,35 @@ export default function MapScreen() {
 
           return (
             <>
-              {/* Map style segmented pill selector (Standard vs Satellite) */}
+              {/* Map style segmented pill selector (Esplora vs Satellite vs Rilievi) */}
               <View style={styles.mapModeRow}>
                 <Pressable
                   onPress={() => {
                     setHybridMap(false);
+                    setTopoMap(false);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                   }}
                   style={[
                     styles.mapModeCard,
-                    !hybridMap && styles.mapModeCardActive,
+                    !hybridMap && !topoMap && styles.mapModeCardActive,
                   ]}
                 >
                   <View
                     style={[
                       styles.mapModeIconWrap,
-                      !hybridMap && styles.mapModeIconWrapActive,
+                      !hybridMap && !topoMap && styles.mapModeIconWrapActive,
                     ]}
                   >
                     <SymbolView
                       name="map.fill"
-                      size={24}
-                      tintColor={!hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      size={22}
+                      tintColor={!hybridMap && !topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
                     />
                   </View>
                   <Text
                     style={[
                       styles.mapModeLabel,
-                      !hybridMap && styles.mapModeLabelActive,
+                      !hybridMap && !topoMap && styles.mapModeLabelActive,
                     ]}
                   >
                     Esplora
@@ -2074,32 +2258,66 @@ export default function MapScreen() {
                 <Pressable
                   onPress={() => {
                     setHybridMap(true);
+                    setTopoMap(false);
                     if (hapticsEnabled) void Haptics.selectionAsync();
                   }}
                   style={[
                     styles.mapModeCard,
-                    hybridMap && styles.mapModeCardActive,
+                    hybridMap && !topoMap && styles.mapModeCardActive,
                   ]}
                 >
                   <View
                     style={[
                       styles.mapModeIconWrap,
-                      hybridMap && styles.mapModeIconWrapActive,
+                      hybridMap && !topoMap && styles.mapModeIconWrapActive,
                     ]}
                   >
                     <SymbolView
                       name="globe.europe.africa.fill"
-                      size={24}
-                      tintColor={hybridMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                      size={22}
+                      tintColor={hybridMap && !topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
                     />
                   </View>
                   <Text
                     style={[
                       styles.mapModeLabel,
-                      hybridMap && styles.mapModeLabelActive,
+                      hybridMap && !topoMap && styles.mapModeLabelActive,
                     ]}
                   >
                     Satellite
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setHybridMap(false);
+                    setTopoMap(true);
+                    if (hapticsEnabled) void Haptics.selectionAsync();
+                  }}
+                  style={[
+                    styles.mapModeCard,
+                    topoMap && styles.mapModeCardActive,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.mapModeIconWrap,
+                      topoMap && styles.mapModeIconWrapActive,
+                    ]}
+                  >
+                    <SymbolView
+                      name="mountain.2.fill"
+                      size={22}
+                      tintColor={topoMap ? '#FFFFFF' : 'rgba(255,255,255,0.6)'}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.mapModeLabel,
+                      topoMap && styles.mapModeLabelActive,
+                    ]}
+                  >
+                    Rilievi
                   </Text>
                 </Pressable>
               </View>
@@ -3026,6 +3244,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingHorizontal: 14,
     paddingBottom: 26,
+  },
+  layersModalScrim: {
     backgroundColor: 'rgba(4, 8, 16, 0.36)',
   },
   layersSheetWrap: {
