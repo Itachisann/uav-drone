@@ -2546,7 +2546,7 @@ public final class WeatherSkyMetalView: ExpoView {
     guard let paths = buildSnowPaths(heights: snowBins) else { return }
 
     if animated && duration > 0.01 {
-      let timing = CAMediaTimingFunction(name: duration > 0.45 ? .easeInOut : .easeOut)
+      let timing = CAMediaTimingFunction(name: duration > 0.45 ? .easeInEaseOut : .easeOut)
       for (shapeLayer, targetPath, key) in [
         (cardSnowShadowLayer, paths.fill, "snowShadMorph"),
         (cardSnowMaskLayer, paths.fill, "snowMaskMorph"),
