@@ -41,7 +41,6 @@ const TICKS = Array.from({ length: 36 }, (_, i) => i * 10);
  */
 export const WindCompassCard = React.memo(function WindCompassCard({
   wind,
-  altitude,
   limits,
   windUnit,
   timeLabel,
@@ -87,7 +86,7 @@ export const WindCompassCard = React.memo(function WindCompassCard({
         <View style={styles.headerLeft}>
           <SymbolView name="wind" size={13} tintColor={COLORS.secondaryLabel} />
           <Text style={styles.headerTitle}>
-            VENTO · {altitude} m{timeLabel ? ` · ${timeLabel}` : ''}
+            VENTO{timeLabel ? ` · ${timeLabel}` : ''}
           </Text>
         </View>
       </View>

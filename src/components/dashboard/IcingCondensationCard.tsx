@@ -79,9 +79,7 @@ export const IcingCondensationCard = React.memo(function IcingCondensationCard({
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <SymbolView name="snowflake" size={14} tintColor={COLORS.secondaryLabel} />
-          <Text style={styles.headerTitle}>
-            GHIACCIO & CONDENSA · {altitude} m AGL
-          </Text>
+          <Text style={styles.headerTitle}>GHIACCIO & CONDENSA</Text>
         </View>
         {assessment.dewPointAtAltC != null && (
           <Text style={styles.headerTag}>

@@ -46,7 +46,7 @@ export function HourlyStrip({
       <View style={styles.sectionHeader}>
         <View style={styles.sectionHeaderLeft}>
           <SymbolView name="clock" size={13} tintColor={COLORS.secondaryLabel} />
-          <Text style={styles.sectionTitle}>PREVISIONI · {altitude} m</Text>
+          <Text style={styles.sectionTitle}>PREVISIONI</Text>
         </View>
         <Text style={styles.unitHint}>{windUnitLabel(windUnit)}</Text>
       </View>

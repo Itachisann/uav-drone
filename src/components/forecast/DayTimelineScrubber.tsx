@@ -583,7 +583,7 @@ export function DayTimelineScrubber({
             tintColor={COLORS.secondaryLabel}
           />
           <Text style={styles.sectionTitle}>
-            {formatDayTitle(selectedDate, nowMs)} · {altitude} m · {windUnitLabel(windUnit)}
+            {formatDayTitle(selectedDate, nowMs)} · {windUnitLabel(windUnit)}
           </Text>
         </View>
 

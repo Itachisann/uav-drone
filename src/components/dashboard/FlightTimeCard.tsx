@@ -13,7 +13,6 @@ interface FlightTimeCardProps {
 
 export const FlightTimeCard = React.memo(function FlightTimeCard({
   estimate,
-  altitude,
   tempC,
 }: FlightTimeCardProps) {
   const statusColor = STATUS_COLORS[estimate.status].solid;
@@ -31,9 +30,7 @@ export const FlightTimeCard = React.memo(function FlightTimeCard({
             size={14}
             tintColor={COLORS.secondaryLabel}
           />
-          <Text style={styles.headerTitle}>
-            AUTONOMIA REALE · {altitude} m AGL
-          </Text>
+          <Text style={styles.headerTitle}>AUTONOMIA REALE</Text>
         </View>
         {tempC != null && (
           <Text style={styles.tempTag}>{Math.round(tempC)}°C</Text>
