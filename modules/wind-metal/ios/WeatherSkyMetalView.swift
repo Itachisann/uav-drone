@@ -764,7 +764,7 @@ public final class WeatherSkyMetalView: ExpoView {
     cardSnowShadowLayer.frame = CGRect(x: 0, y: -Self.snowShadeTopOverscan + 1.4, width: b.width, height: Self.snowShadeHeight)
     cardSnowShadeLayer.frame = snowBandFrame
     cardSnowMaskLayer.frame = cardSnowShadeLayer.bounds
-    cardSnowRimLayer.frame = snowBandFrame
+    cardSnowRimLayer.frame = cardSnowShadeLayer.bounds
     cardFXLayer.frame = b
 
     if isCardEdge {
@@ -2458,79 +2458,57 @@ public final class WeatherSkyMetalView: ExpoView {
     }
   }
 
-  /// Builds segmented organic snow fill & crest-highlight Bezier paths strictly where snow
-  /// has actually accumulated (`height > 0.20pt`) — zero uniform bar when bare, naturally
-  /// evolving from isolated tufts -> uneven collinette -> collinette linked by a delicate white ridge!
+  /// Builds FIXED-TOPOLOGY (`snowBinCount` points, always in exact left-to-right order) snow
+  /// fill & crest-highlight Bezier paths. Because every bin `i` always maps to the exact same
+  /// vertex index at the exact same `x_i`, CoreAnimation `path` morphing interpolates STRICTLY
+  /// VERTICALLY (zero horizontal sliding/translation while new hills form or connect!), while
+  /// zero-height bins (`h == 0`) collapse flat onto `baseY` with 0px area (100% invisible on bare glass).
   private func buildSnowPaths(heights: [CGFloat]) -> (fill: CGPath, rim: CGPath)? {
     let w = bounds.width
     guard w > 48 else { return nil }
     let range = cardTopRange()
     let span = range.rightX - range.leftX
     let baseY = Self.snowShadeTopOverscan + 0.9
-    let threshold: CGFloat = 0.20
+    let threshold: CGFloat = 0.16
+
+    var pts: [CGPoint] = []
+    pts.reserveCapacity(Self.snowBinCount)
+    for k in 0..<Self.snowBinCount {
+      let u = CGFloat(k) / CGFloat(Self.snowBinCount - 1)
+      let x = range.leftX + u * span
+      let edgeTaper = min(1.0, min(u, 1.0 - u) * 9.0)
+      let rawH = heights[k] > threshold ? heights[k] : 0.0
+      let h = (k == 0 || k == Self.snowBinCount - 1) ? 0.0 : max(0.0, rawH * edgeTaper)
+      pts.append(CGPoint(x: x, y: baseY - h))
+    }
 
     let fillPath = UIBezierPath()
     let rimPath = UIBezierPath()
-    var hasAnySegment = false
 
-    var i = 0
-    while i < Self.snowBinCount {
-      // Skip bare glass bins
-      while i < Self.snowBinCount && heights[i] <= threshold {
-        i += 1
-      }
-      if i >= Self.snowBinCount { break }
+    fillPath.move(to: CGPoint(x: pts[0].x, y: baseY))
+    fillPath.addLine(to: pts[0])
+    rimPath.move(to: pts[0])
 
-      let segStart = max(0, i - 1)
-      while i < Self.snowBinCount && heights[i] > threshold {
-        i += 1
-      }
-      let segEnd = min(Self.snowBinCount - 1, i)
-      guard segEnd > segStart else { continue }
-
-      hasAnySegment = true
-      var pts: [CGPoint] = []
-      pts.reserveCapacity(segEnd - segStart + 1)
-
-      for k in segStart...segEnd {
-        let u = CGFloat(k) / CGFloat(Self.snowBinCount - 1)
-        let x = range.leftX + u * span
-        let edgeTaper = min(1.0, min(u, 1.0 - u) * 9.0)
-        let h = (k == segStart || k == segEnd) ? 0.0 : max(0.0, heights[k] * edgeTaper)
-        pts.append(CGPoint(x: x, y: baseY - h))
-      }
-
-      // Closed smooth hill / connected ridge silhouette
-      fillPath.move(to: CGPoint(x: pts[0].x, y: baseY))
-      rimPath.move(to: pts[0])
-
-      if pts.count == 2 {
-        fillPath.addLine(to: pts[1])
-        rimPath.addLine(to: pts[1])
-      } else {
-        for j in 1..<(pts.count - 1) {
-          let mid = CGPoint(
-            x: (pts[j].x + pts[j + 1].x) * 0.5,
-            y: (pts[j].y + pts[j + 1].y) * 0.5
-          )
-          fillPath.addQuadCurve(to: mid, controlPoint: pts[j])
-          rimPath.addQuadCurve(to: mid, controlPoint: pts[j])
-        }
-        fillPath.addLine(to: pts[pts.count - 1])
-        rimPath.addLine(to: pts[pts.count - 1])
-      }
-
-      fillPath.addLine(to: CGPoint(x: pts[pts.count - 1].x, y: baseY))
-      fillPath.close()
+    for j in 1..<(pts.count - 1) {
+      let mid = CGPoint(
+        x: (pts[j].x + pts[j + 1].x) * 0.5,
+        y: (pts[j].y + pts[j + 1].y) * 0.5
+      )
+      fillPath.addQuadCurve(to: mid, controlPoint: pts[j])
+      rimPath.addQuadCurve(to: mid, controlPoint: pts[j])
     }
 
-    guard hasAnySegment else { return nil }
+    fillPath.addLine(to: pts[pts.count - 1])
+    rimPath.addLine(to: pts[pts.count - 1])
+    fillPath.addLine(to: CGPoint(x: pts[pts.count - 1].x, y: baseY))
+    fillPath.close()
+
     return (fillPath.cgPath, rimPath.cgPath)
   }
 
   private func rebuildSnowHills(animated: Bool, duration: CFTimeInterval) {
     let maxVal = snowBins.max() ?? 0
-    if maxVal <= 0.20 || bounds.width <= 48 {
+    if maxVal <= 0.16 || bounds.width <= 48 {
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       cardSnowShadowLayer.removeAllAnimations()
@@ -2547,14 +2525,25 @@ public final class WeatherSkyMetalView: ExpoView {
 
     if animated && duration > 0.01 {
       let timing = CAMediaTimingFunction(name: duration > 0.45 ? .easeInEaseOut : .easeOut)
-      for (shapeLayer, targetPath, key) in [
-        (cardSnowShadowLayer, paths.fill, "snowShadMorph"),
-        (cardSnowMaskLayer, paths.fill, "snowMaskMorph"),
-        (cardSnowRimLayer, paths.rim, "snowRimMorph"),
+      var flatFallback: (fill: CGPath, rim: CGPath)?
+      let getFlat: () -> (fill: CGPath, rim: CGPath)? = {
+        if flatFallback == nil {
+          flatFallback = self.buildSnowPaths(heights: Array(repeating: 0, count: Self.snowBinCount))
+        }
+        return flatFallback
+      }
+
+      for (shapeLayer, targetPath, isRim, key) in [
+        (cardSnowShadowLayer, paths.fill, false, "snowShadMorph"),
+        (cardSnowMaskLayer, paths.fill, false, "snowMaskMorph"),
+        (cardSnowRimLayer, paths.rim, true, "snowRimMorph"),
       ] {
-        if let startPath = shapeLayer.presentation()?.path ?? shapeLayer.path {
+        let startPath = shapeLayer.presentation()?.path
+          ?? shapeLayer.path
+          ?? (isRim ? getFlat()?.rim : getFlat()?.fill)
+        if let fromP = startPath {
           let anim = CABasicAnimation(keyPath: "path")
-          anim.fromValue = startPath
+          anim.fromValue = fromP
           anim.toValue = targetPath
           anim.duration = duration
           anim.timingFunction = timing
@@ -2959,13 +2948,13 @@ public final class WeatherSkyMetalView: ExpoView {
     layer.addSublayer(cardSnowShadeLayer)
 
     cardSnowRimLayer.fillColor = nil
-    cardSnowRimLayer.strokeColor = UIColor(white: 1.0, alpha: 0.72).cgColor
-    cardSnowRimLayer.lineWidth = 0.85
+    cardSnowRimLayer.strokeColor = UIColor(white: 1.0, alpha: 0.78).cgColor
+    cardSnowRimLayer.lineWidth = 1.4
     cardSnowRimLayer.lineCap = .round
     cardSnowRimLayer.lineJoin = .round
     cardSnowRimLayer.opacity = 0
     cardSnowRimLayer.isHidden = true
-    layer.addSublayer(cardSnowRimLayer)
+    cardSnowShadeLayer.addSublayer(cardSnowRimLayer)
 
     cardFXLayer.masksToBounds = false
     cardFXLayer.isHidden = true
