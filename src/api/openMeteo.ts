@@ -4,7 +4,6 @@ import {
   effectiveAlpha,
   estimateCloudBaseM,
   estimateGustAtHeight,
-  refineVisibilityM,
   TERRAIN_Z0,
   type AltitudeAGL,
   type ForecastBundle,
@@ -26,6 +25,7 @@ export const MODEL_PRIORITY: readonly WeatherModelId[] = [
   'icon_eu',
   'ecmwf_ifs025',
   'meteofrance_seamless',
+  'ukmo_seamless',
   'gfs_seamless',
 ] as const;
 
@@ -43,6 +43,7 @@ export const MODEL_SHORT_LABELS: Record<WeatherModelId, string> = {
   icon_eu: 'ICON-EU · 7 km',
   ecmwf_ifs025: 'ECMWF · 25 km',
   meteofrance_seamless: 'Météo-France',
+  ukmo_seamless: 'UK Met Office',
   gfs_seamless: 'GFS',
 };
 
@@ -291,12 +292,10 @@ export function mergeModels(
       apparentTemperatureC: apparentTemp,
       relativeHumidityPct: rh,
       dewPointC: dewPoint,
-      visibilityM: refineVisibilityM(visibility, {
-        relativeHumidityPct: rh,
-        boundaryLayerHeightM,
-        precipitationMm: precipMm,
-        weatherCode,
-      }),
+      visibilityM:
+        weatherCode === 45 || weatherCode === 48
+          ? Math.min(visibility ?? 900, 900)
+          : visibility,
       cloud: {
         total: cloudTotal,
         low: cloudLow,
