@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -45,8 +45,17 @@ export default function DashboardScreen() {
 
   const [altitude, setAltitude] = useState<AltitudeAGL>(defaultAltitude);
   const [scrubEpochMs, setScrubEpochMs] = useState<number | undefined>(undefined);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const prevStatus = useRef<FlightStatus | null>(null);
+
+  const handleChangeEpochMs = useCallback((ms: number) => {
+    setScrubEpochMs(ms);
+  }, []);
+
+  const handleResetToNow = useCallback(() => {
+    setScrubEpochMs(undefined);
+  }, []);
 
   const {
     nowMs,
@@ -144,7 +153,7 @@ export default function DashboardScreen() {
         windSpeedKmh={currentHour?.wind[altitude]?.speedKmh ?? null}
         windGustKmh={currentHour?.wind[altitude]?.gustKmh ?? null}
         windDirectionDeg={currentHour?.wind[altitude]?.directionDeg ?? null}
-        epochMs={scrubEpochMs ?? nowMs}
+        epochMs={nowMs}
         sun={currentSun}
       />
       <WeatherVisualProvider
@@ -156,6 +165,7 @@ export default function DashboardScreen() {
       >
       <ScrollView
         style={styles.screen}
+        scrollEnabled={!isScrubbing}
         contentContainerStyle={[
           styles.container,
           {
@@ -265,8 +275,9 @@ export default function DashboardScreen() {
                 selectedEpochMs={scrubEpochMs ?? nowMs}
                 nowMs={nowMs}
                 hapticsEnabled={hapticsEnabled}
-                onChangeEpochMs={(ms) => setScrubEpochMs(ms)}
-                onResetToNow={() => setScrubEpochMs(undefined)}
+                onScrubbingChange={setIsScrubbing}
+                onChangeEpochMs={handleChangeEpochMs}
+                onResetToNow={handleResetToNow}
               />
             )}
 
