@@ -3,10 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  dewPointSpreadC,
+  atmosphereAtAltitude,
   formatHHMM,
   formatTemp,
   formatVisibility,
+  type AltitudeAGL,
   type CheckKey,
   type DailySun,
   type FlightStatus,
@@ -60,6 +61,7 @@ function MetricTile({
 
 interface MetricGridProps {
   hour: HourlyPoint;
+  altitude: AltitudeAGL;
   verdict: FlightVerdict;
   kp: number | null;
   gnss: GnssEstimate;
@@ -68,6 +70,7 @@ interface MetricGridProps {
 
 export function MetricGrid({
   hour,
+  altitude,
   verdict,
   kp,
   gnss,
@@ -85,7 +88,13 @@ export function MetricGrid({
     return worst;
   };
 
-  const spread = dewPointSpreadC(hour.temperatureC, hour.dewPointC);
+  const atmo = atmosphereAtAltitude(
+    hour.temperatureC,
+    hour.dewPointC,
+    hour.relativeHumidityPct,
+    altitude
+  );
+  const spread = atmo.spreadAtAltC;
   const cloudTotal = hour.cloud.total != null ? Math.round(hour.cloud.total) : null;
   const cloudLow = hour.cloud.low != null ? Math.round(hour.cloud.low) : null;
   const cloudMid = hour.cloud.mid != null ? Math.round(hour.cloud.mid) : null;
@@ -210,10 +219,10 @@ export function MetricGrid({
       />
       <MetricTile
         title="Temperatura"
-        value={formatTemp(hour.temperatureC)}
+        value={formatTemp(atmo.tempAtAltC)}
         subtitle={
-          hour.relativeHumidityPct != null
-            ? `Umidità ${Math.round(hour.relativeHumidityPct)}%`
+          atmo.rhAtAltPct != null
+            ? `Umidità ${atmo.rhAtAltPct}%`
             : 'Batteria LiPo'
         }
         symbol="thermometer.medium"
@@ -222,7 +231,7 @@ export function MetricGrid({
       />
       <MetricTile
         title="Punto di rugiada"
-        value={formatTemp(hour.dewPointC)}
+        value={formatTemp(atmo.dewPointAtAltC)}
         subtitle={dewSubtitle}
         symbol="drop.degreesign"
         status={statusOf('dewSpread')}

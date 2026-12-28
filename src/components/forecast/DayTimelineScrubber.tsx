@@ -23,6 +23,7 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidGlassButton } from '@/components/ui/LiquidGlassButton';
 import {
+  atmosphereAtAltitude,
   computeVerdict,
   convertWind,
   degreesToCompass,
@@ -561,7 +562,14 @@ export function DayTimelineScrubber({
   const dir = wind?.directionDeg ?? 0;
   const rainPct = Math.round(pt.precipitationProbabilityPct ?? 0);
   const rainMm = pt.precipitationMm ?? 0;
-  const tempDisp = pt.temperatureC != null ? `${Math.round(pt.temperatureC)}°` : '—';
+  const atmoAtAlt = atmosphereAtAltitude(
+    pt.temperatureC,
+    pt.dewPointC,
+    pt.relativeHumidityPct,
+    altitude
+  );
+  const tempDisp =
+    atmoAtAlt.tempAtAltC != null ? `${Math.round(atmoAtAlt.tempAtAltC)}°` : '—';
   const icon = wmoToSymbolAndColor(pt.weatherCode, pt.isDay);
   const status = verdict?.status ?? 'GO';
   const statusColors = STATUS_COLORS[status];

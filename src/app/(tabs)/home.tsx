@@ -232,6 +232,7 @@ export default function DashboardScreen() {
 
             <MetricGrid
               hour={currentHour}
+              altitude={altitude}
               verdict={verdict}
               kp={currentKp}
               gnss={gnss}
