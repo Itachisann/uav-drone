@@ -82,6 +82,57 @@ export function metarCloudBaseM(metar: Metar | null | undefined): number | null 
   return Math.round(layer.baseFt * 0.3048);
 }
 
+export interface VisibilityOptions {
+  relativeHumidityPct?: number | null;
+  boundaryLayerHeightM?: number | null;
+  precipitationMm?: number | null;
+  weatherCode?: number | null;
+}
+
+/**
+ * Refines coarse model visibility (e.g. GFS often pinned at its 24.14 km ceiling)
+ * using hygroscopic humidity extinction, shallow boundary-layer haze trapping,
+ * precipitation attenuation, and fog WMO codes. Never inflates a lower model value.
+ */
+export function refineVisibilityM(
+  rawVisibilityM: number | null,
+  options?: VisibilityOptions
+): number | null {
+  const rh = options?.relativeHumidityPct ?? null;
+  const blh = options?.boundaryLayerHeightM ?? null;
+  const precipMm = options?.precipitationMm ?? null;
+  const wmo = options?.weatherCode ?? null;
+
+  if (rawVisibilityM == null && rh == null && wmo == null) return null;
+
+  let est = rawVisibilityM ?? 24000;
+
+  if (wmo === 45 || wmo === 48) {
+    est = Math.min(est, 900);
+  }
+
+  if (rh != null && Number.isFinite(rh) && rh > 40) {
+    const rhClamped = Math.max(40, Math.min(99, rh));
+    let vRh = 24000 * Math.pow(Math.max(0.03, (100 - rhClamped) / 60), 0.72);
+    if (blh != null && Number.isFinite(blh) && blh < 900) {
+      const blhFactor = 0.72 + 0.28 * Math.min(1, Math.max(0, (blh - 150) / 750));
+      vRh *= blhFactor;
+    }
+    est = Math.min(est, vRh);
+  }
+
+  if (precipMm != null && Number.isFinite(precipMm) && precipMm > 0.1) {
+    const isSnow =
+      wmo != null && ((wmo >= 71 && wmo <= 77) || wmo === 85 || wmo === 86);
+    const vPrecip = isSnow
+      ? 4500 / (1 + 1.8 * Math.pow(precipMm, 0.7))
+      : 14000 / (1 + 1.4 * Math.pow(precipMm, 0.7));
+    est = Math.min(est, vPrecip);
+  }
+
+  return Math.max(100, Math.round(est / 100) * 100);
+}
+
 export function dewPointSpreadC(
   tempC: number | null,
   dewPointC: number | null

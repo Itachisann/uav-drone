@@ -4,6 +4,7 @@ import {
   effectiveAlpha,
   estimateCloudBaseM,
   estimateGustAtHeight,
+  refineVisibilityM,
   TERRAIN_Z0,
   type AltitudeAGL,
   type ForecastBundle,
@@ -290,7 +291,12 @@ export function mergeModels(
       apparentTemperatureC: apparentTemp,
       relativeHumidityPct: rh,
       dewPointC: dewPoint,
-      visibilityM: visibility,
+      visibilityM: refineVisibilityM(visibility, {
+        relativeHumidityPct: rh,
+        boundaryLayerHeightM,
+        precipitationMm: precipMm,
+        weatherCode,
+      }),
       cloud: {
         total: cloudTotal,
         low: cloudLow,

@@ -186,7 +186,11 @@ export function MetricGrid({
       />
       <MetricTile
         title="Visibilità"
-        value={formatVisibility(hour.visibilityM)}
+        value={formatVisibility(
+          metar?.visibilityM != null && metar.visibilityM < 10000
+            ? metar.visibilityM
+            : hour.visibilityM
+        )}
         subtitle={
           realMetarBaseM != null
             ? `Base nubi ${realMetarBaseM} m (METAR)`
